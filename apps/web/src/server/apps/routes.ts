@@ -7,7 +7,7 @@ import { config, setConfig, DEFAULTS } from './config'
 import { undoActivity } from './effects'
 import { panelCards, runCommand } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
-import type { AppsRuntime } from './runner'
+import { NEEDS_PAID, type AppsRuntime } from './runner'
 import {
   appRow,
   codeOf,
@@ -251,6 +251,7 @@ export async function appsApi(
   if (path === '/api/app' && get) return Response.json(await detail(rt, appId.parse(url.searchParams.get('id'))))
 
   if (path === '/api/app/install' && !get) {
+    if (!env.LOADER) throw new Problem(503, NEEDS_PAID)
     const input = await body(
       z.object({
         template: appId.optional(),

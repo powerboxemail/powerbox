@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -19,13 +19,56 @@ while (!existsSync(join(dir, 'node_modules/wrangler/bin/wrangler.js'))) {
   dir = dirname(dir)
 }
 const bin = join(dir, 'node_modules/wrangler/bin/wrangler.js')
-const child = spawn(process.execPath, [bin, ...process.argv.slice(2)], {
-  cwd: root,
-  stdio: 'inherit',
-  env: process.env,
-})
-for (const signal of ['SIGINT', 'SIGTERM'])
-  process.on(signal, () => child.kill(signal))
-child.on('exit', (code, signal) =>
-  signal ? process.kill(process.pid, signal) : process.exit(code ?? 1),
-)
+const args = process.argv.slice(2)
+
+/** Runs Wrangler. With `capture`, also returns its output to inspect. */
+function run(capture) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [bin, ...args], {
+      cwd: root,
+      stdio: capture ? ['inherit', 'pipe', 'pipe'] : 'inherit',
+      env: process.env,
+    })
+    let output = ''
+    if (capture)
+      for (const [stream, out] of [
+        [child.stdout, process.stdout],
+        [child.stderr, process.stderr],
+      ])
+        stream.on('data', (chunk) => {
+          out.write(chunk)
+          output += chunk
+        })
+    for (const signal of ['SIGINT', 'SIGTERM'])
+      process.on(signal, () => child.kill(signal))
+    child.on('exit', (code, signal) => resolve({ code, signal, output }))
+  })
+}
+
+/**
+ * Apps run in Dynamic Workers, which need the Workers Paid plan. On the Free
+ * plan Cloudflare refuses the Worker Loader binding (code 10195), so deploy
+ * again without it: mail works and apps stay off until the account upgrades.
+ */
+function dropLoader() {
+  const pointer = join(root, '.wrangler/deploy/config.json')
+  if (!existsSync(pointer)) return false
+  const path = join(dirname(pointer), JSON.parse(readFileSync(pointer, 'utf8')).configPath)
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  if (!config.worker_loaders) return false
+  delete config.worker_loaders
+  writeFileSync(path, JSON.stringify(config))
+  return true
+}
+
+const deploying = args[0] === 'deploy'
+let result = await run(deploying)
+if (deploying && result.code && /\b10195\b|Dynamic Workers/.test(result.output) && dropLoader()) {
+  console.warn(
+    '\nThis account is on the Workers Free plan, so Powerbox is deploying without apps. ' +
+      'Mail works as usual. Upgrade to Workers Paid and deploy again to turn apps on.\n',
+  )
+  result = await run(true)
+}
+if (result.signal) process.kill(process.pid, result.signal)
+process.exit(result.code ?? 1)

@@ -18,17 +18,20 @@ export const Route = createFileRoute('/_app/apps/')({
 })
 
 function Missing({ bindings }: { bindings: AppsOverview['bindings'] }) {
-  const missing = [
-    !bindings.loader && 'the Worker Loader binding (LOADER), on the Workers Paid plan',
-    !bindings.ai && 'the Workers AI binding (AI)',
-  ].filter(Boolean)
-  if (!missing.length) return null
-  return (
-    <p className="notice warn" role="status">
-      Apps need {missing.join(' and ')}. Deploy with the bindings in <code>wrangler.jsonc</code>; see the Powerapps guide in the docs.
-      {!bindings.loader && ' Until then, apps can’t run.'}
-    </p>
-  )
+  if (!bindings.loader)
+    return (
+      <p className="notice warn" role="status">
+        Apps need the Cloudflare Workers Paid plan, so they’re turned off. Your mail works as usual. Upgrade the account,
+        then deploy again, and apps start running.
+      </p>
+    )
+  if (!bindings.ai)
+    return (
+      <p className="notice warn" role="status">
+        Apps that use AI need the Workers AI binding (AI). Add it in <code>wrangler.jsonc</code> and deploy again.
+      </p>
+    )
+  return null
 }
 
 function WorkspaceSettings({ overview }: { overview: AppsOverview }) {

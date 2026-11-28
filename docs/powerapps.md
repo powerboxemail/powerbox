@@ -20,7 +20,7 @@ Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudfla
 - **Workers AI**, for apps that write, classify or summarize.
 - A **Vectorize** index and a **queue**. Both are in `apps/web/wrangler.jsonc`; [Deployment](deployment.md#2-create-the-storage) shows how to create them.
 
-Without the Worker Loader, Powerbox still handles mail normally, and the Apps page tells you what's missing.
+Powerbox deploys on either plan. On the Workers Free plan, Cloudflare refuses the Worker Loader binding, so `npm run deploy` deploys again without it: mail, search and everything else work as usual, apps are turned off, and the Apps page says why. Upgrade to Workers Paid and run `npm run deploy` again to turn apps on. Apps you installed before a downgrade are kept, and start again after the upgrade.
 
 In local development (`npm run dev`), apps run in local Dynamic Workers. Workers AI always runs on Cloudflare, so apps that use it need the credentials in `apps/web/.env.cloudflare`. Vectorize isn't available locally, so knowledge search uses keywords only.
 
