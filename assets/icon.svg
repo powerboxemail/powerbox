@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#7c3aed"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">P</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -8 370 386">
+  <rect x="0" y="4" width="87" height="366" rx="43.5" fill="#3a2df0"/>
+  <circle cx="175" cy="147" r="147" fill="#3a2df0"/>
+  <rect x="63" y="84" width="220" height="135" rx="67.5" fill="#0b0b12"/>
+  <circle cx="130" cy="151" r="18" fill="#eeeaf8"/>
+  <circle cx="218" cy="151" r="18" fill="#eeeaf8"/>
 </svg>

@@ -1,0 +1,13 @@
+node_modules/
+.turbo/
+.wrangler/
+dist/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!/apps/web/.env.example
+!/apps/web/.env.cloudflare.example
+!/apps/web/.env.secrets.example
+!/apps/relay/.env.example
+.tanstack/

@@ -1,0 +1,9 @@
+{
+  "name": "Powerbox",
+  "short_name": "Powerbox",
+  "start_url": "/mail/inbox",
+  "display": "standalone",
+  "background_color": "#f7f7fb",
+  "theme_color": "#3a2df0",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

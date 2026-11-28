@@ -1,0 +1,143 @@
+export type Folder =
+  'inbox' | 'starred' | 'sent' | 'drafts' | 'archive' | 'outbox'
+export type Mail = {
+  id: string
+  address: string
+  folder: string
+  sender: string
+  sender_name?: string | null
+  recipient: string
+  subject: string
+  body: string
+  created_at: number
+  unread: number
+  starred: number
+  delivery: string
+  thread_id: string
+  reply_to: string | null
+  attachments: string
+  /** Search hits, with matches between \u0002 and \u0003. */
+  hit_subject?: string
+  hit_body?: string
+}
+export type Readiness = 'ready' | 'action' | 'unknown'
+export type DomainSummary = {
+  name: string
+  zone: string | null
+  apex: boolean
+  simulated: boolean
+  catchAll: boolean
+  checkedAt: number | null
+  account: string
+  receiving: Readiness
+  sending: Readiness
+  security: Readiness
+}
+export type Identity = {
+  address: string
+  display_name: string | null
+  source: string
+  active: number
+  signature?: string | null
+}
+export type Check = { ok: boolean | null; detail: string }
+export type DnsRecord = {
+  type: 'MX' | 'TXT'
+  name: string
+  content: string
+  priority?: string
+  purpose: 'receiving' | 'sending' | 'security'
+}
+export type DomainDetail = DomainSummary & {
+  checks: Partial<Record<string, Check>>
+  records: DnsRecord[]
+  addresses: Identity[]
+  automated: boolean
+  worker: string
+  accountLabel: string
+  homeAccount: boolean
+}
+export type AccountSummary = {
+  id: string
+  label: string
+  home: boolean
+  worker: string
+  relayUrl: string | null
+  automated: boolean
+  tokenFromEnv: boolean
+  cloudflareAccount: string | null
+  managed: boolean
+  relayVersion: string | null
+  updateAvailable: boolean
+  latestVersion: string
+  rotating: boolean
+  fallback: string | null
+  tokenExpiresAt: number | null
+  state: Readiness
+  checkedAt: number | null
+  lastInboundAt: number | null
+  domains: number
+}
+export type AccountDetail = AccountSummary & {
+  checks: Partial<Record<string, Check>>
+  domainNames: string[]
+  setup: { name: string; file: string; command: string } | null
+  activity: {
+    at: number
+    actor: string
+    action: string
+    detail: string | null
+  }[]
+  /** Something the last change couldn't finish, to show the owner. */
+  notice: string | null
+}
+export type CloudflareAccountChoice = {
+  id: string
+  name: string
+  /** Powerbox account already using it, if any. */
+  connected: string | null
+  /** Powerbox itself runs here, so it joins the main account. */
+  host: boolean
+}
+export type Session = {
+  email: string
+  admin: boolean
+  send: boolean
+  addresses: string[]
+  identities: Identity[]
+  domains: DomainSummary[]
+  accounts: AccountSummary[]
+  cloudflare: boolean
+}
+export type Upload = { id: string; name: string; type: string; size: number }
+export type Draft = {
+  id: string
+  from: string
+  to: string
+  cc: string
+  bcc: string
+  subject: string
+  html: string
+  parent?: string
+  version: number
+  updatedAt: number
+  attachments: Upload[]
+}
+export type DraftSummary = {
+  id: string
+  from: string
+  to: string
+  subject: string
+  snippet: string
+  updatedAt: number
+}
+/** Sanitized message HTML from /api/message. */
+export type RenderedMail = {
+  html: string
+  blocked: number
+  trackers: number
+  remote: boolean
+  trusted: boolean
+  /** No colours of its own: shown in the app theme rather than on white. */
+  adaptive: boolean
+}
