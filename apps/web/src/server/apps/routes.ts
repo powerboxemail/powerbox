@@ -513,7 +513,10 @@ export async function appsApi(
       if (row && !input.settings) spec.settings = { ...spec.settings, ...(await specOf(env, row)).settings }
     } else if (input.id) {
       const row = await appRow(db, input.id)
-      spec = { ...(await specOf(env, row)), preview: true, mode: 'autopilot' as const, network: [] }
+      const installed = await specOf(env, row)
+      // Show what the app would do in its own mode; Off and Dry run show Autopilot.
+      const mode = installed.mode === 'draft' ? ('draft' as const) : ('autopilot' as const)
+      spec = { ...installed, preview: true, mode, network: [] }
     } else throw new Problem(400, 'Choose an app or provide code to test.')
     return Response.json({ items: await replay(rt, spec, input.limit) })
   }

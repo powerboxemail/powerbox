@@ -115,8 +115,14 @@ export async function runJob(rt: AppsRuntime, job: Job) {
   switch (job.type) {
     case 'mail.received':
     case 'mail.sent': {
-      const [row] = await rt.db.all<{ address: string }>('SELECT address FROM messages WHERE id=?', job.messageId)
+      const [row] = await rt.db.all<{ address: string; folder: string }>(
+        'SELECT address,folder FROM messages WHERE id=?',
+        job.messageId,
+      )
       if (!row) return
+      // Quarantined mail is held back from every app but the gate apps that
+      // checked it, so nothing drafts or replies to a likely scam.
+      if (job.type === 'mail.received' && row.folder === 'quarantine') return
       const { apps, settings } = await appsFor(rt, job.type, row.address)
       const targets = job.type === 'mail.received' ? apps.filter((a) => !a.manifest.gate) : apps
       await runEach(rt, targets, job.type, job.messageId, async (spec) => {

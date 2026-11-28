@@ -2087,6 +2087,26 @@ select:focus {
 .cardHead .hint {
   margin-top: 0.3rem;
 }
+.phoneOnly {
+  display: none;
+}
+.paneTitle .phoneOnly {
+  margin-left: auto;
+}
+.quarantineLink {
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.quarantineLink svg:last-child {
+  margin-left: auto;
+  color: var(--text-2);
+}
 .domainList {
   list-style: none;
   margin: 0;
@@ -2576,6 +2596,12 @@ select:focus {
 @media (max-width: 760px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .phoneOnly {
+    display: inline-flex;
+  }
+  .quarantineLink.phoneOnly {
+    display: flex;
   }
   .sidebar {
     display: none;

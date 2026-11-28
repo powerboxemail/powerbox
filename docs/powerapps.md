@@ -88,6 +88,8 @@ The [authoring guide](../packages/powerapps/src/GUIDE.md) covers everything an a
 
 Gate apps such as Scam Shield run before a message is stored in the index. A risky message goes straight to **Quarantine**, so it never appears in the inbox. Each gate app gets four seconds; if it's slow or fails, the message is delivered normally. Mail is never rejected at the SMTP level, so nothing is lost.
 
+Other apps never see quarantined mail, so nothing drafts or sends a reply to it. If you release a message, apps see it from then on.
+
 Open a quarantined conversation to read why it was held, then **Release to Inbox**, or leave it. Quarantined mail is deleted after 30 days; change this on the Apps page.
 
 ## Safety rules
@@ -131,4 +133,4 @@ Message text is untrusted. The built-in apps tell the model to ignore instructio
   - `command` and `panel` run when you open a conversation or use a command.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only Powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
 - **Knowledge:** chunks are stored in D1 with a full-text index, plus vectors in Vectorize. A search merges keyword and vector results.
-- **Models:** the defaults are `@cf/zai-org/glm-5.3-flash` for writing, `@cf/moonshotai/kimi-k2.7-code` for the builder and `@cf/baai/bge-m3` for embeddings. Change them under **Apps → Workspace → Workers AI models**. A different embedding model may need a new Vectorize index with matching dimensions.
+- **Models:** the defaults are `@cf/openai/gpt-oss-120b` for writing and the builder, and `@cf/baai/bge-m3` for embeddings. All three work on the Workers Free plan. Change them under **Apps → Workspace → Workers AI models**. A different embedding model may need a new Vectorize index with matching dimensions.

@@ -343,6 +343,11 @@ export default { manifest, async onMail(mail, pb) { return [...Array.from({ leng
     const out = await applyEffects(h.rt, spec, { type: 'schedule' }, [{ type: 'move', folder: 'inbox', messageId: m.id }])
     assert.equal(out.outcomes[0].status, 'blocked')
 
+    // Non-gate apps never run on quarantined mail.
+    const before = (await all<{ n: number }>(h.db, "SELECT count(*) n FROM app_activity WHERE app_id='burst'"))[0].n
+    await runJob(h.rt, { type: 'mail.received', messageId: m.id })
+    assert.equal((await all<{ n: number }>(h.db, "SELECT count(*) n FROM app_activity WHERE app_id='burst'"))[0].n, before)
+
     // Mail claiming to be from our own domain is only "own" with DMARC from Cloudflare.
     await deliver(h, rawMail({ from: 'ceo@example.com', subject: 'Wire', headers: { 'Authentication-Results': 'evil.example; dmarc=pass' } }), 'ceo@example.com')
     const [spoof] = await all<{ meta: string }>(h.db, "SELECT meta FROM messages WHERE subject='Wire'")

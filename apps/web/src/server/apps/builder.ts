@@ -114,7 +114,7 @@ export async function replay(rt: AppsRuntime, spec: AppSpec, limit: number): Pro
   const scope = scopeSql(spec.addresses)
   const mails = await loadMailEvents(
     rt.db,
-    `m.folder IN ('inbox','archive','quarantine') AND m.delivery<>'app' AND ${scope.sql}`,
+    `m.folder IN (${spec.manifest.gate ? "'inbox','archive','quarantine'" : "'inbox','archive'"}) AND m.delivery<>'app' AND ${scope.sql}`,
     scope.args,
     true,
     Math.max(1, Math.min(50, limit)),
@@ -158,7 +158,7 @@ Rules:
 - The owner's addresses: ${owner.addresses.join(', ') || '(none yet)'}. Domains: ${owner.domains.join(', ') || '(none yet)'}.
 
 Answer ONLY with JSON:
-{"message": "what you did or the question you have, in a few friendly sentences, Markdown allowed", "code": "the full module source, or null if you are only asking a question or no change is needed"}
+{"message": "what you did or the question you have, in a few friendly sentences of plain text, no Markdown", "code": "the full module source, or null if you are only asking a question or no change is needed"}
 
 When you change an existing app, always return the whole module, not a diff. Bump manifest.version when you change behavior.
 
@@ -203,7 +203,12 @@ export async function buildTurn(
     const fence = /```(?:js|javascript)?\s*([\s\S]*?export default[\s\S]*?)```/.exec(result.text)
     parsed = { message: result.text.replace(/```[\s\S]*?```/g, '').trim() || 'Here is the app.', code: fence?.[1] ?? null }
   }
-  const message = String(parsed.message ?? '').slice(0, 8000) || 'Done.'
+  // The chat shows plain text, so drop Markdown emphasis models add anyway.
+  const message =
+    String(parsed.message ?? '')
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(/`([^`\n]+)`/g, '$1')
+      .slice(0, 8000) || 'Done.'
   const code = typeof parsed.code === 'string' && parsed.code.includes('export') ? parsed.code.trim() : null
   if (!code) return { message, code: null, manifest: null, problem: null }
   try {
