@@ -3,6 +3,7 @@ import {
   HeadContent,
   Outlet,
   Scripts,
+  useRouter,
 } from '@tanstack/react-router'
 import { Preferences } from '@ui-sdk/react/preferences'
 import css from '../style.css?url'
@@ -42,17 +43,22 @@ export const Route = createRootRoute({
       { rel: 'manifest', href: '/manifest.webmanifest' },
     ],
   }),
-  component: () => (
+  component: Document,
+})
+
+function Document() {
+  const nonce = useRouter().options.ssr?.nonce
+  return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        <Preferences preferences={[colorScheme, theme]}>
+        <Preferences preferences={[colorScheme, theme]} nonce={nonce}>
           <Outlet />
         </Preferences>
         <Scripts />
       </body>
     </html>
-  ),
-})
+  )
+}

@@ -60,6 +60,28 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     const db = await mf.getD1Database('DB')
     await migrate(db)
     assert.equal((await req('messages')).status, 401)
+
+    // App pages: every script carries this response's nonce, and the policy
+    // allows nothing else to run. Each response gets a fresh nonce.
+    const nonces = new Set<string>()
+    for (const path of ['/', '/login', '/login']) {
+      const page = await mf.dispatchFetch(origin + path)
+      const html = await page.text()
+      const policy = page.headers.get('content-security-policy') || ''
+      const nonce = /'nonce-([^']+)'/.exec(policy)?.[1]
+      assert.ok(nonce, path + ' has a script nonce: ' + policy)
+      nonces.add(nonce)
+      assert.match(policy, /script-src 'nonce-[^']+' 'strict-dynamic'/)
+      assert.doesNotMatch(policy, /script-src[^;]*unsafe-(inline|eval)/)
+      assert.match(policy, /object-src 'none'/)
+      assert.match(policy, /frame-ancestors 'none'/)
+      const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0])
+      assert.ok(scripts.length > 0, path + ' renders scripts')
+      for (const tag of scripts)
+        assert.ok(tag.includes(`nonce="${nonce}"`), path + ': ' + tag)
+      assert.ok(html.includes(`property="csp-nonce" content="${nonce}"`))
+    }
+    assert.equal(nonces.size, 3)
     const password = crypto.randomUUID()
     const signup = { email: owner, name: 'Owner', password }
     assert.equal((await req('auth/sign-up/email', signup)).status, 403)
