@@ -41,6 +41,7 @@ const KEPT_HEADERS = [
   'arc-authentication-results',
   'received-spf',
   'message-id',
+  'references',
   'date',
   'return-path',
   'x-mailer',

@@ -12,15 +12,18 @@ import {
   Blocks,
   Check,
   ChevronRight,
+  Clock,
   Keyboard,
   LogOut,
   Monitor,
   Moon,
   ShieldAlert,
   Sun,
+  Trash2,
 } from 'lucide-react'
 import { AccountList } from '../ui/accounts'
 import { Signatures } from '../ui/signatures'
+import { BlockedSenders } from '../ui/blocked'
 import { ShortcutSettings } from '../ui/shortcuts'
 import { DomainList } from '../ui/domains'
 import { api } from '../mail-api'
@@ -126,10 +129,28 @@ function SettingsRoute() {
             {quarantine > 0 && <em className="count">{quarantine}</em>}
             <ChevronRight size={16} />
           </Link>
+          {/* Phones have no sidebar: the folders the tab bar leaves out. */}
+          <Link
+            to="/mail/$folder"
+            params={{ folder: 'snoozed' }}
+            className="phoneOnly quarantineLink"
+          >
+            <Clock size={17} /> Snoozed
+            <ChevronRight size={16} />
+          </Link>
+          <Link
+            to="/mail/$folder"
+            params={{ folder: 'trash' }}
+            className="phoneOnly quarantineLink"
+          >
+            <Trash2 size={17} /> Trash
+            <ChevronRight size={16} />
+          </Link>
         </section>
         <DomainList session={session} />
         <AccountList session={session} />
         <Signatures session={session} />
+        <BlockedSenders />
         <Appearance />
         <section className="card" id="keyboard">
           <h2>

@@ -36,6 +36,14 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: ['G', 'D'],
     meta: { name: 'Go to Drafts', group: 'Navigation' },
   },
+  'go.snoozed': {
+    hotkey: ['G', 'B'],
+    meta: { name: 'Go to Snoozed', group: 'Navigation' },
+  },
+  'go.trash': {
+    hotkey: ['G', 'X'],
+    meta: { name: 'Go to Trash', group: 'Navigation' },
+  },
   'go.archive': {
     hotkey: ['G', 'A'],
     meta: { name: 'Go to Archive', group: 'Navigation' },
@@ -72,9 +80,29 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: 'P',
     meta: { name: 'Newer page', group: 'Conversations' },
   },
+  'list.select': {
+    hotkey: 'X',
+    meta: { name: 'Select conversation', group: 'Conversations' },
+  },
+  'list.selectAll': {
+    hotkey: ['*', 'A'],
+    meta: { name: 'Select all on this page', group: 'Conversations' },
+  },
+  'list.selectNone': {
+    hotkey: ['*', 'N'],
+    meta: { name: 'Clear selection', group: 'Conversations' },
+  },
   'mail.reply': {
     hotkey: 'R',
     meta: { name: 'Reply', group: 'Conversations' },
+  },
+  'mail.replyAll': {
+    hotkey: 'A',
+    meta: { name: 'Reply all', group: 'Conversations' },
+  },
+  'mail.forward': {
+    hotkey: 'F',
+    meta: { name: 'Forward', group: 'Conversations' },
   },
   'mail.archive': {
     hotkey: 'E',
@@ -84,9 +112,29 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: 'S',
     meta: { name: 'Star / unstar', group: 'Conversations' },
   },
+  'mail.read': {
+    hotkey: 'Shift+I',
+    meta: { name: 'Mark as read', group: 'Conversations' },
+  },
   'mail.unread': {
     hotkey: 'Shift+U',
     meta: { name: 'Mark as unread', group: 'Conversations' },
+  },
+  'mail.trash': {
+    hotkey: '#',
+    meta: { name: 'Move to Trash', group: 'Conversations' },
+  },
+  'mail.spam': {
+    hotkey: '!',
+    meta: { name: 'Report spam', group: 'Conversations' },
+  },
+  'mail.snooze': {
+    hotkey: 'B',
+    meta: { name: 'Snooze', group: 'Conversations' },
+  },
+  'mail.mute': {
+    hotkey: 'M',
+    meta: { name: 'Mute / unmute', group: 'Conversations' },
   },
   'compose.send': {
     hotkey: 'Mod+Enter',

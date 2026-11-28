@@ -8,6 +8,8 @@ export type Folder =
   | 'archive'
   | 'outbox'
   | 'quarantine'
+  | 'snoozed'
+  | 'trash'
 export type Mail = {
   id: string
   address: string
@@ -31,6 +33,21 @@ export type Mail = {
   /** Search hits, with matches between \u0002 and \u0003. */
   hit_subject?: string
   hit_body?: string
+  /** When a snoozed message comes back. */
+  snoozed_until?: number | null
+  /** In a conversation: you sent it (it has no received original). */
+  outgoing?: boolean
+  /** In a conversation: its sender is blocked. */
+  blocked?: boolean
+}
+/** A row of the list: one conversation, shown by its newest matching message. */
+export type Conversation = Mail & {
+  count: number
+  /** Who wrote, oldest first; '' is you. */
+  people: string[]
+  files: number
+  labels: string[]
+  muted: boolean
 }
 export type Readiness = 'ready' | 'action' | 'unknown'
 export type DomainSummary = {
@@ -131,6 +148,7 @@ export type Draft = {
   subject: string
   html: string
   parent?: string
+  forward?: string
   version: number
   updatedAt: number
   attachments: Upload[]

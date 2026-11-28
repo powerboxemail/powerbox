@@ -244,6 +244,12 @@ const digest = async (text: string) =>
     new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text))),
   )
 
+/** Where a message's rendered HTML is cached: without and with remote images. */
+export async function htmlCacheKeys(id: string) {
+  const base = `cache/html/v${SANITIZER_VERSION}/${await digest(id)}`
+  return [base + '-0', base + '-1']
+}
+
 export async function isTrusted(db: Store, sender: string) {
   const [row] = await db.all(
     'SELECT 1 FROM trusted_senders WHERE sender=?',
@@ -266,7 +272,7 @@ export async function renderMessage(
   const outgoing = row.folder === 'sent' || row.folder === 'outbox'
   const trusted = !outgoing && (await isTrusted(db, row.sender))
   const remote = ask || trusted || outgoing
-  const key = `cache/html/v${SANITIZER_VERSION}/${await digest(row.id)}-${remote ? 1 : 0}`
+  const key = (await htmlCacheKeys(row.id))[remote ? 1 : 0]
   const cached = await env.MAIL.get(key)
   if (cached) {
     const result = (await cached.json()) as Sanitized

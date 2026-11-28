@@ -172,6 +172,50 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     )
     assert.match(file.headers.get('content-disposition') || '', /attachment/)
     assert.match(await file.text(), /invoice contents/)
+    // Mail actions run on D1: trash with undo, reply all, forward with files,
+    // the source view, and Trash emptied for good.
+    const act = async (input: Record<string, unknown>) => {
+      const res = await req('act', input)
+      assert.equal(res.status, 200, await res.clone().text())
+      return (await res.json()) as { changed: number; undo: Record<string, unknown>[] }
+    }
+    const threads = [items[0].thread_id]
+    const trashed = await act({ action: 'trash', threads })
+    assert.equal(trashed.changed, 1)
+    const inTrash = (await (await req('messages?folder=trash')).json()) as {
+      items: { count: number }[]
+    }
+    assert.equal(inTrash.items[0].count, 1)
+    for (const step of trashed.undo) await act(step)
+    assert.equal(
+      ((await (await req('messages')).json()) as { items: unknown[] }).items.length,
+      1,
+    )
+    assert.equal((await req('act', { action: 'nonsense', threads })).status, 400)
+    const forward = (await (
+      await req('draft/new', { parent: items[0].id, mode: 'forward' })
+    ).json()) as {
+      id: string
+      subject: string
+      forward: string
+      attachments: { name: string }[]
+    }
+    assert.equal(forward.subject, 'Fwd: Receipt')
+    assert.equal(forward.forward, items[0].id)
+    assert.deepEqual(forward.attachments.map((a) => a.name), ['invoice.txt'])
+    assert.equal((await req('draft/delete', { id: forward.id })).status, 200)
+    const source = await req('original?view=1&id=' + encodeURIComponent(items[0].id))
+    assert.match(source.headers.get('content-type') || '', /^text\/plain/)
+    assert.match(source.headers.get('content-security-policy') || '', /sandbox/)
+    assert.match(await source.text(), /Message-ID: <receipt@example.net>/)
+    await act({ action: 'block', pattern: 'sender@example.net' })
+    assert.deepEqual(
+      ((await (await req('blocked')).json()) as { items: { pattern: string }[] }).items.map(
+        (b) => b.pattern,
+      ),
+      ['sender@example.net'],
+    )
+    await act({ action: 'unblock', pattern: 'sender@example.net' })
     const session = (await (await req('session')).json()) as {
       domains: { name: string; simulated: boolean }[]
     }

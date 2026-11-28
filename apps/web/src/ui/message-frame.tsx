@@ -102,7 +102,17 @@ a{color:${p.link}}
 ::selection{background:${p.link};color:${p.bg}}
 </style></head><body>${body}</body></html>`
 
-export function MessageFrame({ message }: { message: Mail }) {
+export function MessageFrame({
+  message,
+  paper = false,
+  onReady,
+}: {
+  message: Mail
+  /** Always the white page, as for printing. */
+  paper?: boolean
+  /** Called once the message has rendered and been sized. */
+  onReady?: () => void
+}) {
   const outgoing = message.folder === 'sent' || message.folder === 'outbox'
   const [images, setImages] = useState(false)
   const [data, setData] = useState<RenderedMail | null>(null)
@@ -111,10 +121,18 @@ export function MessageFrame({ message }: { message: Mail }) {
   const host = useRef<HTMLDivElement>(null)
   const themeVersion = useThemeVersion()
   const [palette, setPalette] = useState<Palette | null>(null)
-  const adaptive = !!data?.adaptive
+  const adaptive = !paper && !!data?.adaptive
   useLayoutEffect(() => {
     if (host.current) setPalette(adaptive ? themePalette(host.current) : PAPER)
   }, [adaptive, themeVersion, data])
+  const ready = useRef(onReady)
+  ready.current = onReady
+  const announced = useRef(false)
+  const announce = () => {
+    if (announced.current) return
+    announced.current = true
+    ready.current?.()
+  }
 
   useEffect(() => {
     let live = true
@@ -176,6 +194,7 @@ export function MessageFrame({ message }: { message: Mail }) {
       observer?.disconnect()
       observer = new ResizeObserver(size)
       observer.observe(body)
+      announce()
     }
     el.addEventListener('load', fit)
     if (el.contentDocument?.readyState === 'complete') fit()
@@ -202,6 +221,9 @@ export function MessageFrame({ message }: { message: Mail }) {
     }
   }
 
+  useEffect(() => {
+    if (failed) announce()
+  }, [failed])
   if (failed) return <div className="messageText">{message.body}</div>
   return (
     <>

@@ -1,5 +1,6 @@
 import type { Card, EventName, MailEvent, OutgoingDraft } from '@powerbox/powerapps'
 import { Problem } from '../access'
+import { purgeMessages } from '../actions'
 import { getDraft, recipients } from '../drafts'
 import { htmlToText } from '../html'
 import { chat } from './ai'
@@ -339,14 +340,12 @@ export async function housekeeping(rt: AppsRuntime, now = Date.now()) {
   const { db, env } = rt
   const settings = await config(db)
   const days = Math.max(1, Number(settings['quarantine.days']) || 30)
-  const expired = await db.all<{ id: string; raw_key: string | null }>(
-    "SELECT id,raw_key FROM messages WHERE folder='quarantine' AND created_at<? LIMIT 500",
+  // Counted from when mail entered Quarantine (older rows: from arrival).
+  const expired = await db.all<{ id: string; raw_key: string | null; content_key: string | null }>(
+    "SELECT id,raw_key,content_key FROM messages WHERE folder='quarantine' AND coalesce(held_at,created_at)<? LIMIT 500",
     now - days * 86_400_000,
   )
-  for (const m of expired) {
-    if (m.raw_key) await env.MAIL.delete(m.raw_key).catch(() => {})
-    await db.run("DELETE FROM messages WHERE id=? AND folder='quarantine'", m.id)
-  }
+  await purgeMessages(env, db, expired)
   await db.run('DELETE FROM app_runs WHERE at<?', now - 30 * 86_400_000)
   await db.run('DELETE FROM app_activity WHERE at<?', now - 90 * 86_400_000)
   await db.run('DELETE FROM app_notifications WHERE at<?', now - 60 * 86_400_000)

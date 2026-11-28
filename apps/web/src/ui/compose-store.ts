@@ -3,76 +3,130 @@ import type { Draft } from '../model'
 import { api } from '../mail-api'
 
 /**
- * Which drafts are open in the compose dock. Survives reloads in
- * localStorage (best effort); the drafts themselves live on the server.
+ * Which drafts are open: in the compose dock, or inline in a conversation
+ * under the message they answer. Survives reloads in localStorage (best
+ * effort); the drafts themselves live on the server.
  */
 export type OpenDraft = { id: string; minimized: boolean }
+/** A reply or forward written inside conversation `thread`, after message `after`. */
+export type InlineDraft = { id: string; thread: string; after: string }
 
 const KEY = 'powerbox.compose'
+const INLINE_KEY = 'powerbox.compose.inline'
 const MAX_OPEN = 4
-let open: OpenDraft[] = read()
+const MAX_INLINE = 12
+const isId = (id: unknown) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)
+let open: OpenDraft[] = read<OpenDraft>(KEY, (d) => isId(d?.id)).slice(-MAX_OPEN)
+let inline: InlineDraft[] = read<InlineDraft>(
+  INLINE_KEY,
+  (d) => isId(d?.id) && typeof d.thread === 'string' && typeof d.after === 'string',
+).slice(-MAX_INLINE)
 const listeners = new Set<() => void>()
 
-function read(): OpenDraft[] {
+function read<T>(key: string, valid: (value: T) => boolean): T[] {
   try {
-    const value = JSON.parse(localStorage.getItem(KEY) || '[]') as OpenDraft[]
-    return Array.isArray(value)
-      ? value
-          .filter(
-            (d) => typeof d?.id === 'string' && /^[0-9a-f-]{36}$/.test(d.id),
-          )
-          .slice(-MAX_OPEN)
-      : []
+    const value = JSON.parse(localStorage.getItem(key) || '[]') as T[]
+    return Array.isArray(value) ? value.filter(valid) : []
   } catch {
     return []
   }
 }
 
-function set(next: OpenDraft[]) {
+function set(next: OpenDraft[], nextInline = inline) {
   open = next
+  inline = nextInline
   try {
     localStorage.setItem(KEY, JSON.stringify(open))
+    localStorage.setItem(INLINE_KEY, JSON.stringify(inline))
   } catch {
     // Storage can be unavailable (private mode); the dock still works.
   }
   for (const l of listeners) l()
 }
 
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
 export function useOpenDrafts() {
   return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
+    subscribe,
     () => open,
     () => open,
   )
 }
 
-/** Opens (or focuses) a draft. The oldest window closes past the limit; it stays in Drafts. */
-export function openDraft(id: string) {
-  const rest = open.filter((d) => d.id !== id)
-  set([...rest, { id, minimized: false }].slice(-MAX_OPEN))
+/** The draft written inline in a conversation, if any. */
+export function useInlineDraft(thread: string) {
+  const all = useSyncExternalStore(
+    subscribe,
+    () => inline,
+    () => inline,
+  )
+  return all.find((d) => d.thread === thread) ?? null
 }
 
+/** Opens (or focuses) a draft in the dock. The oldest window closes past the limit; it stays in Drafts. */
+export function openDraft(id: string) {
+  const rest = open.filter((d) => d.id !== id)
+  set(
+    [...rest, { id, minimized: false }].slice(-MAX_OPEN),
+    inline.filter((d) => d.id !== id),
+  )
+}
+
+/**
+ * Shows a draft inline in its conversation. A conversation holds one: one
+ * already there moves to the dock, minimised, so nothing is lost.
+ */
+export function openInline(draft: InlineDraft) {
+  const previous = inline.find((d) => d.thread === draft.thread && d.id !== draft.id)
+  let dock = open.filter((d) => d.id !== draft.id)
+  if (previous)
+    dock = [...dock.filter((d) => d.id !== previous.id), { id: previous.id, minimized: true }].slice(-MAX_OPEN)
+  set(
+    dock,
+    [...inline.filter((d) => d.thread !== draft.thread && d.id !== draft.id), draft].slice(-MAX_INLINE),
+  )
+}
+
+/** Moves an inline draft to the dock. */
+export const popOut = (id: string) => openDraft(id)
+
 export function closeDraft(id: string) {
-  set(open.filter((d) => d.id !== id))
+  set(
+    open.filter((d) => d.id !== id),
+    inline.filter((d) => d.id !== id),
+  )
 }
 
 export function setMinimized(id: string, minimized: boolean) {
   set(open.map((d) => (d.id === id ? { ...d, minimized } : d)))
 }
 
-/** Creates a draft on the server (signature, reply quote) and opens it. */
+export type ComposeMode = 'reply' | 'replyAll' | 'forward'
+
+/**
+ * Creates a draft on the server (signature, reply quote, forwarded files)
+ * and opens it: inline in a conversation when `inline` names one, otherwise
+ * in the dock.
+ */
 export async function compose(
   input: {
     from?: string
     to?: string
     subject?: string
     parent?: string
+    mode?: ComposeMode
   } = {},
+  where?: { inline: string },
 ) {
-  const draft = await api<Draft>('draft/new', input)
-  openDraft(draft.id)
+  const draft = await api<Draft & { notice?: string }>('draft/new', input)
+  if (where && input.parent)
+    openInline({ id: draft.id, thread: where.inline, after: input.parent })
+  else openDraft(draft.id)
   return draft
 }

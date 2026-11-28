@@ -8,7 +8,7 @@ Powerbox is a single Cloudflare Worker with these entry points:
 - **`fetch` for everything else:** the TanStack Start web app.
 - **`email`:** incoming mail from Cloudflare Email Routing.
 - **`queue`:** background work for [Powerapps](powerapps.md): apps that don't gate mail, knowledge indexing and learning from your edits.
-- **`scheduled`:** every 5 minutes, app schedules; hourly, housekeeping such as expiring quarantined mail.
+- **`scheduled`:** every 5 minutes, snoozed mail that's due comes back and Trash older than 30 days is deleted, then app schedules run; hourly, app housekeeping such as expiring quarantined mail.
 - **`AppHost` and `AppEgress`:** entrypoints that each app's Dynamic Worker calls back into, for its capabilities and its network access.
 
 ```text
@@ -66,6 +66,7 @@ UI controls come from `@ui-sdk/react`, which provides keyboard, focus and ARIA b
 | `trusted_senders`                                          | Senders whose remote images load automatically (through the proxy)         |
 | `config_leases`                                            | Short locks that stop two Cloudflare changes from overlapping              |
 | `message_labels`, `message_notes`                          | Labels on messages, and banners apps add to them                           |
+| `muted_threads`, `blocked_senders`                         | Muted conversations, and addresses or `@domains` whose mail goes to Trash   |
 | `apps`, `app_versions`                                     | Installed apps: manifest, code, mode, permissions, addresses, settings     |
 | `app_activity`, `app_runs`, `app_usage`                    | Every effect (with undo data), every handler run, and daily usage          |
 | `app_storage`, `app_memory`, `app_drafts`                  | Apps' own data, the lessons they follow, and drafts they wrote             |
@@ -81,7 +82,7 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 2. If the address is unknown, Powerbox accepts it only when its domain has catch-all on, and then creates the address.
 3. Messages over 8 MiB, or that can't be parsed, are rejected.
 4. The raw message goes to R2. Gate apps then see it and may send it to Quarantine or Archive; each gets four seconds and failures are ignored.
-5. The index goes to D1, in the folder the gate chose. Replies join their thread by `In-Reply-To`. Other apps run afterwards, through the queue.
+5. The index goes to D1, in the folder the gate chose. Replies join their thread by `In-Reply-To`. Mail from a blocked sender goes to Trash instead, without running any app; a reply in a muted conversation goes to Archive; a reply in a snoozed conversation brings it back to the inbox. Other apps run afterwards, through the queue.
 6. Delivery is idempotent: the message ID is a hash of the raw bytes, so a retried delivery doesn't create a duplicate, and apps don't see it twice.
 
 ## Sending

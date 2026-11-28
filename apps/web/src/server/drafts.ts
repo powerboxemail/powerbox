@@ -4,11 +4,12 @@ import { Problem, type Settings } from './access'
 import {
   loadContent,
   messageRow,
+  type MessageRow,
   type SentContent,
   type StoredAttachment,
 } from './content'
 import { escapeHtml, htmlToText, sanitizeHtml } from './html'
-import { SendFailed, sendDraft } from './mail'
+import { parse, SendFailed, sendDraft } from './mail'
 import type { MailTransport, OutgoingAttachment } from './transport'
 
 /**
@@ -26,6 +27,8 @@ export type DraftContent = {
   subject: string
   html: string
   parent?: string
+  /** The message this draft forwards. */
+  forward?: string
 }
 export type Upload = {
   id: string
@@ -65,6 +68,7 @@ function toContent(id: string, raw: string): DraftContent {
             .join('')
         : ''),
     ...(c.parent ? { parent: c.parent } : {}),
+    ...(c.forward ? { forward: c.forward } : {}),
   }
 }
 
@@ -181,12 +185,65 @@ export async function deleteDraft(
 const signatureBlock = (html: string | null) =>
   html ? `<div data-signature="">-- <br>${html}</div>` : ''
 
-/** A new draft, with the sender's signature and, for a reply, the quoted original. */
+export type DraftMode = 'reply' | 'replyAll' | 'forward'
+
+const bare = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase()
+/** Addresses in a stored recipient field, without validating them. */
+const addressesIn = (field: string) => [
+  ...new Set((field.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []).map((a) => a.toLowerCase())),
+]
+const listOf = (value: unknown) =>
+  Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase())
+    : []
+
+/** Who a message went to: To and Cc, from what Powerbox stored or the original. */
+async function participantsOf(
+  env: Env,
+  row: MessageRow,
+  stored: { recipient: string; meta: string | null },
+): Promise<{ to: string[]; cc: string[] }> {
+  if (!row.raw_key) {
+    const sent = row.content_key
+      ? ((await (await env.MAIL.get(row.content_key))?.json().catch(() => null)) as
+          | SentContent
+          | null
+          | undefined)
+      : null
+    return sent
+      ? { to: listOf(sent.to), cc: listOf(sent.cc) }
+      : { to: addressesIn(stored.recipient), cc: [] }
+  }
+  try {
+    const meta = JSON.parse(stored.meta ?? '') as { to?: unknown; cc?: unknown }
+    if (Array.isArray(meta.to)) return { to: listOf(meta.to), cc: listOf(meta.cc) }
+  } catch {}
+  // Mail from before Powerbox kept metadata: read the original's headers.
+  const object = await env.MAIL.get(row.raw_key)
+  const parsed = object ? await parse(await object.arrayBuffer()).catch(() => null) : null
+  const addresses = (list?: { address?: string }[]) =>
+    (list ?? []).map((a) => a.address?.toLowerCase()).filter((a): a is string => !!a)
+  return { to: addresses(parsed?.to), cc: addresses(parsed?.cc) }
+}
+
+/**
+ * A new draft, with the sender's signature and, for a reply or forward, the
+ * original. Reply goes to the sender (or, for mail you sent, to its
+ * recipients); Reply all adds everyone else on it except you. A forward
+ * brings the original's attachments and inline images along, as far as the
+ * per-message limits allow, and says which it left out.
+ */
 export async function newDraft(
   env: Settings,
   db: Store,
   owner: string,
-  input: { from?: string; to?: string; subject?: string; parent?: string },
+  input: {
+    from?: string
+    to?: string
+    subject?: string
+    parent?: string
+    mode?: DraftMode
+  },
 ) {
   const addresses = await db.all<{ address: string; signature: string | null }>(
     'SELECT address,signature FROM addresses WHERE active=1 ORDER BY address',
@@ -196,54 +253,180 @@ export async function newDraft(
     addresses[0]?.address ??
     ''
   let to = input.to ?? ''
+  let cc = ''
   let subject = input.subject ?? ''
   let quote = ''
+  let notice: string | undefined
+  let link: { parent: string } | { forward: string } | {} = {}
+  let files: { id: string; part: Part; bytes: ArrayBuffer }[] = []
   if (input.parent) {
+    const mode = input.mode ?? 'reply'
     const row = await messageRow(db, input.parent)
+    if (row.folder === 'outbox')
+      throw new Problem(409, 'This message is still in the Outbox.')
     const [meta] = await db.all<{
       address: string
       sender: string
       sender_name: string | null
       reply_to: string | null
+      recipient: string
       subject: string
       created_at: number
+      meta: string | null
     }>(
-      'SELECT address,sender,sender_name,reply_to,subject,created_at FROM messages WHERE id=?',
+      'SELECT address,sender,sender_name,reply_to,recipient,subject,created_at,meta FROM messages WHERE id=?',
       input.parent,
     )
+    const outgoing = !row.raw_key
     from = meta.address
-    to = to || meta.reply_to || meta.sender
-    subject =
-      subject ||
-      (/^re:/i.test(meta.subject) ? meta.subject : 'Re: ' + meta.subject)
-    const content = await loadContent(env, row)
-    const original = await sanitizeHtml(
-      content.html ?? escapeHtml(content.text).replace(/\n/g, '<br>'),
-      { mode: 'display', remote: false },
+    const people = await participantsOf(env, row, meta)
+    const mine = new Set(
+      (await db.all<{ address: string }>('SELECT address FROM addresses')).map((a) =>
+        a.address.toLowerCase(),
+      ),
     )
+    const content = await loadContent(env, row)
     const when = new Date(meta.created_at).toLocaleString('en-US', {
       dateStyle: 'medium',
       timeStyle: 'short',
       timeZone: 'UTC',
     })
-    const who = meta.sender_name
-      ? `${escapeHtml(meta.sender_name)} &lt;${escapeHtml(meta.sender)}&gt;`
-      : escapeHtml(meta.sender)
-    quote = `<div><br></div><div>On ${when} UTC, ${who} wrote:</div><blockquote style="margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex">${original.html}</blockquote>`
+    const who = outgoing
+      ? escapeHtml(meta.address)
+      : meta.sender_name
+        ? `${escapeHtml(meta.sender_name)} &lt;${escapeHtml(meta.sender)}&gt;`
+        : escapeHtml(meta.sender)
+    if (mode === 'forward') {
+      link = { forward: row.id }
+      subject =
+        subject ||
+        (/^fwd?:/i.test(meta.subject) ? meta.subject : 'Fwd: ' + meta.subject)
+      const forwarded = await forwardContent(content)
+      files = forwarded.files
+      if (forwarded.skipped.length)
+        notice = `Left out ${forwarded.skipped.join(', ')}: a message can carry at most ${MAX_ATTACHMENTS} files and 18 MB.`
+      const lines = [
+        `From: ${who}`,
+        `Date: ${when} UTC`,
+        `Subject: ${escapeHtml(meta.subject)}`,
+        `To: ${escapeHtml(people.to.join(', '))}`,
+        ...(people.cc.length ? [`Cc: ${escapeHtml(people.cc.join(', '))}`] : []),
+      ]
+      quote = `<div><br></div><div>---------- Forwarded message ---------<br>${lines.join('<br>')}</div><div><br></div>${forwarded.html}`
+    } else {
+      link = { parent: row.id }
+      subject =
+        subject ||
+        (/^re:/i.test(meta.subject) ? meta.subject : 'Re: ' + meta.subject)
+      const others = (list: string[]) => list.filter((a) => !mine.has(a))
+      const primary = outgoing
+        ? people.to.length
+          ? people.to
+          : addressesIn(meta.recipient)
+        : [(meta.reply_to || meta.sender).toLowerCase()]
+      const toList = [...new Set(others(primary).length ? others(primary) : primary)]
+      const ccList =
+        mode === 'replyAll'
+          ? [
+              ...new Set(
+                others(outgoing ? people.cc : [...people.to, ...people.cc]).filter(
+                  (a) => !toList.includes(a),
+                ),
+              ),
+            ]
+          : []
+      to = to || toList.join(', ')
+      cc = ccList.join(', ')
+      const original = await sanitizeHtml(
+        content.html ?? escapeHtml(content.text).replace(/\n/g, '<br>'),
+        { mode: 'display', remote: false },
+      )
+      quote = `<div><br></div><div>On ${when} UTC, ${who} wrote:</div><blockquote style="margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex">${original.html}</blockquote>`
+    }
   }
   const signature = addresses.find((a) => a.address === from)?.signature ?? null
-  const content: DraftContent = {
+  const draft: DraftContent = {
     id: crypto.randomUUID(),
     from,
     to,
-    cc: '',
+    cc,
     bcc: '',
     subject: subject.slice(0, 500),
     html: `<div><br></div>${signatureBlock(signature)}${quote}`,
-    ...(input.parent ? { parent: input.parent } : {}),
+    ...link,
   }
-  await saveDraft(db, owner, content, null)
-  return getDraft(db, owner, content.id)
+  await saveDraft(db, owner, draft, null)
+  for (const { id, part, bytes } of files) {
+    await env.MAIL.put(uploadKey(id), bytes, {
+      httpMetadata: { contentType: part.type },
+    })
+    await db.run(
+      'INSERT INTO uploads(id,owner,draft_id,name,type,size,created_at) VALUES (?,?,?,?,?,?,?)',
+      id,
+      owner,
+      draft.id,
+      cleanName(part.name),
+      /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(part.type)
+        ? part.type.toLowerCase()
+        : 'application/octet-stream',
+      bytes.byteLength,
+      Date.now(),
+    )
+  }
+  return { ...(await getDraft(db, owner, draft.id)), ...(notice ? { notice } : {}) }
+}
+
+type Part = Awaited<ReturnType<typeof loadContent>>['parts'][number]
+
+/**
+ * The original's HTML for a forward, with its inline images pointing at
+ * uploads for the new draft, and the files to copy. Attachments and images
+ * beyond the per-message limits are left out (and named).
+ */
+async function forwardContent(content: Awaited<ReturnType<typeof loadContent>>) {
+  const parts = await Promise.all(
+    content.parts.map(async (part) => ({
+      id: crypto.randomUUID(),
+      part,
+      bytes: await part.load(),
+    })),
+  )
+  const byCid = new Map(
+    parts.filter((p) => p.part.contentId).map((p) => [p.part.contentId!, p]),
+  )
+  const render = (allowed: Set<string> | null) => {
+    const used = new Set<string>()
+    return sanitizeHtml(
+      content.html ?? escapeHtml(content.text).replace(/\n/g, '<br>'),
+      {
+        mode: 'display',
+        remote: false,
+        cid: (cid) => {
+          const p = byCid.get(bare(cid))
+          if (!p || !p.part.type.startsWith('image/') || (allowed && !allowed.has(p.id)))
+            return null
+          used.add(p.id)
+          return '/api/upload?id=' + p.id
+        },
+      },
+    ).then((r) => ({ html: r.html, used }))
+  }
+  let { html, used } = await render(null)
+  const wanted = parts.filter((p) => used.has(p.id) || !p.part.inline)
+  const files: typeof parts = []
+  const skipped: string[] = []
+  let bytes = 0
+  for (const p of wanted) {
+    if (files.length >= MAX_ATTACHMENTS || bytes + p.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+      skipped.push(p.part.name)
+      continue
+    }
+    files.push(p)
+    bytes += p.bytes.byteLength
+  }
+  if (files.length < wanted.length)
+    ({ html } = await render(new Set(files.map((f) => f.id))))
+  return { html, files, skipped }
 }
 
 /* Uploads ----------------------------------------------------------------- */
@@ -489,6 +672,7 @@ export async function sendStoredDraft(
       body: text,
       html,
       parent: draft.parent,
+      forward: draft.forward,
       attachments,
       contentKey,
       headers,

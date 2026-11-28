@@ -13,6 +13,7 @@ import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
 import { finishGate, runGate, type GateDecision } from './apps/dispatch'
 import type { AppsRuntime } from './apps/runner'
 import { appsRuntime } from './apps/runtime'
+import { isBlocked, isMuted, wakeSnoozed } from './actions'
 
 const parserOptions = {
   maxPartCount: 256,
@@ -124,24 +125,34 @@ export async function ingest(
     meta: JSON.stringify(meta),
   }
   await env.MAIL.put(rawKey, raw)
+  // Blocked senders' mail is kept, read, in Trash, and no app sees it.
+  const blocked = await isBlocked(db, record.sender || message.from)
+  const muted = !blocked && !!parent && (await isMuted(db, record.thread_id))
   const event = toMailEvent(record, {
     labels: [],
     addressSource: mailbox?.source ?? 'catch-all',
     body: true,
   })
   let gate: GateDecision | null = null
-  if (apps)
+  if (apps && !blocked)
     gate = await runGate(apps, event).catch(() => {
       console.error('Powerbox gate apps failed; delivering normally')
       return null
     })
+  const folder = blocked
+    ? 'trash'
+    : gate?.folder === 'quarantine'
+      ? 'quarantine'
+      : muted
+        ? 'archive'
+        : (gate?.folder ?? 'inbox')
   const inserted = await db.run(
     `INSERT INTO messages
-    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,internet_id,reply_id,reply_to,thread_id,attachments,meta)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,internet_id,reply_id,reply_to,thread_id,attachments,meta,unread,prior_folder)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
     id,
     address,
-    gate?.folder ?? 'inbox',
+    folder,
     record.sender || message.from,
     record.sender_name,
     address,
@@ -155,10 +166,15 @@ export async function ingest(
     record.thread_id,
     record.attachments,
     record.meta,
+    blocked ? 0 : 1,
+    blocked ? 'inbox' : null,
   )
-  if (inserted && apps) {
+  // A new message in a snoozed conversation brings it back now.
+  if (inserted && folder === 'inbox' && parent)
+    await wakeSnoozed(db, record.created_at, record.thread_id)
+  if (inserted && apps && !blocked) {
     try {
-      if (gate) await finishGate(apps, { ...event, folder: gate.folder }, gate)
+      if (gate) await finishGate(apps, { ...event, folder }, gate)
       if (gate?.more) await apps.enqueue({ type: 'mail.received', messageId: id })
     } catch {
       console.error('Powerbox could not hand a message to its apps', id)
@@ -185,6 +201,56 @@ export async function receive(
   if (result.reject) event.setReject(result.reject)
 }
 
+const MAX_REFERENCES = 900
+
+/**
+ * The References header for a reply to `id`: the parent's own References
+ * (as received), or the chain Powerbox can follow through In-Reply-To, then
+ * the parent itself. Long chains keep the first and the most recent IDs, as
+ * RFC 5322 suggests, so other mail apps still thread the reply.
+ */
+export async function referencesOf(db: Store, id: string) {
+  const [parent] = await db.all<{
+    address: string
+    internet_id: string | null
+    reply_id: string | null
+    meta: string | null
+  }>('SELECT address,internet_id,reply_id,meta FROM messages WHERE id=?', id)
+  const own = validHeaderId(parent?.internet_id)
+  if (!parent || !own) return []
+  let chain: string[] = []
+  try {
+    const header = (JSON.parse(parent.meta ?? '{}') as { headers?: Record<string, string> })
+      .headers?.references
+    chain = (header?.match(/<[^<>\s]+>/g) ?? []).filter((r) => validHeaderId(r))
+  } catch {}
+  if (!chain.length) {
+    const seen = new Set<string>([own])
+    let next = validHeaderId(parent.reply_id)
+    while (next && !seen.has(next) && seen.size < 30) {
+      seen.add(next)
+      chain.unshift(next)
+      const [up] = await db.all<{ reply_id: string | null }>(
+        'SELECT reply_id FROM messages WHERE address=? AND internet_id=? LIMIT 1',
+        parent.address,
+        next,
+      )
+      next = validHeaderId(up?.reply_id)
+    }
+  }
+  const ids = [...new Set([...chain, own])]
+  // Keep the root, then as many of the newest as fit.
+  const out = [ids[ids.length - 1]]
+  let length = out[0].length
+  for (let i = ids.length - 2; i >= 1; i--) {
+    if (length + ids[i].length + 1 > MAX_REFERENCES - ids[0].length - 1) break
+    out.unshift(ids[i])
+    length += ids[i].length + 1
+  }
+  if (ids.length > 1) out.unshift(ids[0])
+  return out
+}
+
 /** Raised when a send fails. `sent` says whether it might have gone out. */
 export class SendFailed extends Problem {
   constructor(
@@ -206,6 +272,8 @@ export type SendInput = {
   body: string
   html?: string
   parent?: string
+  /** A forwarded message: the copy joins its conversation, without reply headers. */
+  forward?: string
   attachments?: OutgoingAttachment[]
   /** R2 key of the stored copy (HTML, recipients, attachments). */
   contentKey?: string
@@ -237,6 +305,14 @@ export async function sendDraft(
     : []
   if (draft.parent && !parent)
     throw new Problem(400, 'The reply address must match this conversation.')
+  const [forwarded] =
+    draft.forward && !parent
+      ? await db.all<{ thread_id: string }>(
+          'SELECT thread_id FROM messages WHERE id=?',
+          draft.forward,
+        )
+      : []
+  const thread = parent?.thread_id ?? forwarded?.thread_id ?? draft.id
   const to = Array.isArray(draft.to) ? draft.to : [draft.to]
   const recipient = to.join(', ')
   const claimed = await db.run(
@@ -250,7 +326,7 @@ export async function sendDraft(
     draft.subject,
     draft.body,
     Date.now(),
-    parent?.thread_id ?? draft.id,
+    thread,
     parent?.internet_id ?? null,
     draft.contentKey ?? null,
     JSON.stringify(
@@ -267,7 +343,7 @@ export async function sendDraft(
       recipient,
       draft.subject,
       draft.body,
-      parent?.thread_id ?? draft.id,
+      thread,
     )
     if (prior?.delivery === 'submitted') return
     throw new Problem(
@@ -278,6 +354,7 @@ export async function sendDraft(
   let messageId: string
   try {
     const reference = validHeaderId(parent?.internet_id)
+    const references = reference && draft.parent ? await referencesOf(db, draft.parent) : []
     const result = await email.send({
       from: address.display_name
         ? { email: draft.from, name: address.display_name }
@@ -294,7 +371,7 @@ export async function sendDraft(
             headers: {
               ...draft.headers,
               ...(reference
-                ? { 'In-Reply-To': reference, References: reference }
+                ? { 'In-Reply-To': reference, References: references.join(' ') }
                 : {}),
             },
           }

@@ -2,6 +2,7 @@ import start from '@tanstack/react-start/server-entry'
 import { api } from './server/api'
 import { newNonce, pagePolicy, withNonce } from './server/csp'
 import { receive } from './server/mail'
+import { mailHousekeeping } from './server/actions'
 import type { Job } from './server/apps/runner'
 import { appsRuntime } from './server/apps/runtime'
 import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
@@ -41,9 +42,15 @@ export default {
       }
     }
   },
-  /** Every 5 minutes: due app schedules. Hourly: housekeeping. */
+  /**
+   * Every 5 minutes: snoozed mail that's due, old Trash, due app schedules.
+   * Hourly: app housekeeping.
+   */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     const rt = appsRuntime(env, ctx)
+    await mailHousekeeping(env, rt.db, controller.scheduledTime).catch(() =>
+      console.error('Powerbox mail housekeeping failed'),
+    )
     await dueSchedules(rt, controller.scheduledTime)
     if (new Date(controller.scheduledTime).getUTCMinutes() < 5)
       await housekeeping(rt, controller.scheduledTime)
