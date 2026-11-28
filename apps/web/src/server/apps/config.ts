@@ -2,9 +2,9 @@ import type { Store } from '@powerbox/storage'
 
 export const DEFAULTS = {
   /** Writes replies, classifies and summarizes. */
-  'model.text': '@cf/zai-org/glm-5.3-flash',
+  'model.text': '@cf/openai/gpt-oss-120b',
   /** Writes app code in the builder. */
-  'model.code': '@cf/moonshotai/kimi-k2.7-code',
+  'model.code': '@cf/openai/gpt-oss-120b',
   /** Turns knowledge and questions into vectors. */
   'model.embedding': '@cf/baai/bge-m3',
   timezone: 'UTC',

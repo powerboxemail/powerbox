@@ -16,6 +16,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  ShieldAlert,
   Sun,
 } from 'lucide-react'
 import { AccountList } from '../ui/accounts'
@@ -24,6 +25,8 @@ import { ShortcutSettings } from '../ui/shortcuts'
 import { DomainList } from '../ui/domains'
 import { api } from '../mail-api'
 import { initials, loadSession } from '../ui/data'
+import { Notifications } from '../ui/apps'
+import { useCounts } from '../ui/counts'
 import { colorScheme, theme, themes, type Theme } from '../ui/preferences'
 
 export const Route = createFileRoute('/_app/settings/')({
@@ -86,11 +89,16 @@ function Appearance() {
 function SettingsRoute() {
   const { session } = Route.useRouteContext()
   const navigate = useNavigate()
+  const { quarantine = 0 } = useCounts()
   return (
     <div className="settingsPage">
       <header className="paneHeader">
         <div className="paneTitle">
           <h1>Settings</h1>
+          {/* Phones have no sidebar, so notifications live here too. */}
+          <span className="phoneOnly">
+            <Notifications />
+          </span>
         </div>
       </header>
       <div className="settingsBody">
@@ -109,6 +117,15 @@ function SettingsRoute() {
               Open Apps <ChevronRight size={16} />
             </Link>
           </div>
+          <Link
+            to="/mail/$folder"
+            params={{ folder: 'quarantine' }}
+            className="phoneOnly quarantineLink"
+          >
+            <ShieldAlert size={17} /> Quarantine
+            {quarantine > 0 && <em className="count">{quarantine}</em>}
+            <ChevronRight size={16} />
+          </Link>
         </section>
         <DomainList session={session} />
         <AccountList session={session} />
