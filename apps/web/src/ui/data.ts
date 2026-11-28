@@ -1,23 +1,27 @@
-import type { DraftSummary, Folder, Mail, Session } from '../model'
+import type { Conversation, DraftSummary, Folder, Mail, Session } from '../model'
 import { api, ApiError } from '../mail-api'
 import {
   Archive,
+  Clock,
   FilePenLine,
   Inbox,
   Send,
   ShieldAlert,
   Star,
+  Trash2,
   Upload,
 } from 'lucide-react'
 
 export const folders = [
   { key: 'inbox', name: 'Inbox', Icon: Inbox },
   { key: 'starred', name: 'Starred', Icon: Star },
+  { key: 'snoozed', name: 'Snoozed', Icon: Clock },
   { key: 'sent', name: 'Sent', Icon: Send },
   { key: 'drafts', name: 'Drafts', Icon: FilePenLine },
   { key: 'outbox', name: 'Outbox', Icon: Upload },
   { key: 'archive', name: 'Archive', Icon: Archive },
   { key: 'quarantine', name: 'Quarantine', Icon: ShieldAlert },
+  { key: 'trash', name: 'Trash', Icon: Trash2 },
 ] as const satisfies readonly { key: Folder; name: string; Icon: unknown }[]
 
 export const isFolder = (value: string): value is Folder =>
@@ -36,7 +40,7 @@ export function loadSession(force = false) {
 
 export type Page<T> = { items: T[]; more: boolean }
 
-export type MessagePage = Page<Mail> & { folder: string }
+export type MessagePage = Page<Conversation> & { folder: string }
 export const loadMessages = (
   folder: Folder,
   q: string,
@@ -76,10 +80,11 @@ export const loadDrafts = () =>
     items: r.items,
     more: false,
   }))
-export const loadThread = (id: string, page: number) =>
-  api<Page<Mail>>('thread?' + new URLSearchParams({ id, page: String(page) }))
-export const flag = (id: string, field: string, value: string | number) =>
-  api('flag', { id, field, value })
+export type ThreadPage = Page<Mail> & { muted: boolean }
+export const loadThread = (id: string, page: number, folder = '') =>
+  api<ThreadPage>(
+    'thread?' + new URLSearchParams({ id, page: String(page), folder }),
+  )
 
 export const counterpart = (m: Mail) =>
   m.folder === 'sent' || m.folder === 'outbox'

@@ -275,7 +275,10 @@ test('removing an app deletes its data; housekeeping purges old quarantine', asy
     await call(h.rt, 'app/remove', { id: 'alias-guard' })
     for (const table of ['apps', 'app_storage', 'app_activity', 'message_notes'])
       assert.equal((await all(h.db, `SELECT 1 FROM ${table}`)).length, 0, table)
+    // Quarantine counts from when mail went in, not from when it arrived.
     await h.db.run("UPDATE messages SET folder='quarantine', created_at=1")
+    assert.equal((await housekeeping(h.rt)).quarantinePurged, 0)
+    await h.db.run('UPDATE messages SET held_at=1')
     const result = await housekeeping(h.rt)
     assert.equal(result.quarantinePurged, 2)
     assert.equal((await all(h.db, 'SELECT 1 FROM messages')).length, 0)

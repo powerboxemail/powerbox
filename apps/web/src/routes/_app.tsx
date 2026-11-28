@@ -30,6 +30,7 @@ import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { AppHotkeys } from '../ui/hotkeys'
 import { Notifications } from '../ui/apps'
+import { MailDialogs } from '../ui/mail-actions'
 import {
   searchField,
   setHelpOpen,
@@ -104,6 +105,12 @@ function useGlobalShortcuts(startCompose: () => void, scope?: string) {
   useHotkey(keys['go.sent'], go('sent'), { enabled: useShortcutOn('go.sent') })
   useHotkey(keys['go.drafts'], go('drafts'), {
     enabled: useShortcutOn('go.drafts'),
+  })
+  useHotkey(keys['go.snoozed'], go('snoozed'), {
+    enabled: useShortcutOn('go.snoozed'),
+  })
+  useHotkey(keys['go.trash'], go('trash'), {
+    enabled: useShortcutOn('go.trash'),
   })
   useHotkey(keys['go.archive'], go('archive'), {
     enabled: useShortcutOn('go.archive'),
@@ -318,7 +325,9 @@ function Shell() {
         {folders
           .filter(
             (f) =>
-              f.key !== 'outbox' && f.key !== 'starred' && f.key !== 'quarantine',
+              !['outbox', 'starred', 'quarantine', 'snoozed', 'trash'].includes(
+                f.key,
+              ),
           )
           .map(({ key, name, Icon }) => (
             <Link
@@ -348,6 +357,7 @@ function Shell() {
       </Button>
       <ComposeDock session={session} />
       <ShortcutHelp />
+      <MailDialogs />
       <Toasts />
     </div>
   )

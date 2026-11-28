@@ -22,6 +22,16 @@ import {
   sendStoredDraft,
 } from './drafts'
 import { FOLDERS, searchMessages } from './search'
+import {
+  ACTIONS,
+  SETTABLE,
+  act,
+  blockedSenders,
+  emptyTrash,
+  isBlocked,
+  isMuted,
+  wakeSnoozed,
+} from './actions'
 import { escapeHtml, htmlToText, sanitizeHtml } from './html'
 import {
   HOME,
@@ -87,6 +97,7 @@ const draftSchema = z.object({
     .regex(/^[^\r\n]*$/),
   html: z.string().max(1_000_000),
   parent: z.string().max(512).optional(),
+  forward: z.string().max(512).optional(),
 })
 /** The fields older clients send to /api/send. */
 const legacyDraft = z.object({
@@ -715,6 +726,8 @@ async function dispatch(
     return Response.json(await accountDetail(id, notice))
   }
   if (path === '/api/counts' && get) {
+    // Snoozed mail that's due comes back even between cron runs.
+    await wakeSnoozed(db)
     const [row] = await db.all<{
       inbox: number
       outbox: number
@@ -723,15 +736,15 @@ async function dispatch(
       notifications: number
     }>(
       `SELECT
-        (SELECT count(*) FROM messages WHERE folder='inbox' AND unread=1) inbox,
+        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='inbox' AND unread=1) inbox,
         (SELECT count(*) FROM messages WHERE folder='outbox') outbox,
         (SELECT count(*) FROM drafts WHERE owner=?) drafts,
-        (SELECT count(*) FROM messages WHERE folder='quarantine' AND unread=1) quarantine,
+        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='quarantine' AND unread=1) quarantine,
         (SELECT count(*) FROM app_notifications WHERE read=0) notifications`,
       actor.email,
     )
     const unread = await db.all<{ address: string; n: number }>(
-      "SELECT address, count(*) n FROM messages WHERE folder='inbox' AND unread=1 GROUP BY address",
+      "SELECT address, count(DISTINCT thread_id) n FROM messages WHERE folder='inbox' AND unread=1 GROUP BY address",
     )
     return Response.json({
       ...row,
@@ -755,6 +768,7 @@ async function dispatch(
       .max(900)
       .catch(0)
       .parse(url.searchParams.get('tz') || 0)
+    await wakeSnoozed(db)
     const result = await searchMessages(db, {
       folder,
       query: (url.searchParams.get('q') || '').slice(0, 500),
@@ -762,10 +776,7 @@ async function dispatch(
       scope: (url.searchParams.get('scope') || '').toLowerCase().slice(0, 254),
       offsetMinutes,
     })
-    return Response.json({
-      ...result,
-      items: result.items.map((m) => ({ ...m, labels: labelsOf(m.labels) })),
-    })
+    return Response.json(result)
   }
   if (path === '/api/thread' && get) {
     const page = z.coerce
@@ -774,10 +785,21 @@ async function dispatch(
       .min(0)
       .max(100000)
       .parse(url.searchParams.get('page') || 0)
-    const rows = await db.all<Mail & { meta?: string | null; labels: string }>(
-      `SELECT m.*, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
-      FROM messages m WHERE thread_id=? ORDER BY created_at DESC,id DESC LIMIT 6 OFFSET ?`,
-      url.searchParams.get('id') || '',
+    // Trashed messages show only when you're looking in Trash.
+    const trash = url.searchParams.get('folder') === 'trash'
+    const threadId = url.searchParams.get('id') || ''
+    const rows = await db.all<
+      Omit<Mail, 'labels' | 'outgoing'> & {
+        meta?: string | null
+        labels: string
+        raw_key: string | null
+        content_key: string | null
+        outgoing: number
+      }
+    >(
+      `SELECT m.*, m.raw_key IS NULL outgoing, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
+      FROM messages m WHERE thread_id=? AND folder ${trash ? '=' : '<>'} 'trash' ORDER BY created_at DESC,id DESC LIMIT 6 OFFSET ?`,
+      threadId,
       page * 5,
     )
     const shown = rows.slice(0, 5)
@@ -797,9 +819,16 @@ async function dispatch(
           ...shown.map((m) => m.id),
         )
       : []
+    const senders = [...new Set(shown.filter((m) => !m.outgoing).map((m) => m.sender.toLowerCase()))]
+    const blocked = new Set<string>()
+    for (const sender of senders) if (await isBlocked(db, sender)) blocked.add(sender)
     return Response.json({
-      items: shown.map(({ meta: _meta, ...m }) => ({
+      muted: await isMuted(db, threadId),
+      items: shown.map(({ meta: _meta, raw_key: _raw, content_key: _content, ...m }) => ({
         ...m,
+        ...m,
+        outgoing: !!m.outgoing,
+        blocked: !m.outgoing && blocked.has(m.sender.toLowerCase()),
         labels: labelsOf(m.labels),
         notes: notes
           .filter((n) => n.message_id === m.id)
@@ -827,6 +856,46 @@ async function dispatch(
     )
     return ok()
   }
+  if (path === '/api/act' && !get) {
+    const ids = z.array(z.string().min(1).max(600)).min(1).max(500)
+    const input = z
+      .object({
+        action: z.enum(ACTIONS),
+        threads: ids.optional(),
+        ids: ids.optional(),
+        until: z.number().int().optional(),
+        label: z.string().max(40).optional(),
+        pattern: z.string().max(254).optional(),
+        existing: z.boolean().optional(),
+        states: z
+          .array(
+            z.object({
+              id: z.string().max(600),
+              folder: z.enum(SETTABLE),
+              unread: z.number().int(),
+              starred: z.number().int(),
+              prior_folder: z.string().max(20).nullable(),
+              snoozed_until: z.number().int().nullable(),
+            }),
+          )
+          .max(2000)
+          .optional(),
+      })
+      .parse(await request.json())
+    return Response.json(await act(env, db, input))
+  }
+  if (path === '/api/trash/empty' && !get)
+    return Response.json({ changed: await emptyTrash(env, db) })
+  if (path === '/api/blocked' && get)
+    return Response.json({ items: await blockedSenders(db) })
+  if (path === '/api/labels' && get)
+    return Response.json({
+      items: (
+        await db.all<{ label: string }>(
+          'SELECT label FROM message_labels GROUP BY label COLLATE NOCASE ORDER BY count(*) DESC, label LIMIT 100',
+        )
+      ).map((r) => r.label),
+    })
   if (path === '/api/label' && !get) {
     const { id, label, add } = z
       .object({
@@ -864,6 +933,16 @@ async function dispatch(
     )
     const object = row?.raw_key && (await env.MAIL.get(row.raw_key))
     if (!object) throw new Problem(404, 'Original message unavailable.')
+    // View source: the raw message as text in a tab, where nothing in it runs.
+    if (url.searchParams.get('view') === '1')
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': 'inline',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
     return new Response(object.body, {
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -928,6 +1007,7 @@ async function dispatch(
         to: z.string().max(4000).optional(),
         subject: z.string().max(500).optional(),
         parent: z.string().max(512).optional(),
+        mode: z.enum(['reply', 'replyAll', 'forward']).optional(),
       })
       .parse(await request.json())
     return Response.json(await newDraft(env, db, actor.email, input))

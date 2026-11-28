@@ -9,25 +9,45 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Input } from '@ui-sdk/react/input'
 import {
-  FilePenLine,
+  createMenuController,
+  Menu,
+  MenuContent,
+  MenuContextTrigger,
+  MenuTrigger,
+} from '@ui-sdk/react/menu'
+import {
+  Archive,
+  BellOff,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Ellipsis,
+  FilePenLine,
+  Inbox,
+  Mail as MailIcon,
   MailOpen,
+  Minus,
   Paperclip,
   Search,
+  ShieldCheck,
   Star,
+  Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { DraftSummary, Folder, Mail } from '../model'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Conversation, DraftSummary, Folder } from '../model'
+import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
 import { LabelChips } from '../ui/apps'
 import { ScopeMenu } from '../ui/scope'
 import {
-  attachmentsOf,
   counterpart,
   folders,
   hue,
@@ -35,9 +55,19 @@ import {
   isFolder,
   loadDrafts,
   loadMessages,
-  flag,
   shortDate,
 } from '../ui/data'
+import {
+  askDelete,
+  askSnooze,
+  leavesFolder,
+  MailMenuItems,
+  refreshCounts,
+  rowsSubject,
+  useMailActions,
+  whenLabel,
+  type MailSubject,
+} from '../ui/mail-actions'
 import { searchField, useShortcutOn } from '../ui/shortcuts'
 import { toast } from '../ui/toast'
 
@@ -64,7 +94,7 @@ export const Route = createFileRoute('/_app/mail/$folder')({
   loader: ({ params, deps, abortController }) =>
     params.folder === 'drafts'
       ? loadDrafts().then((d) => ({
-          items: [] as Mail[],
+          items: [] as Conversation[],
           more: false,
           folder: 'drafts',
           drafts: d.items,
@@ -89,7 +119,7 @@ const TIPS: [string, string][] = [
   ['"…"', 'Exact phrase'],
   ['-word', 'Leave out'],
   ['has:attachment', 'With files'],
-  ['is:unread', 'Also read, starred'],
+  ['is:unread', 'Also read, starred, muted'],
   ['label:', 'A label you or an app added'],
   ['after:2026-01-31', 'Also before:'],
   ['newer_than:7d', 'd, w, m, y'],
@@ -235,10 +265,35 @@ function SearchBox({
   )
 }
 
+/** "Ana, me" for a conversation; "To: …" for mail you sent. */
+function peopleText(m: Conversation, folder: string) {
+  if (folder === 'sent' || folder === 'outbox' || m.people.every((p) => p === ''))
+    return 'To: ' + m.recipient
+  const short = (p: string) =>
+    p === '' ? 'me' : p.includes('@') ? p.split('@')[0] : p.split(/\s+/)[0]
+  if (m.people.length === 1) return m.people[0] || 'me'
+  const names = m.people.map(short)
+  return (names.length > 3 ? [names[0], '…', ...names.slice(-2)] : names).join(', ')
+}
+
+/** The main move for a folder: E, and the first button on a row. */
+function primaryAction(folder: string) {
+  return folder === 'inbox' || folder === 'snoozed'
+    ? ({ value: 'archive', label: 'Archive', Icon: Archive } as const)
+    : folder === 'archive'
+      ? ({ value: 'inbox', label: 'Move to Inbox', Icon: Inbox } as const)
+      : folder === 'trash'
+        ? ({ value: 'restore', label: 'Restore', Icon: Undo2 } as const)
+        : folder === 'quarantine'
+          ? ({ value: 'notspam', label: 'Not spam', Icon: ShieldCheck } as const)
+          : null
+}
+
 /**
  * Keyboard control of the list: J/K move (opening the next conversation when
- * one is already open), O opens, U goes back, N/P page, and E/S archive or
- * star the selected row.
+ * one is already open), O opens, U goes back, N/P page, X selects. With no
+ * conversation open, E, #, S, Shift+I/U, !, B, M and R/A/F act on the
+ * selection, or on the row under the cursor.
  */
 function useListShortcuts({
   folder,
@@ -248,18 +303,23 @@ function useListShortcuts({
   page,
   more,
   list,
+  chosen,
+  setChosen,
+  perform,
 }: {
   folder: string
-  items: Mail[]
+  items: Conversation[]
   drafts: DraftSummary[]
   thread?: string
   page: number
   more: boolean
   list: React.RefObject<HTMLUListElement | null>
+  chosen: Set<string>
+  setChosen: (next: Set<string>) => void
+  perform: (value: string, subject: MailSubject) => Promise<void>
 }) {
   const keys = useAppHotkeys()
   const navigate = useNavigate({ from: Route.fullPath })
-  const router = useRouter()
   const [cursor, setCursor] = useState(-1)
   const count = folder === 'drafts' ? drafts.length : items.length
   const current = thread
@@ -285,16 +345,7 @@ function useListShortcuts({
   }
   const move = (step: 1 | -1) => {
     if (!count) return
-    let i = current < 0 ? (step > 0 ? 0 : count - 1) : current + step
-    // Several messages of one conversation can sit together; skip them.
-    while (
-      folder !== 'drafts' &&
-      current >= 0 &&
-      i >= 0 &&
-      i < count &&
-      items[i].thread_id === items[current].thread_id
-    )
-      i += step
+    const i = current < 0 ? (step > 0 ? 0 : count - 1) : current + step
     if (i < 0 || i >= count) return
     if (thread) openAt(i)
     focusRow(i)
@@ -306,8 +357,20 @@ function useListShortcuts({
     back: useShortcutOn('list.back'),
     older: useShortcutOn('list.olderPage'),
     newer: useShortcutOn('list.newerPage'),
+    select: useShortcutOn('list.select'),
+    selectAll: useShortcutOn('list.selectAll'),
+    selectNone: useShortcutOn('list.selectNone'),
     archive: useShortcutOn('mail.archive'),
+    trash: useShortcutOn('mail.trash'),
     star: useShortcutOn('mail.star'),
+    read: useShortcutOn('mail.read'),
+    unread: useShortcutOn('mail.unread'),
+    spam: useShortcutOn('mail.spam'),
+    snooze: useShortcutOn('mail.snooze'),
+    mute: useShortcutOn('mail.mute'),
+    reply: useShortcutOn('mail.reply'),
+    replyAll: useShortcutOn('mail.replyAll'),
+    forward: useShortcutOn('mail.forward'),
   }
   useHotkey(keys['list.next'], () => move(1), { enabled: on.next })
   useHotkey(keys['list.prev'], () => move(-1), { enabled: on.prev })
@@ -337,46 +400,69 @@ function useListShortcuts({
       void navigate({ search: (s) => ({ ...s, page: page - 1 || undefined }) }),
     { enabled: on.newer && page > 0 },
   )
-  // On the list itself (no conversation open), act on the selected row.
-  const selected = !thread && current >= 0 ? items[current] : undefined
-  const act = async (run: () => Promise<unknown>, message: string) => {
-    try {
-      await run()
-      await router.invalidate()
-      toast(message)
-      requestAnimationFrame(() => focusRow(Math.min(current, count - 2)))
-    } catch (e) {
-      toast((e as Error).message, { type: 'error' })
-    }
+  const mail = folder !== 'drafts'
+  const row = current >= 0 ? items[current] : undefined
+  useHotkey(
+    keys['list.select'],
+    () => {
+      if (!row) return
+      const next = new Set(chosen)
+      if (next.has(row.thread_id)) next.delete(row.thread_id)
+      else next.add(row.thread_id)
+      setChosen(next)
+    },
+    { enabled: on.select && mail && !!row },
+  )
+  useHotkey(
+    keys['list.selectAll'],
+    () => setChosen(new Set(items.map((m) => m.thread_id))),
+    { enabled: on.selectAll && mail && items.length > 0 },
+  )
+  useHotkey(keys['list.selectNone'], () => setChosen(new Set()), {
+    enabled: on.selectNone && chosen.size > 0,
+  })
+  useHotkey('Escape', () => setChosen(new Set()), {
+    enabled: chosen.size > 0,
+  })
+  // On the list itself (no conversation open), act on the selection or the row.
+  const targets = chosen.size
+    ? items.filter((m) => chosen.has(m.thread_id))
+    : !thread && row
+      ? [row]
+      : []
+  const subject = rowsSubject(targets, folder)
+  const ready = mail && !thread && targets.length > 0
+  const go = (value: string) => () => {
+    const at = current
+    void perform(value, subject).then(() =>
+      requestAnimationFrame(() => at >= 0 && focusRow(Math.min(at, count - 2))),
+    )
   }
-  useHotkey(
-    keys['mail.archive'],
-    () => {
-      if (!selected) return
-      const target = selected.folder === 'archive' ? 'inbox' : 'archive'
-      void act(
-        () => flag(selected.id, 'folder', target),
-        target === 'archive' ? 'Archived' : 'Moved to Inbox',
-      )
-    },
-    {
-      enabled:
-        on.archive &&
-        !!selected &&
-        ['inbox', 'archive'].includes(selected.folder),
-    },
-  )
-  useHotkey(
-    keys['mail.star'],
-    () => {
-      if (!selected) return
-      void act(
-        () => flag(selected.id, 'starred', selected.starred ? 0 : 1),
-        selected.starred ? 'Star removed' : 'Starred',
-      )
-    },
-    { enabled: on.star && !!selected },
-  )
+  const primary = primaryAction(subject.folder)
+  useHotkey(keys['mail.archive'], go(primary?.value ?? 'archive'), {
+    enabled: on.archive && ready && !!primary,
+  })
+  useHotkey(keys['mail.trash'], go(subject.folder === 'trash' ? 'delete' : 'trash'), {
+    enabled: on.trash && ready && subject.folder !== 'outbox',
+  })
+  useHotkey(keys['mail.star'], go(subject.starred ? 'unstar' : 'star'), {
+    enabled: on.star && ready,
+  })
+  useHotkey(keys['mail.read'], go('read'), { enabled: on.read && ready })
+  useHotkey(keys['mail.unread'], go('unread'), { enabled: on.unread && ready })
+  useHotkey(keys['mail.spam'], go(subject.folder === 'quarantine' ? 'notspam' : 'spam'), {
+    enabled: on.spam && ready && !subject.outgoing,
+  })
+  useHotkey(keys['mail.snooze'], go('snooze:pick'), {
+    enabled: on.snooze && ready && ['inbox', 'archive', 'snoozed'].includes(subject.folder),
+  })
+  useHotkey(keys['mail.mute'], go(subject.muted ? 'unmute' : 'mute'), {
+    enabled: on.mute && ready,
+  })
+  const single = ready && targets.length === 1 && !!subject.message
+  useHotkey(keys['mail.reply'], go('reply'), { enabled: on.reply && single })
+  useHotkey(keys['mail.replyAll'], go('replyAll'), { enabled: on.replyAll && single })
+  useHotkey(keys['mail.forward'], go('forward'), { enabled: on.forward && single })
   return {
     cursor: current,
     setCursor,
@@ -395,6 +481,63 @@ function MailList() {
   const unread = items.filter((m) => m.unread).length
   const manyAddresses = session.addresses.length > 1
   const list = useRef<HTMLUListElement>(null)
+  const navigate = useNavigate({ from: Route.fullPath })
+  const router = useRouter()
+  const actions = useMailActions()
+  const [menu] = useState(() => createMenuController<MailSubject>())
+
+  // Selection: conversations on this page, cleared when the page changes.
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set())
+  const anchor = useRef<number | null>(null)
+  const view = folder + '|' + (search.q ?? '') + '|' + (search.in ?? '') + '|' + page
+  useEffect(() => {
+    setChosen(new Set())
+    anchor.current = null
+  }, [view])
+  useEffect(() => {
+    // Rows that left the page (archived, moved) leave the selection.
+    const here = new Set(items.map((m) => m.thread_id))
+    setChosen((c) => {
+      const next = new Set([...c].filter((t) => here.has(t)))
+      return next.size === c.size ? c : next
+    })
+  }, [items])
+  const selected = useMemo(
+    () => items.filter((m) => chosen.has(m.thread_id)),
+    [items, chosen],
+  )
+  const selection = rowsSubject(selected, folder)
+  const toggle = (i: number, range: boolean) => {
+    const m = items[i]
+    if (!m) return
+    const next = new Set(chosen)
+    const on = !next.has(m.thread_id)
+    if (range && anchor.current !== null) {
+      const [a, b] = [anchor.current, i].sort((x, y) => x - y)
+      for (const r of items.slice(a, b + 1))
+        if (on) next.add(r.thread_id)
+        else next.delete(r.thread_id)
+    } else if (on) next.add(m.thread_id)
+    else next.delete(m.thread_id)
+    anchor.current = i
+    setChosen(next)
+  }
+
+  /** Runs a menu value or shortcut; leaves an open conversation that moved away. */
+  const perform = async (value: string, subject: MailSubject) => {
+    const done = await actions.run(value, subject)
+    if (!done) return
+    const threads = 'threads' in subject.target ? subject.target.threads : []
+    if (leavesFolder(done.action, subject.folder, done.input)) {
+      setChosen((c) => new Set([...c].filter((t) => !threads.includes(t))))
+      if (thread && threads.includes(thread))
+        await navigate({
+          to: '/mail/$folder',
+          params: { folder },
+          search: (s) => s,
+        })
+    }
+  }
   const nav = useListShortcuts({
     folder,
     items,
@@ -403,19 +546,123 @@ function MailList() {
     page,
     more,
     list,
+    chosen,
+    setChosen,
+    perform,
   })
   const everywhere = searched === 'all'
-  const navigate = useNavigate({ from: Route.fullPath })
+  const primary = primaryAction(selection.folder)
+  const emptyTrash = async () => {
+    if (!(await askDelete('everything in Trash'))) return
+    try {
+      const { changed } = await api<{ changed: number }>('trash/empty', {})
+      toast(changed === 1 ? '1 message deleted forever' : `${changed} messages deleted forever`)
+      await router.invalidate()
+      void refreshCounts()
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' })
+    }
+  }
+  const allChecked =
+    chosen.size === 0 ? false : chosen.size === items.length ? true : 'indeterminate'
   return (
     <div className="mailView">
       <section className="listPane" aria-label={name}>
         <header className="paneHeader">
-          <div className="paneTitle">
-            <h1>{name}</h1>
-            {folder === 'inbox' && unread > 0 && (
-              <span className="pill">{unread} new</span>
-            )}
-          </div>
+          {chosen.size > 0 ? (
+            <div className="bulkBar" role="toolbar" aria-label="Selected conversations">
+              <Checkbox
+                checked={allChecked}
+                aria-label={allChecked === true ? 'Clear selection' : 'Select all on this page'}
+                onCheckedChange={() =>
+                  setChosen(
+                    allChecked === true ? new Set() : new Set(items.map((m) => m.thread_id)),
+                  )
+                }
+              >
+                <CheckboxIndicator aria-hidden="true">
+                  {(state) =>
+                    state.indeterminate ? (
+                      <Minus size={13} strokeWidth={3} />
+                    ) : (
+                      <Check size={13} strokeWidth={3} />
+                    )
+                  }
+                </CheckboxIndicator>
+              </Checkbox>
+              <b className="bulkCount" aria-live="polite">
+                {chosen.size} selected
+              </b>
+              <span className="grow" />
+              {primary && (
+                <Button
+                  className="ghost icon"
+                  aria-label={primary.label}
+                  title={primary.label}
+                  onClick={() => void perform(primary.value, selection)}
+                >
+                  <primary.Icon size={18} />
+                </Button>
+              )}
+              {selection.folder !== 'outbox' && (
+                <Button
+                  className="ghost icon"
+                  aria-label={selection.folder === 'trash' ? 'Delete forever' : 'Move to Trash'}
+                  title={selection.folder === 'trash' ? 'Delete forever' : 'Move to Trash'}
+                  onClick={() =>
+                    void perform(selection.folder === 'trash' ? 'delete' : 'trash', selection)
+                  }
+                >
+                  <Trash2 size={18} />
+                </Button>
+              )}
+              <Button
+                className="ghost icon"
+                aria-label={selection.unread ? 'Mark as read' : 'Mark as unread'}
+                title={selection.unread ? 'Mark as read' : 'Mark as unread'}
+                onClick={() => void perform(selection.unread ? 'read' : 'unread', selection)}
+              >
+                {selection.unread ? <MailOpen size={18} /> : <MailIcon size={18} />}
+              </Button>
+              {['inbox', 'archive', 'snoozed'].includes(selection.folder) && (
+                <Button
+                  className="ghost icon"
+                  aria-label="Snooze"
+                  title="Snooze"
+                  onClick={async () => {
+                    const until = await askSnooze()
+                    if (until) void perform('snooze:' + until, selection)
+                  }}
+                >
+                  <Clock size={18} />
+                </Button>
+              )}
+              <MenuTrigger
+                controller={menu}
+                payload={selection}
+                className="button ghost icon"
+                aria-label="More actions"
+                title="More actions"
+              >
+                <Ellipsis size={18} />
+              </MenuTrigger>
+              <Button
+                className="ghost icon"
+                aria-label="Clear selection"
+                title="Clear selection"
+                onClick={() => setChosen(new Set())}
+              >
+                <X size={18} />
+              </Button>
+            </div>
+          ) : (
+            <div className="paneTitle">
+              <h1>{name}</h1>
+              {folder === 'inbox' && unread > 0 && (
+                <span className="pill">{unread} new</span>
+              )}
+            </div>
+          )}
           <ScopeMenu session={session} folder={folder} scope={search.in} />
           {folder !== 'drafts' && (
             <SearchBox
@@ -428,7 +675,7 @@ function MailList() {
           {search.q && folder !== 'drafts' && (
             <p className="searchSummary" aria-live="polite">
               {items.length
-                ? `${more ? `${items.length}+` : items.length} ${items.length === 1 ? 'result' : 'results'}`
+                ? `${more ? `${items.length}+` : items.length} ${items.length === 1 ? 'conversation' : 'conversations'}`
                 : 'No results'}
               {everywhere ? ' in all folders' : ` in ${name}`}
               {!everywhere && (
@@ -452,10 +699,21 @@ function MailList() {
         </header>
         {folder === 'quarantine' && (
           <p className="notice quarantineNotice">
-            Apps like Scam Shield put risky mail here instead of your inbox.
-            Open a message to release it. Quarantined mail is deleted after the
-            number of days set on the Apps page.
+            Apps like Scam Shield put risky mail here instead of your inbox, and
+            so does Report spam. Open a message to release it. Quarantined mail
+            is deleted after the number of days set on the Apps page.
           </p>
+        )}
+        {folder === 'trash' && items.length > 0 && (
+          <div className="notice quarantineNotice trashNotice">
+            <p>
+              Conversations in Trash are deleted forever after 30 days, and so
+              is mail from senders you blocked.
+            </p>
+            <Button className="ghost small danger" onClick={() => void emptyTrash()}>
+              Empty Trash now
+            </Button>
+          </div>
         )}
         {folder === 'drafts' ? (
           drafts.length ? (
@@ -504,14 +762,27 @@ function MailList() {
             </div>
           )
         ) : items.length ? (
-          <ul className="messageList" ref={list}>
+          <ul
+            className="messageList"
+            ref={list}
+            data-selecting={chosen.size > 0 || undefined}
+          >
             {items.map((m, i) => {
               const who = counterpart(m)
-              const files = attachmentsOf(m).length
               const showVia =
                 manyAddresses && !(search.in && !search.in.startsWith('@'))
+              const checked = chosen.has(m.thread_id)
+              const subject =
+                checked && chosen.size > 1 ? selection : rowsSubject([m], folder)
+              const rowPrimary = primaryAction(m.folder)
+              const people = peopleText(m, folder)
               return (
-                <li key={m.id}>
+                <MenuContextTrigger
+                  key={m.thread_id}
+                  controller={menu}
+                  payload={subject}
+                  render={<li className="rowItem" data-checked={checked || undefined} />}
+                >
                   <Link
                     to="/mail/$folder/$thread"
                     params={{ folder, thread: m.thread_id }}
@@ -532,13 +803,24 @@ function MailList() {
                     <span className="rowMain">
                       <span className="rowTop">
                         <b className="who">
-                          {folder === 'sent' || folder === 'outbox'
-                            ? 'To: '
-                            : ''}
-                          {who.name}
+                          <span className="whoNames">{people}</span>
+                          {m.count > 1 && (
+                            <span className="threadCount" aria-label={m.count + ' messages'}>
+                              {m.count}
+                            </span>
+                          )}
                         </b>
-                        <time dateTime={new Date(m.created_at).toISOString()}>
-                          {shortDate(m.created_at)}
+                        <time
+                          dateTime={new Date(m.created_at).toISOString()}
+                          title={folder === 'snoozed' ? 'Comes back' : undefined}
+                        >
+                          {folder === 'snoozed' && m.snoozed_until ? (
+                            <>
+                              <Clock size={12} aria-hidden="true" /> {whenLabel(m.snoozed_until)}
+                            </>
+                          ) : (
+                            shortDate(m.created_at)
+                          )}
                         </time>
                       </span>
                       <span className="subjectLine">
@@ -574,15 +856,72 @@ function MailList() {
                           aria-label="Starred"
                         />
                       ) : null}
-                      {files > 0 && (
+                      {m.files > 0 && (
                         <Paperclip
                           size={14}
-                          aria-label={files + ' attachments'}
+                          aria-label={m.files + ' attachments'}
                         />
                       )}
+                      {m.muted && <BellOff size={14} aria-label="Muted" />}
                     </span>
                   </Link>
-                </li>
+                  <span className="rowCheck">
+                    <Checkbox
+                      checked={checked}
+                      aria-label={'Select conversation: ' + (m.subject || people)}
+                      onCheckedChange={(_c, details) =>
+                        toggle(i, !!(details.event as MouseEvent | undefined)?.shiftKey)
+                      }
+                    >
+                      <CheckboxIndicator aria-hidden="true">
+                        <Check size={13} strokeWidth={3} />
+                      </CheckboxIndicator>
+                    </Checkbox>
+                  </span>
+                  <span className="rowActions">
+                    {rowPrimary && (
+                      <Button
+                        className="ghost icon small"
+                        aria-label={rowPrimary.label}
+                        title={rowPrimary.label}
+                        onClick={() => void perform(rowPrimary.value, rowsSubject([m], folder))}
+                      >
+                        <rowPrimary.Icon size={16} />
+                      </Button>
+                    )}
+                    {m.folder !== 'outbox' && (
+                      <Button
+                        className="ghost icon small"
+                        aria-label={m.folder === 'trash' ? 'Delete forever' : 'Move to Trash'}
+                        title={m.folder === 'trash' ? 'Delete forever' : 'Move to Trash'}
+                        onClick={() =>
+                          void perform(m.folder === 'trash' ? 'delete' : 'trash', rowsSubject([m], folder))
+                        }
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    )}
+                    <Button
+                      className="ghost icon small"
+                      aria-label={m.unread ? 'Mark as read' : 'Mark as unread'}
+                      title={m.unread ? 'Mark as read' : 'Mark as unread'}
+                      onClick={() =>
+                        void perform(m.unread ? 'read' : 'unread', rowsSubject([m], folder))
+                      }
+                    >
+                      {m.unread ? <MailOpen size={16} /> : <MailIcon size={16} />}
+                    </Button>
+                    <MenuTrigger
+                      controller={menu}
+                      payload={subject}
+                      className="button ghost icon small"
+                      aria-label="More actions"
+                      title="More actions"
+                    >
+                      <Ellipsis size={16} />
+                    </MenuTrigger>
+                  </span>
+                </MenuContextTrigger>
               )
             })}
           </ul>
@@ -596,7 +935,11 @@ function MailList() {
                 ? 'No matching messages'
                 : folder === 'inbox'
                   ? 'You’re all caught up'
-                  : 'Nothing here yet'}
+                  : folder === 'trash'
+                    ? 'Trash is empty'
+                    : folder === 'snoozed'
+                      ? 'Nothing snoozed'
+                      : 'Nothing here yet'}
             </h2>
             <p>
               {search.q
@@ -607,7 +950,11 @@ function MailList() {
                   ? 'Connect a domain to start receiving mail.'
                   : folder === 'inbox' && !session.addresses.length
                     ? 'Create your first address to start receiving mail.'
-                    : 'New messages will show up here.'}
+                    : folder === 'snoozed'
+                      ? 'Snooze a conversation to have it come back when you need it.'
+                      : folder === 'trash'
+                        ? 'Deleted conversations stay here for 30 days.'
+                        : 'New messages will show up here.'}
             </p>
             {folder === 'inbox' && !session.domains.length ? (
               <Link to="/settings/domains/new" className="button primary">
@@ -648,6 +995,17 @@ function MailList() {
             </Link>
           </footer>
         )}
+        <Menu
+          controller={menu}
+          onAction={(value) => {
+            const subject = menu.getPayload()
+            if (subject) void perform(String(value), subject)
+          }}
+        >
+          <MenuContent<MailSubject> className="menu mailMenu" align="start">
+            {(state) => (state.payload ? <MailMenuItems subject={state.payload} /> : null)}
+          </MenuContent>
+        </Menu>
       </section>
       <section className="readerPane">
         {thread ? (

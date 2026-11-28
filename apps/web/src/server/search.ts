@@ -4,9 +4,12 @@ import type { Store } from '@powerbox/storage'
  * Mail search. A query is free text plus Gmail-style operators:
  *
  *   from:ana  to:billing@  subject:"march invoice"  "exact phrase"  -word
- *   has:attachment  is:unread|read|starred|unstarred  label:receipt
+ *   has:attachment  is:unread|read|starred|unstarred|muted  label:receipt
  *   after:2026-01-31  before:2026/03/01  newer_than:7d  older_than:1y
- *   in:inbox|sent|archive|outbox|quarantine|starred|all
+ *   in:inbox|sent|archive|outbox|quarantine|starred|snoozed|trash|all
+ *
+ * Results are conversations: each row is the newest matching message of its
+ * conversation, with counts and people from the whole conversation.
  *
  * Text goes to the FTS5 index (prefix matching, so results appear while you
  * type); operators become indexed SQL filters. Every user value is bound or
@@ -17,9 +20,11 @@ export const FOLDERS = [
   'inbox',
   'sent',
   'starred',
+  'snoozed',
   'outbox',
   'archive',
   'quarantine',
+  'trash',
 ] as const
 export type ListFolder = (typeof FOLDERS)[number]
 
@@ -119,6 +124,8 @@ export function parseQuery(
           read: 'm.unread=0',
           starred: 'm.starred=1',
           unstarred: 'm.starred=0',
+          muted:
+            'EXISTS (SELECT 1 FROM muted_threads t WHERE t.thread_id=m.thread_id)',
         }
         if (flags[lower]) {
           where.push(negate ? `NOT (${flags[lower]})` : flags[lower])
@@ -190,18 +197,32 @@ export type SearchRow = {
   thread_id: string
   reply_to: string | null
   attachments: string
-  /** JSON array of the message's labels. */
-  labels: string
+  snoozed_until: number | null
   /** Subject and body excerpt with matches between \u0002 and \u0003. */
   hit_subject?: string
   hit_body?: string
 }
 
+/** A conversation in a list: its newest matching message, plus the whole conversation's state. */
+export type ConversationRow = Omit<SearchRow, 'unread' | 'starred'> & {
+  /** Any message unread, or starred. */
+  unread: number
+  starred: number
+  /** Messages in the conversation (in Trash: those in Trash). */
+  count: number
+  /** Who wrote, oldest first; '' stands for you. */
+  people: string[]
+  /** Files across the conversation. */
+  files: number
+  labels: string[]
+  muted: boolean
+}
+
 const COLUMNS_SQL =
-  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,(SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels'
+  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,m.snoozed_until'
 export const PAGE_SIZE = 40
 
-/** One page of a folder, filtered by a search query, newest first. */
+/** One page of a folder's conversations, filtered by a search query, newest first. */
 export async function searchMessages(
   db: Store,
   input: {
@@ -216,8 +237,10 @@ export async function searchMessages(
   const where = [...q.where]
   const args = [...q.args]
   const folder = q.folder ?? input.folder
-  if (folder === 'starred') where.push('m.starred=1')
-  else if (folder !== 'all') {
+  // Starred and "all" leave out Trash, as Gmail's All Mail does.
+  if (folder === 'starred') where.push("m.starred=1 AND m.folder<>'trash'")
+  else if (folder === 'all') where.push("m.folder<>'trash'")
+  else {
     where.unshift('m.folder=?')
     args.unshift(folder)
   }
@@ -236,27 +259,114 @@ export async function searchMessages(
   }
   const filter = where.length ? where.join(' AND ') : '1=1'
   const limit = [PAGE_SIZE + 1, input.page * PAGE_SIZE]
+  // The newest hit of each conversation stands for it. Conversations sort by
+  // their newest message, or when they came back from snooze; Snoozed sorts
+  // by when each comes back.
+  const window = `row_number() OVER (PARTITION BY m.thread_id ORDER BY m.created_at DESC, m.id DESC) rn,
+    max(coalesce(m.woke_at, m.created_at)) OVER (PARTITION BY m.thread_id) listed_at,
+    min(m.snoozed_until) OVER (PARTITION BY m.thread_id) wakes_at`
+  const order =
+    folder === 'snoozed'
+      ? 'wakes_at ASC, id DESC'
+      : 'listed_at DESC, id DESC'
   const rows = q.match
     ? await db.all<SearchRow>(
-        `SELECT ${COLUMNS_SQL},
-          highlight(messages_fts,1,char(2),char(3)) hit_subject,
-          snippet(messages_fts,5,char(2),char(3),'…',18) hit_body
+        `SELECT * FROM (SELECT ${COLUMNS_SQL}, ${window}
         FROM messages_fts JOIN messages m ON m.id=messages_fts.id
-        WHERE messages_fts MATCH ? AND ${filter}
-        ORDER BY m.created_at DESC,m.id DESC LIMIT ? OFFSET ?`,
+        WHERE messages_fts MATCH ? AND ${filter})
+        WHERE rn=1 ORDER BY ${order} LIMIT ? OFFSET ?`,
         q.match,
         ...args,
         ...limit,
       )
     : await db.all<SearchRow>(
-        `SELECT ${COLUMNS_SQL} FROM messages m WHERE ${filter}
-        ORDER BY m.created_at DESC,m.id DESC LIMIT ? OFFSET ?`,
+        `SELECT * FROM (SELECT ${COLUMNS_SQL}, ${window} FROM messages m WHERE ${filter})
+        WHERE rn=1 ORDER BY ${order} LIMIT ? OFFSET ?`,
         ...args,
         ...limit,
       )
+  const page = rows.slice(0, PAGE_SIZE)
+  // Highlights only work in a plain query on the index, so they're fetched
+  // for this page's rows afterwards.
+  if (q.match && page.length) {
+    const hits = await db.all<{ id: string; hit_subject: string; hit_body: string }>(
+      `SELECT messages_fts.id id,
+        highlight(messages_fts,1,char(2),char(3)) hit_subject,
+        snippet(messages_fts,5,char(2),char(3),'…',18) hit_body
+      FROM messages_fts WHERE messages_fts MATCH ? AND messages_fts.id IN (${page.map(() => '?').join(',')})`,
+      q.match,
+      ...page.map((r) => r.id),
+    )
+    const byId = new Map(hits.map((h) => [h.id, h]))
+    for (const r of page) {
+      const hit = byId.get(r.id)
+      if (hit) {
+        r.hit_subject = hit.hit_subject
+        r.hit_body = hit.hit_body
+      }
+    }
+  }
   return {
-    items: rows.slice(0, PAGE_SIZE),
+    items: await conversations(db, page, folder === 'trash'),
     more: rows.length > PAGE_SIZE,
     folder,
   }
+}
+
+/** Adds each conversation's counts, people, labels and mute state. */
+async function conversations(
+  db: Store,
+  rows: SearchRow[],
+  trash: boolean,
+): Promise<ConversationRow[]> {
+  if (!rows.length) return []
+  const threads = rows.map((r) => r.thread_id)
+  const marks = threads.map(() => '?').join(',')
+  const all = await db.all<{
+    thread_id: string
+    sender: string
+    sender_name: string | null
+    outgoing: number
+    unread: number
+    starred: number
+    files: number
+    labels: string
+  }>(
+    `SELECT m.thread_id, m.sender, m.sender_name, m.raw_key IS NULL outgoing, m.unread, m.starred,
+      json_array_length(m.attachments) files,
+      (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
+    FROM messages m WHERE m.thread_id IN (${marks}) AND m.folder ${trash ? '=' : '<>'} 'trash'
+    ORDER BY m.created_at, m.id`,
+    ...threads,
+  )
+  const muted = new Set(
+    (
+      await db.all<{ thread_id: string }>(
+        `SELECT thread_id FROM muted_threads WHERE thread_id IN (${marks})`,
+        ...threads,
+      )
+    ).map((r) => r.thread_id),
+  )
+  return rows.map((row) => {
+    const messages = all.filter((m) => m.thread_id === row.thread_id)
+    const people: string[] = []
+    for (const m of messages) {
+      const name = m.outgoing ? '' : m.sender_name || m.sender
+      if (people[people.length - 1] !== name) people.push(name)
+    }
+    const labels = new Set<string>()
+    for (const m of messages)
+      for (const l of JSON.parse(m.labels || '[]') as (string | null)[])
+        if (l) labels.add(l)
+    return {
+      ...row,
+      unread: messages.some((m) => m.unread) ? 1 : row.unread,
+      starred: messages.some((m) => m.starred) ? 1 : row.starred,
+      count: messages.length || 1,
+      people: [...new Set(people)],
+      files: messages.reduce((n, m) => n + (m.files || 0), 0),
+      labels: [...labels],
+      muted: muted.has(row.thread_id),
+    }
+  })
 }

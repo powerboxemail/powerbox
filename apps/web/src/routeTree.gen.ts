@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppComposeRouteImport } from './routes/_app.compose'
+import { Route as PrintThreadRouteImport } from './routes/print.$thread'
 import { Route as AppAppsIndexRouteImport } from './routes/_app.apps.index'
 import { Route as AppAppsAppRouteImport } from './routes/_app.apps.$app'
 import { Route as AppAppsBuildRouteImport } from './routes/_app.apps.build'
@@ -43,6 +44,11 @@ const AppComposeRoute = AppComposeRouteImport.update({
   id: '/compose',
   path: '/compose',
   getParentRoute: () => AppRoute,
+} as any)
+const PrintThreadRoute = PrintThreadRouteImport.update({
+  id: '/print/$thread',
+  path: '/print/$thread',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAppsIndexRoute = AppAppsIndexRouteImport.update({
   id: '/apps/',
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/compose': typeof AppComposeRoute
+  '/print/$thread': typeof PrintThreadRoute
   '/apps/$app': typeof AppAppsAppRoute
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/compose': typeof AppComposeRoute
+  '/print/$thread': typeof PrintThreadRoute
   '/apps/$app': typeof AppAppsAppRoute
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/compose': typeof AppComposeRoute
+  '/print/$thread': typeof PrintThreadRoute
   '/_app/apps/$app': typeof AppAppsAppRoute
   '/_app/apps/build': typeof AppAppsBuildRoute
   '/_app/mail/$folder': typeof AppMailFolderRouteWithChildren
@@ -158,6 +167,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/compose'
+    | '/print/$thread'
     | '/apps/$app'
     | '/apps/build'
     | '/mail/$folder'
@@ -174,6 +184,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/compose'
+    | '/print/$thread'
     | '/apps/$app'
     | '/apps/build'
     | '/mail/$folder'
@@ -191,6 +202,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/_app/compose'
+    | '/print/$thread'
     | '/_app/apps/$app'
     | '/_app/apps/build'
     | '/_app/mail/$folder'
@@ -208,6 +220,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  PrintThreadRoute: typeof PrintThreadRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -239,6 +252,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/compose'
       preLoaderRoute: typeof AppComposeRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/print/$thread': {
+      id: '/print/$thread'
+      path: '/print/$thread'
+      fullPath: '/print/$thread'
+      preLoaderRoute: typeof PrintThreadRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/apps/': {
       id: '/_app/apps/'
@@ -366,6 +386,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  PrintThreadRoute: PrintThreadRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

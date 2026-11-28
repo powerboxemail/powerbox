@@ -4,6 +4,7 @@ import { Input } from '@ui-sdk/react/input'
 import {
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   FileText,
   Maximize2,
   Minimize2,
@@ -15,7 +16,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Draft, Session, Upload } from './model'
 import { api, ApiError } from './mail-api'
-import { closeDraft, setMinimized, useOpenDrafts } from './ui/compose-store'
+import {
+  closeDraft,
+  popOut,
+  setMinimized,
+  useOpenDrafts,
+} from './ui/compose-store'
 import { cleanHtml, RichEditor } from './ui/editor'
 import { groupByDomain } from './ui/data'
 import { setCounts } from './ui/counts'
@@ -121,14 +127,22 @@ export function ComposeDock({ session }: { session: Session }) {
   )
 }
 
+/** A reply or forward written inside its conversation, with a way out to the dock. */
+export function InlineCompose({ id, session }: { id: string; session: Session }) {
+  return <ComposeWindow id={id} minimized={false} session={session} embedded />
+}
+
 function ComposeWindow({
   id,
   minimized,
   session,
+  embedded = false,
 }: {
   id: string
   minimized: boolean
   session: Session
+  /** Shown inside its conversation instead of the dock. */
+  embedded?: boolean
 }) {
   const router = useRouter()
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -214,6 +228,7 @@ function ComposeWindow({
       html: html.current,
       version: version.current,
       ...(draft?.parent ? { parent: draft.parent } : {}),
+      ...(draft?.forward ? { forward: draft.forward } : {}),
     })
       .then((r) => {
         version.current = r.version
@@ -232,7 +247,7 @@ function ComposeWindow({
     const ok = await run
     saving.current = null
     return ok
-  }, [id, draft?.parent])
+  }, [id, draft?.parent, draft?.forward])
 
   const touch = () => {
     dirty.current = true
@@ -401,9 +416,29 @@ function ComposeWindow({
   })
   useHotkey(keys['compose.minimize'], () => setMinimized(id, !minimized), {
     target: root,
+    enabled: !embedded,
   })
+  // An embedded reply takes the cursor, so you can start typing.
+  useEffect(() => {
+    if (!embedded || !draft) return
+    const frame = requestAnimationFrame(() => {
+      root.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      root.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [embedded, !!draft])
+  const leaveInline = async () => {
+    if (await save()) popOut(id)
+  }
 
-  const title = fields.subject || (draft?.parent ? 'Reply' : 'New message')
+  const title = embedded
+    ? draft?.forward
+      ? 'Forward'
+      : draft?.parent
+        ? 'Reply'
+        : 'Draft'
+    : fields.subject ||
+      (draft?.parent ? 'Reply' : draft?.forward ? 'Forward' : 'New message')
   const sendingDomain = session.domains.find((d) =>
     fields.from.endsWith('@' + d.name),
   )
@@ -445,8 +480,8 @@ function ComposeWindow({
   return (
     <section
       ref={root}
-      className="composeWindow"
-      data-expanded={expanded || undefined}
+      className={embedded ? 'composeWindow composeInline' : 'composeWindow'}
+      data-expanded={(!embedded && expanded) || undefined}
       aria-label={title}
     >
       <header className="composeBar">
@@ -462,20 +497,33 @@ function ComposeWindow({
                   ? 'Changed elsewhere'
                   : 'Not saved'}
         </span>
-        <Button
-          aria-label="Minimise"
-          className="ghost icon small desktopOnly"
-          onClick={() => setMinimized(id, true)}
-        >
-          <ChevronDown size={16} />
-        </Button>
-        <Button
-          aria-label={expanded ? 'Exit full size' : 'Full size'}
-          className="ghost icon small desktopOnly"
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-        </Button>
+        {embedded ? (
+          <Button
+            aria-label="Pop out"
+            title="Pop out"
+            className="ghost icon small"
+            onClick={() => void leaveInline()}
+          >
+            <ExternalLink size={15} />
+          </Button>
+        ) : (
+          <>
+            <Button
+              aria-label="Minimise"
+              className="ghost icon small desktopOnly"
+              onClick={() => setMinimized(id, true)}
+            >
+              <ChevronDown size={16} />
+            </Button>
+            <Button
+              aria-label={expanded ? 'Exit full size' : 'Full size'}
+              className="ghost icon small desktopOnly"
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </Button>
+          </>
+        )}
         <Button
           aria-label="Save and close"
           className="ghost icon small"
@@ -566,14 +614,18 @@ function ComposeWindow({
                 </label>
               </>
             )}
-            <label className="composeLine">
-              <span>Subject</span>
-              <Input
-                maxLength={500}
-                value={fields.subject}
-                onValueChange={(v) => set('subject', v.replace(/[\r\n]/g, ' '))}
-              />
-            </label>
+            {!(embedded && draft.parent) && (
+              <label className="composeLine">
+                <span>Subject</span>
+                <Input
+                  maxLength={500}
+                  value={fields.subject}
+                  onValueChange={(v) =>
+                    set('subject', v.replace(/[\r\n]/g, ' '))
+                  }
+                />
+              </label>
+            )}
           </div>
           <RichEditor
             key={editorKey}

@@ -8,8 +8,10 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog'
 import {
+  createMenuController,
   Menu,
   MenuContent,
+  MenuContextTrigger,
   MenuGroup,
   MenuGroupLabel,
   MenuItem,
@@ -19,35 +21,55 @@ import {
 import {
   Archive,
   ArrowLeft,
+  Bell,
+  BellOff,
   Blocks,
+  Clock,
   Download,
+  Ellipsis,
+  Forward,
   Inbox,
+  Mail as MailIcon,
   Paperclip,
   Reply,
+  ReplyAll,
   ShieldCheck,
   Star,
+  Trash2,
+  Undo2,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Mail } from '../model'
 import type { AppCommand, Card, Outcome, PanelGroup } from '../apps-model'
 import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/apps'
 import {
   attachmentsOf,
-  flag,
   hue,
   initials,
   loadThread,
   longDate,
+  shortDate,
 } from '../ui/data'
 import { toast } from '../ui/toast'
 import { api } from '../mail-api'
-import { compose, openDraft } from '../ui/compose-store'
+import { openDraft, useInlineDraft } from '../ui/compose-store'
+import { InlineCompose } from '../Compose'
 import { MessageFrame } from '../ui/message-frame'
+import {
+  askSnooze,
+  leavesFolder,
+  MailMenuItems,
+  messageSubject,
+  snoozeChoices,
+  useMailActions,
+  whenLabel,
+  type MailSubject,
+} from '../ui/mail-actions'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { useShortcutOn } from '../ui/shortcuts'
 
 export const Route = createFileRoute('/_app/mail/$folder/$thread')({
-  loader: ({ params }) => loadThread(params.thread, 0),
+  loader: ({ params }) => loadThread(params.thread, 0, params.folder),
   pendingComponent: () => (
     <article className="reader" aria-busy="true">
       <div className="readerBody">
@@ -57,8 +79,14 @@ export const Route = createFileRoute('/_app/mail/$folder/$thread')({
       </div>
     </article>
   ),
-  component: Reader,
+  component: ReaderRoute,
 })
+
+/** A fresh reader per conversation, so what's expanded starts over. */
+function ReaderRoute() {
+  const { thread } = Route.useParams()
+  return <Reader key={thread} />
+}
 
 /** Delivery states worth a label; accepted and received mail needs none. */
 const DELIVERY: Record<string, [string, 'warn' | 'info']> = {
@@ -66,22 +94,32 @@ const DELIVERY: Record<string, [string, 'warn' | 'info']> = {
   unconfirmed: ['Not confirmed', 'warn'],
 }
 
+const OUTGOING = ['sent', 'outbox']
+
 function Reader() {
   const { folder, thread } = Route.useParams()
   const first = Route.useLoaderData()
+  const { session } = Route.useRouteContext()
   const router = useRouter()
   const navigate = Route.useNavigate()
+  const actions = useMailActions()
   const [older, setOlder] = useState<Mail[]>([])
   const [more, setMore] = useState(first.more)
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [menu] = useState(() => createMenuController<MailSubject>())
+  // A reload (after an action) refreshes the newest page; keep older ones.
   useEffect(() => {
-    setOlder([])
-    setPage(0)
-    setMore(first.more)
-  }, [thread, first])
+    if (page === 0) setMore(first.more)
+  }, [first])
   const messages = [...first.items, ...older].reverse()
   const latest = first.items[0]
+  const muted = first.muted
+  // Unread messages and the newest start open; the rest fold away.
+  const [expanded, setExpanded] = useState(
+    () => new Set([...first.items.filter((m) => m.unread).map((m) => m.id), ...(latest ? [latest.id] : [])]),
+  )
+  const inline = useInlineDraft(thread)
   const [panel, setPanel] = useState<PanelGroup[]>([])
   const [commands, setCommands] = useState<AppCommand[]>([])
   const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
@@ -130,13 +168,18 @@ function Reader() {
   }, [latestId, latestAddress])
   const labels = [...new Set(messages.flatMap((m) => m.labels ?? []))]
 
+  // Opening a conversation reads it, and new mail arriving while it's open.
+  // Not after you mark it unread: that leaves for the list instead.
+  const holdUnread = useRef(false)
   useEffect(() => {
-    const unread = first.items.filter((m) => m.unread)
-    if (!unread.length) return
-    void Promise.all(unread.map((m) => flag(m.id, 'unread', 0)))
-      .then(() => router.invalidate())
-      .catch(() => {})
-  }, [first, router])
+    const unread = first.items.filter((m) => m.unread).map((m) => m.id)
+    if (!unread.length || holdUnread.current) return
+    void actions.perform(
+      { action: 'read', ids: unread },
+      messageSubject(first.items[0], thread, muted),
+      { quiet: true },
+    )
+  }, [first])
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -151,61 +194,111 @@ function Reader() {
   const back = () =>
     navigate({ to: '/mail/$folder', params: { folder }, search: (s) => s })
 
-  const movable = messages.filter((m) =>
-    ['inbox', 'archive'].includes(m.folder),
-  )
-  const archived =
-    movable.length > 0 && movable.every((m) => m.folder === 'archive')
-  const move = (target: 'inbox' | 'archive', list: Mail[]) =>
-    Promise.all(list.map((m) => flag(m.id, 'folder', target)))
-  const toggleArchive = () =>
+  // Where the conversation is: the folder you opened it from, or (from
+  // Starred or a search) where its newest message you received lives.
+  const received = messages.filter((m) => !m.outgoing)
+  const newestReceived = received[received.length - 1]
+  const where = messages.some((m) => m.folder === folder)
+    ? folder
+    : (newestReceived ?? latest)?.folder ?? folder
+  const replyTo =
+    [...messages].reverse().find((m) => m.folder !== 'outbox') ?? latest
+  const senders = new Set(received.map((m) => m.sender.toLowerCase()))
+  const conversation: MailSubject = {
+    target: { threads: [thread] },
+    count: 1,
+    scope: 'conversation',
+    folder: where,
+    unread: messages.some((m) => m.unread),
+    starred: messages.some((m) => m.starred),
+    muted,
+    labels,
+    sender:
+      newestReceived && senders.size === 1
+        ? {
+            email: newestReceived.sender,
+            name: newestReceived.sender_name || newestReceived.sender,
+            blocked: !!newestReceived.blocked,
+          }
+        : undefined,
+    message: replyTo?.id,
+    thread,
+    inline: thread,
+    outgoing: messages.every((m) => m.outgoing),
+  }
+
+  /** Runs a menu value; returns to the list when the conversation moved away. */
+  const perform = (value: string, subject: MailSubject) =>
     run(async () => {
-      const target = archived ? 'inbox' : 'archive'
-      await move(target, movable)
-      await back()
-      await router.invalidate()
-      toast(archived ? 'Moved to Inbox' : 'Conversation archived', {
-        action: {
-          label: 'Undo',
-          onAction: async () => {
-            await move(archived ? 'archive' : 'inbox', movable)
-            await router.invalidate()
-          },
-        },
-      })
-    })
-  const starred = !!latest?.starred
-  const toggleStar = () =>
-    run(async () => {
-      if (latest) await flag(latest.id, 'starred', starred ? 0 : 1)
-      await router.invalidate()
+      if (value === 'unread') holdUnread.current = true
+      const done = await actions.run(value, subject)
+      if (value === 'unread' && !done) holdUnread.current = false
+      if (
+        done &&
+        (done.action === 'unread' ||
+          // A message leaving takes the conversation along when it was the only one.
+          ((subject.scope === 'conversation' ||
+            done.action === 'block' ||
+            messages.length === 1) &&
+            leavesFolder(done.action, subject.folder, done.input)))
+      )
+        await back()
     })
 
   const keys = useAppHotkeys()
-  const replyable = !!latest && ['inbox', 'archive'].includes(latest.folder)
-  useHotkey(
-    keys['mail.reply'],
-    () => void run(() => compose({ parent: latest!.id })),
-    { enabled: useShortcutOn('mail.reply') && replyable && !busy },
-  )
-  useHotkey(keys['mail.archive'], () => void toggleArchive(), {
-    enabled: useShortcutOn('mail.archive') && movable.length > 0 && !busy,
+  const reply = (mode: 'reply' | 'replyAll' | 'forward', m = replyTo) =>
+    m && perform(mode, messageSubject(m, thread, muted))
+  const on = (id: Parameters<typeof useShortcutOn>[0]) => useShortcutOn(id)
+  const can = !busy && !!latest
+  const replyable = !!replyTo && replyTo.folder !== 'outbox'
+  const primaryValue =
+    where === 'inbox' || where === 'snoozed'
+      ? 'archive'
+      : where === 'archive'
+        ? 'inbox'
+        : where === 'trash'
+          ? 'restore'
+          : where === 'quarantine'
+            ? 'notspam'
+            : null
+  useHotkey(keys['mail.reply'], () => void reply('reply'), {
+    enabled: on('mail.reply') && can && replyable,
   })
-  useHotkey(keys['mail.star'], () => void toggleStar(), {
-    enabled: useShortcutOn('mail.star') && !!latest && !busy,
+  useHotkey(keys['mail.replyAll'], () => void reply('replyAll'), {
+    enabled: on('mail.replyAll') && can && replyable,
+  })
+  useHotkey(keys['mail.forward'], () => void reply('forward'), {
+    enabled: on('mail.forward') && can && replyable,
+  })
+  useHotkey(keys['mail.archive'], () => void perform(primaryValue!, conversation), {
+    enabled: on('mail.archive') && can && !!primaryValue,
   })
   useHotkey(
-    keys['mail.unread'],
-    () =>
-      void run(async () => {
-        await flag(latest!.id, 'unread', 1)
-        await back()
-        await router.invalidate()
-        toast('Marked as unread')
-      }),
-    { enabled: useShortcutOn('mail.unread') && !!latest && !busy },
+    keys['mail.trash'],
+    () => void perform(where === 'trash' ? 'delete' : 'trash', conversation),
+    { enabled: on('mail.trash') && can && where !== 'outbox' },
   )
-
+  useHotkey(
+    keys['mail.star'],
+    () => void perform(conversation.starred ? 'unstar' : 'star', conversation),
+    { enabled: on('mail.star') && can },
+  )
+  useHotkey(keys['mail.unread'], () => void perform('unread', conversation), {
+    enabled: on('mail.unread') && can,
+  })
+  useHotkey(
+    keys['mail.spam'],
+    () => void perform(where === 'quarantine' ? 'notspam' : 'spam', conversation),
+    { enabled: on('mail.spam') && can && !conversation.outgoing },
+  )
+  useHotkey(keys['mail.snooze'], () => void perform('snooze:pick', conversation), {
+    enabled: on('mail.snooze') && can && ['inbox', 'archive', 'snoozed'].includes(where),
+  })
+  useHotkey(
+    keys['mail.mute'],
+    () => void perform(muted ? 'unmute' : 'mute', conversation),
+    { enabled: on('mail.mute') && can && where !== 'trash' },
+  )
   if (!latest)
     return (
       <article className="reader">
@@ -215,6 +308,16 @@ function Reader() {
         </div>
       </article>
     )
+  const snoozedUntil = messages.find((m) => m.folder === 'snoozed')?.snoozed_until
+  const toggle = (id: string) =>
+    setExpanded((e) => {
+      const next = new Set(e)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const inlineAfter =
+    inline && messages.some((m) => m.id === inline.after) ? inline.after : null
   return (
     <article className="reader">
       <header className="readerBar">
@@ -225,27 +328,76 @@ function Reader() {
         >
           <ArrowLeft size={20} />
         </Button>
-        <div className="readerTools">
-          {movable.length > 0 && (
+        <div className="readerTools" role="toolbar" aria-label="Conversation">
+          {primaryValue && (
             <Button
               className="ghost icon"
-              aria-label={archived ? 'Move to Inbox' : 'Archive'}
-              title={archived ? 'Move to Inbox' : 'Archive'}
+              aria-label={PRIMARY[primaryValue].label}
+              title={PRIMARY[primaryValue].label}
               disabled={busy}
-              onClick={toggleArchive}
+              onClick={() => void perform(primaryValue, conversation)}
             >
-              {archived ? <Inbox size={19} /> : <Archive size={19} />}
+              {PRIMARY[primaryValue].icon}
+            </Button>
+          )}
+          {where !== 'outbox' && (
+            <Button
+              className="ghost icon"
+              aria-label={where === 'trash' ? 'Delete forever' : 'Move to Trash'}
+              title={where === 'trash' ? 'Delete forever' : 'Move to Trash'}
+              disabled={busy}
+              onClick={() => void perform(where === 'trash' ? 'delete' : 'trash', conversation)}
+            >
+              <Trash2 size={19} />
             </Button>
           )}
           <Button
             className="ghost icon"
-            aria-label={starred ? 'Remove star' : 'Star'}
-            aria-pressed={starred}
-            title={starred ? 'Remove star' : 'Star'}
+            aria-label="Mark as unread"
+            title="Mark as unread"
             disabled={busy}
-            onClick={toggleStar}
+            onClick={() => void perform('unread', conversation)}
           >
-            <Star size={19} fill={starred ? 'currentColor' : 'none'} />
+            <MailIcon size={19} />
+          </Button>
+          {['inbox', 'archive', 'snoozed'].includes(where) && (
+            <Menu onAction={(value) => void perform(String(value), conversation)}>
+              <MenuTrigger
+                className="button ghost icon"
+                aria-label="Snooze"
+                title="Snooze"
+                disabled={busy}
+              >
+                <Clock size={19} />
+              </MenuTrigger>
+              <MenuContent className="menu" align="end">
+                <MenuGroup>
+                  <MenuGroupLabel className="menuLabel">Snooze until</MenuGroupLabel>
+                  {snoozeChoices().map((c) => (
+                    <MenuItem key={c.label} value={'snooze:' + c.until}>
+                      <span className="menuText">{c.label}</span>
+                      <small className="menuHint">{whenLabel(c.until)}</small>
+                    </MenuItem>
+                  ))}
+                </MenuGroup>
+                <MenuSeparator />
+                <MenuItem value="snooze:pick">
+                  <span className="menuText">Pick date & time…</span>
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          )}
+          <Button
+            className="ghost icon"
+            aria-label={conversation.starred ? 'Remove star' : 'Star'}
+            aria-pressed={conversation.starred}
+            title={conversation.starred ? 'Remove star' : 'Star'}
+            disabled={busy}
+            onClick={() =>
+              void perform(conversation.starred ? 'unstar' : 'star', conversation)
+            }
+          >
+            <Star size={19} fill={conversation.starred ? 'currentColor' : 'none'} />
           </Button>
           {(commands.length > 0 || teachable.length > 0) && (
             <Menu
@@ -296,26 +448,44 @@ function Reader() {
               </MenuContent>
             </Menu>
           )}
+          <MenuTrigger
+            controller={menu}
+            payload={conversation}
+            className="button ghost icon"
+            aria-label="More actions"
+            title="More actions"
+            disabled={busy}
+          >
+            <Ellipsis size={19} />
+          </MenuTrigger>
         </div>
       </header>
       <div className="readerBody">
-        <h1 className="readerSubject">{latest.subject || '(No subject)'}</h1>
+        <div className="readerHeading">
+          <h1 className="readerSubject">{latest.subject || '(No subject)'}</h1>
+          {muted && (
+            <button
+              type="button"
+              className="chip mutedChip"
+              title="New replies skip your inbox. Select to unmute."
+              onClick={() => void perform('unmute', conversation)}
+            >
+              <BellOff size={13} /> Muted
+            </button>
+          )}
+        </div>
         {labels.length > 0 && (
           <LabelChips
             labels={labels}
             onRemove={(label) =>
-              void run(async () => {
-                await Promise.all(
-                  messages
-                    .filter((m) => m.labels?.includes(label))
-                    .map((m) => api('label', { id: m.id, label, add: false })),
-                )
-                await router.invalidate()
-              })
+              void actions.perform(
+                { action: 'unlabel', threads: [thread], label },
+                conversation,
+              )
             }
           />
         )}
-        {latest.folder === 'quarantine' && (
+        {where === 'quarantine' && (
           <div className="notice warn quarantineBar">
             <p>
               This conversation is in Quarantine. Don’t open links or
@@ -324,24 +494,40 @@ function Reader() {
             <Button
               className="small"
               disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  const held = messages.filter((m) => m.folder === 'quarantine')
-                  await Promise.all(held.map((m) => flag(m.id, 'folder', 'inbox')))
-                  await router.invalidate()
-                  toast('Moved to Inbox', {
-                    action: {
-                      label: 'Undo',
-                      onAction: async () => {
-                        await Promise.all(held.map((m) => flag(m.id, 'folder', 'quarantine')))
-                        await router.invalidate()
-                      },
-                    },
-                  })
-                })
-              }
+              onClick={() => void perform('notspam', conversation)}
             >
               <ShieldCheck size={16} /> Release to Inbox
+            </Button>
+          </div>
+        )}
+        {where === 'trash' && (
+          <div className="notice quarantineBar">
+            <p>
+              This conversation is in Trash. It’s deleted forever 30 days after
+              it was moved there.
+            </p>
+            <Button
+              className="small"
+              disabled={busy}
+              onClick={() => void perform('restore', conversation)}
+            >
+              <Undo2 size={16} /> Restore
+            </Button>
+          </div>
+        )}
+        {snoozedUntil && (
+          <div className="notice quarantineBar">
+            <p>
+              <Clock size={15} aria-hidden="true" /> Snoozed until{' '}
+              {whenLabel(snoozedUntil)}. It comes back to your inbox then, or
+              when someone replies.
+            </p>
+            <Button
+              className="small"
+              disabled={busy}
+              onClick={() => void perform('unsnooze', conversation)}
+            >
+              <Bell size={16} /> Unsnooze
             </Button>
           </div>
         )}
@@ -351,7 +537,7 @@ function Reader() {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                const next = await loadThread(thread, page + 1)
+                const next = await loadThread(thread, page + 1, folder)
                 setOlder((o) => [...o, ...next.items])
                 setMore(next.more)
                 setPage(page + 1)
@@ -363,45 +549,97 @@ function Reader() {
         )}
         {messages.map((m) => {
           const files = attachmentsOf(m)
-          const outgoing = m.folder === 'sent' || m.folder === 'outbox'
+          const outgoing = !!m.outgoing || OUTGOING.includes(m.folder)
           const name = outgoing ? 'You' : m.sender_name || m.sender
-          return (
-            <section key={m.id} className="message">
-              <header className="messageHead">
-                <span
-                  className="avatar"
-                  style={{ '--h': hue(m.sender) } as React.CSSProperties}
-                >
-                  {initials(outgoing ? m.address : name)}
-                </span>
-                <div className="messageWho">
-                  <b>{name}</b>
-                  <span>
-                    {outgoing ? m.address : m.sender} → {m.recipient}
-                  </span>
-                </div>
-                <time dateTime={new Date(m.created_at).toISOString()}>
-                  {longDate(m.created_at)}
-                  {DELIVERY[m.delivery] && (
-                    <em className="pill" data-tone={DELIVERY[m.delivery]![1]}>
-                      {DELIVERY[m.delivery]![0]}
+          const subject = messageSubject(m, thread, muted)
+          const open = expanded.has(m.id)
+          const head = (
+            <>
+              <span
+                className="avatar"
+                style={{ '--h': hue(m.sender) } as React.CSSProperties}
+              >
+                {initials(outgoing ? m.address : name)}
+              </span>
+              <div className="messageWho">
+                <b>
+                  {name}
+                  {m.blocked && (
+                    <em className="pill" data-tone="warn">
+                      Blocked
                     </em>
                   )}
-                </time>
-              </header>
-              {m.notes?.map((n) => (
-                <NoteBanner
-                  key={n.id}
-                  note={n}
-                  onDismiss={() =>
-                    void run(async () => {
-                      await api('note/dismiss', { id: n.id })
-                      await router.invalidate()
-                    })
-                  }
-                />
-              ))}
-              <MessageFrame message={m} />
+                </b>
+                <span>
+                  {open
+                    ? `${outgoing ? m.address : m.sender} → ${m.recipient}`
+                    : m.body.replace(/\s+/g, ' ').trim().slice(0, 160)}
+                </span>
+              </div>
+            </>
+          )
+          return (
+            <div key={m.id} className="messageSlot">
+              {open ? (
+                <section className="message">
+                  <MenuContextTrigger
+                    controller={menu}
+                    payload={subject}
+                    render={<header className="messageHead" />}
+                  >
+                    <button
+                      type="button"
+                      className="messageToggle"
+                      aria-expanded="true"
+                      aria-label={'Collapse message from ' + name}
+                      onClick={() => toggle(m.id)}
+                    >
+                      {head}
+                    </button>
+                    <time dateTime={new Date(m.created_at).toISOString()}>
+                      {longDate(m.created_at)}
+                      {DELIVERY[m.delivery] && (
+                        <em className="pill" data-tone={DELIVERY[m.delivery]![1]}>
+                          {DELIVERY[m.delivery]![0]}
+                        </em>
+                      )}
+                    </time>
+                    <span className="messageTools">
+                      {m.folder !== 'outbox' && (
+                        <Button
+                          className="ghost icon small"
+                          aria-label={'Reply to ' + name}
+                          title="Reply"
+                          disabled={busy}
+                          onClick={() => void reply('reply', m)}
+                        >
+                          <Reply size={16} />
+                        </Button>
+                      )}
+                      <MenuTrigger
+                        controller={menu}
+                        payload={subject}
+                        className="button ghost icon small"
+                        aria-label={'More actions for the message from ' + name}
+                        title="More"
+                      >
+                        <Ellipsis size={16} />
+                      </MenuTrigger>
+                    </span>
+                  </MenuContextTrigger>
+                  {m.notes?.map((n) => (
+                    <NoteBanner
+                      key={n.id}
+                      note={n}
+                      onDismiss={() =>
+                        void run(async () => {
+                          await api('note/dismiss', { id: n.id })
+                          await router.invalidate()
+                        })
+                      }
+                    />
+                  ))}
+                  <MessageFrame message={m} />
               {m.folder === 'outbox' && m.delivery === 'unconfirmed' && (
                 <div className="notice warn outboxActions">
                   <p>
@@ -476,9 +714,37 @@ function Reader() {
                   )}
                 </div>
               )}
-            </section>
+                </section>
+              ) : (
+                <MenuContextTrigger
+                  controller={menu}
+                  payload={subject}
+                  render={<section className="message folded" />}
+                >
+                  <button
+                    type="button"
+                    className="messageToggle"
+                    aria-expanded="false"
+                    aria-label={'Expand message from ' + name}
+                    onClick={() => toggle(m.id)}
+                  >
+                    {head}
+                    {files.length > 0 && <Paperclip size={14} aria-label="Has attachments" />}
+                    <time dateTime={new Date(m.created_at).toISOString()}>
+                      {shortDate(m.created_at)}
+                    </time>
+                  </button>
+                </MenuContextTrigger>
+              )}
+              {inline && inlineAfter === m.id && (
+                <InlineCompose key={inline.id} id={inline.id} session={session} />
+              )}
+            </div>
           )
         })}
+        {inline && !inlineAfter && (
+          <InlineCompose key={inline.id} id={inline.id} session={session} />
+        )}
         {panel.length > 0 && (
           <section className="appPanel" aria-label="From your apps">
             {panel.map((g) => (
@@ -494,6 +760,17 @@ function Reader() {
           </section>
         )}
       </div>
+      <Menu
+        controller={menu}
+        onAction={(value) => {
+          const subject = menu.getPayload()
+          if (subject) void perform(String(value), subject)
+        }}
+      >
+        <MenuContent<MailSubject> className="menu mailMenu" align="end">
+          {(state) => (state.payload ? <MailMenuItems subject={state.payload} /> : null)}
+        </MenuContent>
+      </Menu>
       <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
         <DialogBackdrop className="backdrop" />
         <DialogContent className="dialog">
@@ -506,18 +783,33 @@ function Reader() {
           </div>
         </DialogContent>
       </Dialog>
-      {['inbox', 'archive'].includes(latest.folder) && (
+      {replyable && !inline && (
         <footer className="replyBar">
           <Button
             className="primary"
             disabled={busy}
-            onClick={() => run(() => compose({ parent: latest.id }))}
+            onClick={() => void reply('reply')}
           >
             <Reply size={17} />
             Reply
+          </Button>
+          <Button disabled={busy} onClick={() => void reply('replyAll')}>
+            <ReplyAll size={17} />
+            <span className="wideOnly">Reply all</span>
+          </Button>
+          <Button disabled={busy} onClick={() => void reply('forward')}>
+            <Forward size={17} />
+            <span className="wideOnly">Forward</span>
           </Button>
         </footer>
       )}
     </article>
   )
+}
+
+const PRIMARY: Record<string, { label: string; icon: React.ReactNode }> = {
+  archive: { label: 'Archive', icon: <Archive size={19} /> },
+  inbox: { label: 'Move to Inbox', icon: <Inbox size={19} /> },
+  restore: { label: 'Restore', icon: <Undo2 size={19} /> },
+  notspam: { label: 'Not spam', icon: <ShieldCheck size={19} /> },
 }
