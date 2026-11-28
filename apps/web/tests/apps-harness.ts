@@ -101,7 +101,7 @@ export function localRunner(env: Settings, db: ReturnType<typeof sqliteStore>): 
   }
 }
 
-export function setup(options: { ai?: ReturnType<typeof fakeAi> } = {}) {
+export function setup(options: { ai?: ReturnType<typeof fakeAi>; loader?: boolean } = {}) {
   const file = new DatabaseSync(':memory:')
   for (const name of readdirSync('migrations').sort()) file.exec(readFileSync('migrations/' + name, 'utf8'))
   const db = sqliteStore(file)
@@ -116,6 +116,9 @@ export function setup(options: { ai?: ReturnType<typeof fakeAi> } = {}) {
       },
     },
     AI: options.ai,
+    // Apps run through localRunner here; this only marks the loader as bound.
+    // `loader: false` is an account on the Workers Free plan.
+    LOADER: options.loader === false ? undefined : {},
     OWNER_EMAIL: 'owner@example.com',
     BETTER_AUTH_SECRET: 'x'.repeat(40),
   } as unknown as Settings

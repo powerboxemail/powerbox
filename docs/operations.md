@@ -15,7 +15,7 @@ Always migrate before you deploy new code.
 
 Migration `0010_powerapps.sql` rebuilds the `messages` table to add the Quarantine folder. Existing mail, threads and search are kept. Before deploying this version:
 
-1. Move the account to the Workers Paid plan. The Worker Loader that runs apps needs it.
+1. To use apps, move the account to the Workers Paid plan; the Worker Loader that runs them needs it. On the Free plan this version deploys with apps turned off.
 2. Create the queue and the knowledge index:
 
    ```sh

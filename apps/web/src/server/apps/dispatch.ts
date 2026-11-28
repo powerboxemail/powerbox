@@ -13,7 +13,9 @@ import { appRow, enabledApps, has, inScope, specOf, type AppSpec } from './store
 /** Apps that handle `event` for mail to `address`, unless Powerapps are paused. */
 export async function appsFor(rt: AppsRuntime, event: EventName, address?: string) {
   const settings = await config(rt.db)
-  if (settings.paused === '1') return { apps: [] as AppSpec[], settings }
+  // Without the Worker Loader (Workers Free plan) apps can't run, so mail
+  // carries on as if none were installed.
+  if (settings.paused === '1' || !rt.env.LOADER) return { apps: [] as AppSpec[], settings }
   const apps = (await enabledApps(rt.env, rt.db)).filter(
     (a) => a.manifest.events.includes(event) && (!address || inScope(a.addresses, address)),
   )

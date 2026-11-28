@@ -5,6 +5,9 @@ import { Problem, type Settings } from '../access'
 import { countUsage } from './config'
 import { contextOf, type AppSpec } from './store'
 
+/** Shown wherever an app would run on an account without the Worker Loader. */
+export const NEEDS_PAID = 'Apps need the Cloudflare Workers Paid plan. Upgrade the account, then deploy again.'
+
 /** Runs one event in an app and returns what its handler produced. */
 export type Runner = (spec: AppSpec, event: AppEvent) => Promise<AppResult>
 
@@ -52,7 +55,7 @@ type Exports = {
 export function loaderRunner(env: Settings, ctx: ExecutionContext): Runner {
   return async (spec, event) => {
     if (!env.LOADER)
-      throw new Problem(503, 'Powerapps need the Worker Loader binding (LOADER) and the Workers Paid plan.')
+      throw new Problem(503, NEEDS_PAID)
     const exports = ctx.exports as unknown as Exports
     const code = {
       compatibilityDate: COMPATIBILITY_DATE,

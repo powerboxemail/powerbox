@@ -358,3 +358,28 @@ export default { manifest, async onMail(mail, pb) { return [...Array.from({ leng
     h.file.close()
   }
 })
+
+test('on the Workers Free plan (no Worker Loader) mail still arrives and apps stay off', async () => {
+  const h = setup({ loader: false })
+  try {
+    await seedMailbox(h.db)
+    await assert.rejects(
+      call(h.rt, 'app/install', { template: 'scam-shield', granted: ['mail.read', 'mail.organize'], mode: 'autopilot' }),
+      /Workers Paid plan/,
+    )
+    // An app installed before a downgrade does nothing, and isn't counted as failing.
+    await h.db.run(
+      "INSERT INTO apps(id,name,template,manifest,code_hash,mode,granted,created_at,updated_at) VALUES ('scam-shield','Scam Shield','scam-shield','{}','x','autopilot','[\"mail.read\",\"mail.organize\"]',1,1)",
+    )
+    await deliver(h, rawMail({ from: 'security@paypa1-billing.example', subject: 'Final notice: wire payment now', text: 'Wire $4,800 today.' }), 'security@paypa1-billing.example')
+    const [m] = await all<{ folder: string }>(h.db, 'SELECT folder FROM messages')
+    assert.equal(m.folder, 'inbox')
+    assert.equal(h.jobs.length, 0)
+    const [row] = await all<{ failures: number }>(h.db, "SELECT failures FROM apps WHERE id='scam-shield'")
+    assert.equal(row.failures, 0)
+    const overview = await call<{ bindings: { loader: boolean } }>(h.rt, 'apps')
+    assert.equal(overview.bindings.loader, false)
+  } finally {
+    h.file.close()
+  }
+})
