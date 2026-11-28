@@ -1,0 +1,129 @@
+import type { DraftSummary, Folder, Mail, Session } from '../model'
+import { api, ApiError } from '../mail-api'
+import { Archive, FilePenLine, Inbox, Send, Star, Upload } from 'lucide-react'
+
+export const folders = [
+  { key: 'inbox', name: 'Inbox', Icon: Inbox },
+  { key: 'starred', name: 'Starred', Icon: Star },
+  { key: 'sent', name: 'Sent', Icon: Send },
+  { key: 'drafts', name: 'Drafts', Icon: FilePenLine },
+  { key: 'outbox', name: 'Outbox', Icon: Upload },
+  { key: 'archive', name: 'Archive', Icon: Archive },
+] as const satisfies readonly { key: Folder; name: string; Icon: unknown }[]
+
+export const isFolder = (value: string): value is Folder =>
+  folders.some((f) => f.key === value)
+
+let session: Promise<Session | null> | null = null
+export function loadSession(force = false) {
+  if (force || !session)
+    session = api<Session>('session').catch((e) => {
+      if (e instanceof ApiError && e.status === 401) return null
+      session = null
+      throw e
+    })
+  return session
+}
+
+export type Page<T> = { items: T[]; more: boolean }
+
+export type MessagePage = Page<Mail> & { folder: string }
+export const loadMessages = (
+  folder: Folder,
+  q: string,
+  page: number,
+  scope = '',
+  signal?: AbortSignal,
+) =>
+  api<MessagePage>(
+    'messages?' +
+      new URLSearchParams({
+        folder,
+        q,
+        page: String(page),
+        scope,
+        tz: String(new Date().getTimezoneOffset()),
+      }),
+    undefined,
+    {},
+    signal,
+  )
+
+export const domainOf = (address: string) => address.split('@')[1] ?? ''
+export function scopeLabel(scope?: string) {
+  if (!scope) return 'All inboxes'
+  return scope.startsWith('@') ? scope.slice(1) : scope
+}
+export function groupByDomain(session: Session) {
+  return session.domains.map((d) => ({
+    domain: d,
+    identities: session.identities.filter(
+      (i) => domainOf(i.address) === d.name,
+    ),
+  }))
+}
+export const loadDrafts = () =>
+  api<{ items: DraftSummary[] }>('drafts').then((r) => ({
+    items: r.items,
+    more: false,
+  }))
+export const loadThread = (id: string, page: number) =>
+  api<Page<Mail>>('thread?' + new URLSearchParams({ id, page: String(page) }))
+export const flag = (id: string, field: string, value: string | number) =>
+  api('flag', { id, field, value })
+
+export const counterpart = (m: Mail) =>
+  m.folder === 'sent' || m.folder === 'outbox'
+    ? { name: m.recipient, email: m.recipient }
+    : { name: m.sender_name || m.sender, email: m.sender }
+
+export function initials(name: string) {
+  const words = name
+    .replace(/@.*/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+  return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? '')).toUpperCase() || '?'
+}
+
+export function hue(text: string) {
+  let h = 0
+  for (const c of text) h = (h * 31 + c.charCodeAt(0)) % 360
+  return h
+}
+
+const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+const day = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+})
+const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const stamp = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+export function shortDate(ms: number) {
+  const date = new Date(ms),
+    now = new Date()
+  if (date.toDateString() === now.toDateString()) return time.format(date)
+  if (date.getFullYear() === now.getFullYear()) return day.format(date)
+  return full.format(date)
+}
+export const longDate = (ms: number) => stamp.format(new Date(ms))
+
+export const attachmentsOf = (m: Mail): string[] => {
+  try {
+    return JSON.parse(m.attachments)
+  } catch {
+    return []
+  }
+}
+
+export function ago(ms: number | null) {
+  if (!ms) return 'never'
+  const s = Math.round((Date.now() - ms) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return Math.round(s / 60) + ' min ago'
+  if (s < 86400) return Math.round(s / 3600) + ' h ago'
+  return new Date(ms).toLocaleDateString()
+}

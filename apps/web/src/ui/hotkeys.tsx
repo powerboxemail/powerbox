@@ -1,0 +1,181 @@
+import {
+  defineAppHotkeys,
+  HotkeysProvider,
+  type CustomHotkeys,
+} from '@tanstack/react-hotkeys'
+import { useSyncExternalStore, type ReactNode } from 'react'
+
+/**
+ * Every keyboard shortcut, declared once. Components register these by id
+ * where the action lives; the cheat sheet (?) and Settings → Keyboard read the
+ * same list, and users can rebind any of them.
+ */
+export const appHotkeys = defineAppHotkeys({
+  'app.compose': { hotkey: 'C', meta: { name: 'Compose', group: 'General' } },
+  'app.search': {
+    hotkey: '/',
+    meta: { name: 'Search mail', group: 'General' },
+  },
+  'app.help': {
+    hotkey: '?',
+    meta: { name: 'Keyboard shortcuts', group: 'General' },
+  },
+  'go.inbox': {
+    hotkey: ['G', 'I'],
+    meta: { name: 'Go to Inbox', group: 'Navigation' },
+  },
+  'go.starred': {
+    hotkey: ['G', 'S'],
+    meta: { name: 'Go to Starred', group: 'Navigation' },
+  },
+  'go.sent': {
+    hotkey: ['G', 'T'],
+    meta: { name: 'Go to Sent', group: 'Navigation' },
+  },
+  'go.drafts': {
+    hotkey: ['G', 'D'],
+    meta: { name: 'Go to Drafts', group: 'Navigation' },
+  },
+  'go.archive': {
+    hotkey: ['G', 'A'],
+    meta: { name: 'Go to Archive', group: 'Navigation' },
+  },
+  'go.outbox': {
+    hotkey: ['G', 'O'],
+    meta: { name: 'Go to Outbox', group: 'Navigation' },
+  },
+  'go.settings': {
+    hotkey: ['G', 'P'],
+    meta: { name: 'Go to Settings', group: 'Navigation' },
+  },
+  'list.next': {
+    hotkey: 'J',
+    meta: { name: 'Next conversation', group: 'Conversations' },
+  },
+  'list.prev': {
+    hotkey: 'K',
+    meta: { name: 'Previous conversation', group: 'Conversations' },
+  },
+  'list.open': {
+    hotkey: 'O',
+    meta: { name: 'Open conversation', group: 'Conversations' },
+  },
+  'list.back': {
+    hotkey: 'U',
+    meta: { name: 'Back to list', group: 'Conversations' },
+  },
+  'list.olderPage': {
+    hotkey: 'N',
+    meta: { name: 'Older page', group: 'Conversations' },
+  },
+  'list.newerPage': {
+    hotkey: 'P',
+    meta: { name: 'Newer page', group: 'Conversations' },
+  },
+  'mail.reply': {
+    hotkey: 'R',
+    meta: { name: 'Reply', group: 'Conversations' },
+  },
+  'mail.archive': {
+    hotkey: 'E',
+    meta: { name: 'Archive / move to Inbox', group: 'Conversations' },
+  },
+  'mail.star': {
+    hotkey: 'S',
+    meta: { name: 'Star / unstar', group: 'Conversations' },
+  },
+  'mail.unread': {
+    hotkey: 'Shift+U',
+    meta: { name: 'Mark as unread', group: 'Conversations' },
+  },
+  'compose.send': {
+    hotkey: 'Mod+Enter',
+    meta: { name: 'Send', group: 'Writing' },
+  },
+  'compose.close': {
+    hotkey: 'Escape',
+    meta: { name: 'Save and close draft', group: 'Writing' },
+  },
+  'compose.minimize': {
+    hotkey: 'Mod+Shift+M',
+    meta: { name: 'Minimise draft', group: 'Writing' },
+  },
+  'editor.link': {
+    hotkey: 'Mod+K',
+    meta: { name: 'Insert link', group: 'Writing' },
+  },
+})
+
+declare module '@tanstack/react-hotkeys' {
+  interface Register {
+    appHotkeys: typeof appHotkeys
+  }
+}
+
+export type AppHotkeyKey = keyof typeof appHotkeys
+
+/* Preferences: rebinds and the single-key on/off switch (WCAG 2.1.4). */
+
+const CUSTOM = 'powerbox.hotkeys'
+const SINGLE = 'powerbox.hotkeys.single'
+const listeners = new Set<() => void>()
+const read = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw === null ? fallback : (JSON.parse(raw) as T)
+  } catch {
+    return fallback
+  }
+}
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Private mode: preferences last until reload.
+  }
+}
+let singleKeys = read(SINGLE, true)
+const initialCustom = read<CustomHotkeys<typeof appHotkeys> | null>(
+  CUSTOM,
+  null,
+)
+
+/** Whether single-key shortcuts (C, J, G then I, …) are on. */
+export function useSingleKeys() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => singleKeys,
+    () => true,
+  )
+}
+export function setSingleKeys(on: boolean) {
+  singleKeys = on
+  write(SINGLE, on)
+  for (const l of listeners) l()
+}
+
+/** True for shortcuts made of plain keys, which the user can switch off. */
+export function isSingleKey(hotkey: unknown): boolean {
+  if (Array.isArray(hotkey)) return true
+  if (typeof hotkey !== 'string') return false
+  return !/(^|\+)(Mod|Control|Meta|Alt)\+/.test(hotkey) && hotkey !== 'Escape'
+}
+
+export function AppHotkeys({ children }: { children: ReactNode }) {
+  return (
+    <HotkeysProvider
+      appHotkeys={appHotkeys}
+      customHotkeys={initialCustom ?? undefined}
+      onCustomHotkeysChange={(custom) => write(CUSTOM, custom)}
+      defaultOptions={{
+        // ui-sdk menus and dialogs handle their own Escape and arrow keys.
+        hotkey: { ignoreDefaultPrevented: true, conflictBehavior: 'allow' },
+      }}
+    >
+      {children}
+    </HotkeysProvider>
+  )
+}

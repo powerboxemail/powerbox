@@ -1,0 +1,262 @@
+import { test } from 'node:test'
+import { migrate } from './migrate'
+import assert from 'node:assert/strict'
+import { readFile, readdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { receive } from '../src/server/mail'
+
+test('production Worker sessions protect address, mail, draft and attachment operations', async () => {
+  const root = resolve('dist/server')
+  const names = [
+    'index.js',
+    ...(await readdir(root + '/assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => 'assets/' + f),
+  ]
+  const origin = 'https://powerbox.example',
+    owner = 'owner@example.com',
+    setup = crypto.randomUUID()
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modulesRoot: root,
+      modules: await Promise.all(
+        names.map(async (name) => ({
+          type: 'ESModule' as const,
+          path: resolve(root, name),
+          contents: await readFile(resolve(root, name), 'utf8'),
+        })),
+      ),
+      compatibilityDate: '2026-11-27',
+      compatibilityFlags: ['nodejs_compat'],
+      d1Databases: ['DB'],
+      r2Buckets: ['MAIL'],
+      bindings: {
+        BETTER_AUTH_URL: origin,
+        BETTER_AUTH_SECRET: crypto.randomUUID(),
+        OWNER_EMAIL: owner,
+        SETUP_KEY: setup,
+        MAIL_DOMAINS: 'example.com=local,other.example=local',
+      },
+    }),
+  )
+  let cookie = ''
+  const req = (
+    path: string,
+    data?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    mf.dispatchFetch(origin + '/api/' + path, {
+      method: data === undefined ? 'GET' : 'POST',
+      headers: {
+        origin,
+        cookie,
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    })
+  try {
+    const db = await mf.getD1Database('DB')
+    await migrate(db)
+    assert.equal((await req('messages')).status, 401)
+    const password = crypto.randomUUID()
+    const signup = { email: owner, name: 'Owner', password }
+    assert.equal((await req('auth/sign-up/email', signup)).status, 403)
+    assert.equal(
+      (
+        await req(
+          'auth/sign-up/email',
+          { ...signup, email: 'other@example.net' },
+          { 'x-powerbox-setup': setup },
+        )
+      ).status,
+      403,
+    )
+    const created = await req('auth/sign-up/email', signup, {
+      'x-powerbox-setup': setup,
+    })
+    assert.equal(
+      created.status,
+      200,
+      created.status === 200 ? '' : await created.text(),
+    )
+    const login = await req('auth/sign-in/email', { email: owner, password })
+    assert.equal(login.status, 200)
+    cookie = login.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ')
+    assert.ok(cookie)
+    assert.equal((await req('session')).status, 200)
+    const address = 'hello@example.com'
+    assert.equal(
+      (await req('address', { address }, { origin: 'https://other.example' }))
+        .status,
+      403,
+    )
+    assert.equal(
+      (await req('address', { address: 'hello@foreign.example' })).status,
+      404,
+    )
+    assert.equal((await req('address', { address })).status, 200)
+    const env = {
+      DB: db,
+      MAIL: await mf.getR2Bucket('MAIL'),
+    } as unknown as Env
+    const raw = [
+      'From: Sender <sender@example.net>',
+      'To: other@example.net',
+      'Subject: Receipt',
+      'Message-ID: <receipt@example.net>',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary=test',
+      '',
+      '--test',
+      'Content-Type: text/plain',
+      '',
+      'Received safely',
+      '--test',
+      'Content-Type: text/plain',
+      'Content-Disposition: attachment; filename="invoice.txt"',
+      '',
+      'invoice contents',
+      '--test--',
+      '',
+    ].join('\r\n')
+    const event = (to: string) =>
+      ({
+        to,
+        from: 'sender@example.net',
+        rawSize: raw.length,
+        raw: new Response(raw).body,
+        setReject(reason: string) {
+          throw new Error(reason)
+        },
+      }) as ForwardableEmailMessage
+    await assert.rejects(
+      receive(event('unknown@example.com'), env),
+      /Unknown mailbox/,
+    )
+    await receive(event(address), env)
+    await receive(event(address), env)
+    const { items } = (await (await req('messages')).json()) as {
+      items: { id: string; thread_id: string; subject: string }[]
+    }
+    assert.equal(items.length, 1)
+    assert.equal(items[0].subject, 'Receipt')
+    const file = await req(
+      'attachment?index=0&id=' + encodeURIComponent(items[0].id),
+    )
+    assert.match(file.headers.get('content-disposition') || '', /attachment/)
+    assert.match(await file.text(), /invoice contents/)
+    const session = (await (await req('session')).json()) as {
+      domains: { name: string; simulated: boolean }[]
+    }
+    assert.deepEqual(
+      session.domains.map((d) => d.name),
+      ['example.com', 'other.example'],
+    )
+    assert.equal(
+      (await req('address', { address: 'team@other.example', name: 'Team' }))
+        .status,
+      200,
+    )
+    await receive(event('team@other.example'), env)
+    const scoped = async (scope: string) =>
+      (
+        (await (
+          await req('messages?scope=' + encodeURIComponent(scope))
+        ).json()) as {
+          items: { address: string }[]
+        }
+      ).items.map((m) => m.address)
+    assert.deepEqual(await scoped('@other.example'), ['team@other.example'])
+    assert.deepEqual(await scoped(address), [address])
+    assert.equal((await scoped('')).length, 2)
+    await assert.rejects(
+      receive(event('random@other.example'), env),
+      /Unknown mailbox/,
+    )
+    assert.equal(
+      (
+        await req('domain/action', {
+          name: 'other.example',
+          action: 'catch-all-on',
+        })
+      ).status,
+      200,
+    )
+    await receive(event('random@other.example'), env)
+    assert.deepEqual((await scoped('@other.example')).sort(), [
+      'random@other.example',
+      'team@other.example',
+    ])
+    assert.equal(
+      (
+        await req('domain/action', {
+          name: 'other.example',
+          action: 'disconnect',
+        })
+      ).status,
+      200,
+    )
+    await assert.rejects(
+      receive(event('team@other.example'), env),
+      /Unknown mailbox/,
+    )
+    // Drafts: many at once, version-checked so windows can't overwrite each other.
+    const draft = {
+      id: crypto.randomUUID(),
+      from: address,
+      to: 'person@example.org',
+      cc: '',
+      bcc: '',
+      subject: 'Hi',
+      html: '<p>Draft</p>',
+    }
+    const saved = (await (
+      await req('draft', { ...draft, version: null })
+    ).json()) as { version: number }
+    assert.equal(saved.version, 1)
+    assert.equal((await req('draft', { ...draft, version: null })).status, 409)
+    const second = (await (
+      await req('draft/new', { from: address })
+    ).json()) as { id: string; version: number }
+    assert.equal(second.version, 1)
+    const listed = (await (await req('drafts')).json()) as {
+      items: { id: string }[]
+    }
+    assert.deepEqual(
+      listed.items.map((d) => d.id).sort(),
+      [draft.id, second.id].sort(),
+    )
+    assert.equal(
+      (await req('draft', { ...draft, html: '<p>Edited</p>', version: 1 }))
+        .status,
+      200,
+    )
+    const stale = await req('draft', {
+      ...draft,
+      html: '<p>Old window</p>',
+      version: 1,
+    })
+    assert.equal(stale.status, 409)
+    assert.match(await stale.text(), /another window/)
+    const loaded = (await (await req('draft?id=' + draft.id)).json()) as {
+      html: string
+      version: number
+    }
+    assert.equal(loaded.html, '<p>Edited</p>')
+    assert.equal(loaded.version, 2)
+    assert.equal((await req('auth/sign-out', {})).status, 200)
+    assert.equal((await req('session')).status, 401)
+    assert.equal(
+      (await req('attachment?index=0&id=' + encodeURIComponent(items[0].id)))
+        .status,
+      401,
+    )
+  } finally {
+    await mf.dispose()
+  }
+})

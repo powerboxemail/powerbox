@@ -1,0 +1,30 @@
+{
+  "name": "powerbox",
+  "license": "MIT",
+  "private": true,
+  "packageManager": "npm@10.9.4",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "turbo": "^2.11.13"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check": "turbo run check",
+    "test": "turbo run test",
+    "db:local": "npm run db:local -w @powerbox/web",
+    "setup:local": "npm run setup:local -w @powerbox/web",
+    "wrangler": "npm run wrangler -w @powerbox/web --",
+    "deploy": "npm run deploy -w @powerbox/web",
+    "db:remote": "npm run db:remote -w @powerbox/web",
+    "secrets:push": "npm run secrets:push -w @powerbox/web --",
+    "relay": "npm run relay -w @powerbox/relay --",
+    "relay:deploy": "npm run deploy -w @powerbox/relay --"
+  },
+  "engines": {
+    "node": ">=22.21"
+  }
+}

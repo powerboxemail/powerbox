@@ -1,0 +1,12 @@
+# Powerbox documentation
+
+Start with **Getting started** to run Powerbox on your machine. Then follow **Deployment** and **Domains** to put it online with your own mail.
+
+1. [Getting started](getting-started.md): run Powerbox locally with simulated mail.
+2. [Deployment](deployment.md): create the Cloudflare resources, push secrets and deploy.
+3. [Domains](domains.md): connect domains and subdomains for receiving and sending.
+4. [Multiple Cloudflare accounts](multiple-accounts.md): add domains from other accounts through a relay.
+5. [Using Powerbox](using-powerbox.md): inboxes, filters, compose, themes and the mobile app.
+6. [Configuration](configuration.md): every environment file, variable and npm script.
+7. [Architecture](architecture.md): how the code is organized and how mail flows.
+8. [Operations](operations.md): migrations, backups, upgrades and troubleshooting.

@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "powerbox",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "keep_vars": true,
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "powerbox",
+      "database_id": "7241d806-654b-4530-bb64-e27b3fffde03"
+    }
+  ],
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "powerbox-mail" }],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "BETTER_AUTH_URL": "https://powerbox.abu-eaa.workers.dev",
+    "WORKER_NAME": "powerbox",
+    "CF_ACCOUNT_ID": "eaa6caeb0821a645aa0c1aa06931a9bb"
+  }
+}

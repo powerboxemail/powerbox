@@ -1,0 +1,340 @@
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  redirect,
+  useNavigate,
+  useParams,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
+import { Button } from '@ui-sdk/react/button'
+import {
+  Globe,
+  Inbox as Inboxes,
+  LogOut,
+  Pencil,
+  Plus,
+  RotateCw,
+  Settings2,
+} from 'lucide-react'
+import { useEffect } from 'react'
+import { api } from '../mail-api'
+import { Brand, LogoMark } from '../ui/brand'
+import { folders, groupByDomain, initials, loadSession } from '../ui/data'
+import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
+import { toast, Toasts } from '../ui/toast'
+import { ComposeDock } from '../Compose'
+import { compose } from '../ui/compose-store'
+import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
+import { AppHotkeys } from '../ui/hotkeys'
+import {
+  searchField,
+  setHelpOpen,
+  ShortcutHelp,
+  useShortcutOn,
+} from '../ui/shortcuts'
+
+export const Route = createFileRoute('/_app')({
+  ssr: false,
+  beforeLoad: async () => {
+    const session = await loadSession()
+    if (!session) throw redirect({ to: '/login' })
+    return { session }
+  },
+  pendingComponent: Splash,
+  errorComponent: ({ error, reset }) => (
+    <main className="splash">
+      <LogoMark size={44} />
+      <h1>Workspace unavailable</h1>
+      <p>{(error as Error).message}</p>
+      <Button
+        className="primary"
+        onClick={() => {
+          void loadSession(true)
+          reset()
+        }}
+      >
+        <RotateCw size={16} />
+        Try again
+      </Button>
+    </main>
+  ),
+  component: () => (
+    <AppHotkeys>
+      <Shell />
+    </AppHotkeys>
+  ),
+})
+
+/** Shortcuts that work everywhere in the app. */
+function useGlobalShortcuts(startCompose: () => void, scope?: string) {
+  const keys = useAppHotkeys()
+  const navigate = useNavigate()
+  const go = (folder: string) => () =>
+    void navigate({
+      to: '/mail/$folder',
+      params: { folder },
+      search: scope ? { in: scope } : {},
+    })
+  useHotkey(keys['app.compose'], startCompose, {
+    enabled: useShortcutOn('app.compose'),
+  })
+  useHotkey(
+    keys['app.search'],
+    () => {
+      if (searchField.current) {
+        searchField.current.focus()
+        searchField.current.select()
+      } else void go('inbox')()
+    },
+    { enabled: useShortcutOn('app.search') },
+  )
+  useHotkey(keys['app.help'], () => setHelpOpen(true), {
+    enabled: useShortcutOn('app.help'),
+  })
+  useHotkey(keys['go.inbox'], go('inbox'), {
+    enabled: useShortcutOn('go.inbox'),
+  })
+  useHotkey(keys['go.starred'], go('starred'), {
+    enabled: useShortcutOn('go.starred'),
+  })
+  useHotkey(keys['go.sent'], go('sent'), { enabled: useShortcutOn('go.sent') })
+  useHotkey(keys['go.drafts'], go('drafts'), {
+    enabled: useShortcutOn('go.drafts'),
+  })
+  useHotkey(keys['go.archive'], go('archive'), {
+    enabled: useShortcutOn('go.archive'),
+  })
+  useHotkey(keys['go.outbox'], go('outbox'), {
+    enabled: useShortcutOn('go.outbox'),
+  })
+  useHotkey(keys['go.settings'], () => void navigate({ to: '/settings' }), {
+    enabled: useShortcutOn('go.settings'),
+  })
+}
+
+function Splash() {
+  return (
+    <main className="splash" aria-busy="true">
+      <LogoMark size={44} />
+      <p role="status">Opening your inbox…</p>
+    </main>
+  )
+}
+
+function useCountSync() {
+  const router = useRouter()
+  useEffect(() => {
+    let last = 0
+    const fetchCounts = () => {
+      if (Date.now() - last < 1500) return
+      last = Date.now()
+      api<Counts>('counts').then(setCounts, () => {})
+    }
+    fetchCounts()
+    return router.subscribe('onResolved', fetchCounts)
+  }, [router])
+}
+
+function useLiveRefresh() {
+  const router = useRouter()
+  useEffect(() => {
+    for (const f of folders)
+      void router
+        .preloadRoute({ to: '/mail/$folder', params: { folder: f.key } })
+        .catch(() => {})
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void router.invalidate()
+    }
+    const timer = setInterval(refresh, 45_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [router])
+}
+
+function Shell() {
+  const { session } = Route.useRouteContext()
+  const navigate = useNavigate()
+  useCountSync()
+  useLiveRefresh()
+  const counts = useCounts()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const scope = useRouterState({
+    select: (s) => (s.location.search as { in?: string }).in,
+  })
+  const params = useParams({ strict: false }) as { folder?: string }
+  const folder = params.folder ?? 'inbox'
+  const composing = path.startsWith('/compose')
+  const reading = /^\/mail\/[^/]+\/.+/.test(path)
+  const from = scope && !scope.startsWith('@') ? scope : undefined
+  const startCompose = () =>
+    void compose({ from }).catch((e) =>
+      toast((e as Error).message, { type: 'error' }),
+    )
+  useGlobalShortcuts(startCompose, scope)
+  const signOut = async () => {
+    await api('auth/sign-out', {}).catch(() => {})
+    await loadSession(true)
+    await navigate({ to: '/login' })
+  }
+  const badge = (key: string) =>
+    key === 'inbox'
+      ? unreadIn(counts, scope)
+      : key === 'outbox'
+        ? counts.outbox
+        : key === 'drafts'
+          ? counts.drafts
+          : 0
+  const groups = groupByDomain(session)
+  return (
+    <div
+      className="app"
+      data-composing={composing || undefined}
+      data-reading={reading || undefined}
+      data-settings={path.startsWith('/settings') || undefined}
+    >
+      <aside className="sidebar">
+        <Link to="/mail/$folder" params={{ folder: 'inbox' }} className="home">
+          <Brand size={26} />
+        </Link>
+        <Button className="primary composeButton" onClick={startCompose}>
+          <Pencil size={17} />
+          <span>Compose</span>
+        </Button>
+        <nav aria-label="Folders" className="folderNav">
+          {folders.map(({ key, name, Icon }) => (
+            <Link
+              key={key}
+              to="/mail/$folder"
+              params={{ folder: key }}
+              search={{ in: scope }}
+              activeOptions={{ includeSearch: false }}
+              className="navItem"
+              title={name}
+            >
+              <Icon size={19} />
+              <span>{name}</span>
+              {badge(key) > 0 && <em className="count">{badge(key)}</em>}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Inboxes" className="inboxNav">
+          <p className="navHeading">Inboxes</p>
+          <Link
+            to="/mail/$folder"
+            params={{ folder }}
+            search={{}}
+            className="navItem"
+            data-current={!scope || undefined}
+          >
+            <Inboxes size={18} />
+            <span>All inboxes</span>
+            {counts.inbox > 0 && <em className="count soft">{counts.inbox}</em>}
+          </Link>
+          {groups.map(({ domain, identities }) => {
+            const n = unreadIn(counts, '@' + domain.name)
+            const attention =
+              domain.receiving === 'action' || domain.sending === 'action'
+            return (
+              <div key={domain.name} className="inboxGroup">
+                <Link
+                  to="/mail/$folder"
+                  params={{ folder }}
+                  search={{ in: '@' + domain.name }}
+                  className="navItem"
+                  data-current={scope === '@' + domain.name || undefined}
+                  title={domain.name}
+                >
+                  <Globe size={18} />
+                  <span>{domain.name}</span>
+                  {attention && (
+                    <i className="attention" aria-label="Setup needed" />
+                  )}
+                  {n > 0 && <em className="count soft">{n}</em>}
+                </Link>
+                {identities.length > 1 &&
+                  identities.map((i) => {
+                    const m = unreadIn(counts, i.address)
+                    return (
+                      <Link
+                        key={i.address}
+                        to="/mail/$folder"
+                        params={{ folder }}
+                        search={{ in: i.address }}
+                        className="navItem sub"
+                        data-current={scope === i.address || undefined}
+                        title={i.address}
+                      >
+                        <span>{i.address.split('@')[0]}</span>
+                        {m > 0 && <em className="count soft">{m}</em>}
+                      </Link>
+                    )
+                  })}
+              </div>
+            )
+          })}
+          <Link to="/settings/domains/new" className="navItem muted">
+            <Plus size={18} />
+            <span>Connect domain</span>
+          </Link>
+        </nav>
+        <div className="sidebarFoot">
+          <Link to="/settings" className="navItem" title="Settings">
+            <Settings2 size={19} />
+            <span>Settings</span>
+          </Link>
+          <div className="account">
+            <span className="avatar">{initials(session.email)}</span>
+            <span className="accountEmail">{session.email}</span>
+            <Button
+              aria-label="Sign out"
+              className="ghost icon"
+              onClick={signOut}
+            >
+              <LogOut size={17} />
+            </Button>
+          </div>
+        </div>
+      </aside>
+      <div className="stage">
+        <Outlet />
+      </div>
+      <nav aria-label="Mailboxes" className="tabbar">
+        {folders
+          .filter((f) => f.key !== 'outbox' && f.key !== 'starred')
+          .map(({ key, name, Icon }) => (
+            <Link
+              key={key}
+              to="/mail/$folder"
+              params={{ folder: key }}
+              search={{ in: scope }}
+              activeOptions={{ includeSearch: false }}
+              className="tab"
+            >
+              <span className="tabIcon">
+                <Icon size={21} />
+                {badge(key) > 0 && <em className="count">{badge(key)}</em>}
+              </span>
+              <span>{name}</span>
+            </Link>
+          ))}
+        <Link to="/settings" className="tab">
+          <span className="tabIcon">
+            <Settings2 size={21} />
+          </span>
+          <span>Settings</span>
+        </Link>
+      </nav>
+      <Button className="fab" aria-label="Compose" onClick={startCompose}>
+        <Pencil size={22} />
+      </Button>
+      <ComposeDock session={session} />
+      <ShortcutHelp />
+      <Toasts />
+    </div>
+  )
+}

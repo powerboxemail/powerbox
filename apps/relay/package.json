@@ -1,0 +1,27 @@
+{
+  "name": "@powerbox/relay",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@powerbox/relay-protocol": "^0.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.168.0"
+  },
+  "scripts": {
+    "build": "node scripts/bundle.mjs",
+    "check": "tsc --noEmit",
+    "relay": "node scripts/relay.mjs",
+    "deploy": "node scripts/relay.mjs deploy"
+  },
+  "version": "1.1.0",
+  "exports": {
+    "./bundle": {
+      "types": "./dist/bundle.d.mts",
+      "default": "./dist/bundle.mjs"
+    }
+  }
+}

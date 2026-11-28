@@ -1,0 +1,96 @@
+# Architecture
+
+## Overview
+
+Powerbox is a single Cloudflare Worker with three entry points:
+
+- **`fetch` for `/api/*`:** a JSON API for the app.
+- **`fetch` for everything else:** the TanStack Start web app.
+- **`email`:** incoming mail from Cloudflare Email Routing.
+
+```text
+                ┌──────────────────────── Cloudflare ────────────────────────┐
+Sender ──SMTP──►│ Email Routing ──► Worker.email ──► D1 messages + R2 raw MIME │
+                │                                                             │
+Browser ◄──────►│ Worker.fetch ──► /api/* (auth, mail, domains)               │
+                │      │                                                      │
+                │      └─► EMAIL binding ──► Email Sending ──SMTP──► Recipient │
+                └─────────────────────────────────────────────────────────────┘
+```
+
+## Code layout
+
+| Path                                | Responsibility                                                   |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `apps/web/src/worker.ts`            | Worker entry: routes API and app requests, adds security headers |
+| `apps/web/src/server/api.ts`        | API dispatcher: validation, origin and size checks, endpoints    |
+| `apps/web/src/server/access.ts`     | Better Auth setup, owner-only sessions, setup-key sign-up        |
+| `apps/web/src/server/mail.ts`       | Receiving (parse, store, thread) and idempotent sending          |
+| `apps/web/src/server/domains.ts`    | DNS checks, routing rules, DNS records, config locks             |
+| `apps/web/src/server/cloudflare.ts` | Cloudflare API client with timeouts and retries; relay deploys   |
+| `apps/web/src/server/transport.ts`  | Mail transport adapter for the Email Sending binding             |
+| `apps/web/src/server/accounts.ts`   | Cloudflare accounts, relay deploys, rotation, transport, checks  |
+| `apps/web/src/server/relay.ts`      | Signed endpoints that relays call to deliver mail                |
+| `apps/web/src/server/vault.ts`      | AES-GCM encryption for stored relay secrets and API tokens       |
+| `apps/relay`                        | Relay Worker. Its build bundles it so Powerbox can deploy it     |
+| `packages/relay-protocol`           | Request and response signing shared by Powerbox and the relay    |
+| `packages/storage`                  | Storage adapter for D1 and Node's SQLite (used in tests)         |
+| `apps/web/src/routes`               | App screens, rendered in the browser with route loaders          |
+| `apps/web/src/ui`                   | Brand, themes, toasts, inbox switcher and domain widgets         |
+
+## Rendering and navigation
+
+The sign-in page renders on the server. Everything behind it, including the inbox, reader, compose and settings, uses `ssr: false` and renders only in the browser.
+
+TanStack Router loaders fetch data for each route. After you sign in, the app loads every folder in the background, preloads links when you hover or touch them, and shows cached data right away while it refreshes in the background. It also refreshes when the tab regains focus and every 45 seconds.
+
+UI controls come from `@ui-sdk/react`, which provides keyboard, focus and ARIA behavior. Styling is plain CSS with theme tokens, using `light-dark()` and one `data-theme` attribute per palette.
+
+## Data model
+
+| Table                                                      | Purpose                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `accounts`                                                 | Cloudflare accounts, encrypted relay secrets and tokens, relay status      |
+| `audit_log`                                                | Changes made to each Cloudflare account, and by whom                       |
+| `domains`                                                  | Connected domains, their account, zone IDs, catch-all and DNS checks       |
+| `addresses`                                                | Addresses, sender names, source (`manual` or `catch-all`) and on/off       |
+| `messages`                                                 | Index of received and sent mail: folder, flags, thread and R2 key          |
+| `messages_fts`                                             | FTS5 search index of subject, sender, recipient and body; kept by triggers |
+| `drafts`                                                   | Drafts, each with a version so concurrent edits are detected               |
+| `uploads`                                                  | Files attached to drafts, stored in R2 under `uploads/`                    |
+| `trusted_senders`                                          | Senders whose remote images load automatically (through the proxy)         |
+| `config_leases`                                            | Short locks that stop two Cloudflare changes from overlapping              |
+| `user`, `session`, `account`, `verification`, `rate_limit` | Better Auth tables                                                         |
+
+Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1 holds the parsed index and up to 240,000 characters of body text. The first 64k characters of that go into the `messages_fts` search index. It uses prefix indexes, so results can appear while you type, and folds accents. Triggers on `messages` keep it current on every insert, update and delete. Search operators become indexed SQL filters. Every user term is quoted as an FTS string, so search input can never act as FTS or SQL syntax.
+
+## Receiving
+
+1. Email Routing calls the Worker's `email` handler with the envelope recipient. For an extra account, the relay posts the raw message to `/api/relay/inbound` instead, signed. Either way, the domain must belong to the account the mail arrived through.
+2. If the address is unknown, Powerbox accepts it only when its domain has catch-all on, and then creates the address.
+3. Messages over 8 MiB, or that can't be parsed, are rejected.
+4. The raw message goes to R2 and the index to D1. Replies join their thread by `In-Reply-To`.
+5. Delivery is idempotent: the message ID is a hash of the raw bytes, so a retried delivery doesn't create a duplicate.
+
+## Sending
+
+1. Compose saves the draft, then posts it to `/api/send`.
+2. Powerbox records an Outbox entry marked `submitting` before calling Email Sending. A second request with the same draft ID can't submit again.
+3. Domains on the main account send through the `EMAIL` binding. Domains on extra accounts send through their relay's signed `/v1/send` endpoint.
+4. On success the entry moves to Sent, with Cloudflare's message ID. If the relay proves nothing was sent, the entry is released so the draft can be sent again. If the result is unclear, it stays in Outbox as `unconfirmed`.
+
+## Security model
+
+- **One owner.** Only `OWNER_EMAIL` can sign up, and only with `SETUP_KEY`. Every API call except sign-in checks the session and the owner.
+- **Origin checks.** State-changing requests must be JSON from exactly `BETTER_AUTH_URL`.
+- **Size limits.** JSON request bodies are capped at about 1.2 MB. Attachments stream to R2 and are limited to 18 MB per message.
+- **HTML mail.** Received HTML is sanitized on the server with HTMLRewriter (allowlisted tags and attributes, CSS decoded before checks), then shown in an iframe sandbox without `allow-scripts`, under a CSP that only allows same-origin images and inline styles. Remote images load only on request, through a session-protected, HMAC-signed image proxy. Tracking pixels are always removed. The composer sanitizes pasted and loaded HTML in an inert document, and the server sanitizes again before sending.
+- **Safe downloads.** Attachments and raw messages are served as `application/octet-stream` with `Content-Security-Policy: sandbox`.
+- **Headers.** App pages send `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and a restrictive CSP.
+- **Rate limits.** Better Auth limits authentication attempts by client IP, stored in D1.
+- **Scoped tokens.** `CF_API_TOKEN` is optional, and DNS changes never overwrite existing records.
+- **Relays.** Relay traffic is signed both ways with HMAC-SHA256 and replay-limited by timestamp. Extra accounts' credentials are encrypted at rest. See [Multiple Cloudflare accounts](multiple-accounts.md#security).
+
+## Adapters
+
+Mail transport (`MailTransport`) and storage (`Store`) are small interfaces. The Cloudflare transport and the D1 store are the current implementations, and the SQLite store runs the tests. A new provider implements the same interface without changing the API or UI.
