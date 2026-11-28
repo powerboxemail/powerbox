@@ -2,11 +2,14 @@
 
 ## Overview
 
-Powerbox is a single Cloudflare Worker with three entry points:
+Powerbox is a single Cloudflare Worker with these entry points:
 
 - **`fetch` for `/api/*`:** a JSON API for the app.
 - **`fetch` for everything else:** the TanStack Start web app.
 - **`email`:** incoming mail from Cloudflare Email Routing.
+- **`queue`:** background work for [Powerapps](powerapps.md): apps that don't gate mail, knowledge indexing and learning from your edits.
+- **`scheduled`:** every 5 minutes, app schedules; hourly, housekeeping such as expiring quarantined mail.
+- **`AppHost` and `AppEgress`:** entrypoints that each app's Dynamic Worker calls back into, for its capabilities and its network access.
 
 ```text
                 ┌──────────────────────── Cloudflare ────────────────────────┐
@@ -35,6 +38,8 @@ Browser ◄──────►│ Worker.fetch ──► /api/* (auth, mail, d
 | `apps/relay`                        | Relay Worker. Its build bundles it so Powerbox can deploy it     |
 | `packages/relay-protocol`           | Request and response signing shared by Powerbox and the relay    |
 | `packages/storage`                  | Storage adapter for D1 and Node's SQLite (used in tests)         |
+| `packages/powerapps`                | Powerapps contract, the runtime loaded into each app, built-in apps |
+| `apps/web/src/server/apps`          | App dispatch, effects and undo, permissions, knowledge, builder  |
 | `apps/web/src/routes`               | App screens, rendered in the browser with route loaders          |
 | `apps/web/src/ui`                   | Brand, themes, toasts, inbox switcher and domain widgets         |
 
@@ -60,6 +65,12 @@ UI controls come from `@ui-sdk/react`, which provides keyboard, focus and ARIA b
 | `uploads`                                                  | Files attached to drafts, stored in R2 under `uploads/`                    |
 | `trusted_senders`                                          | Senders whose remote images load automatically (through the proxy)         |
 | `config_leases`                                            | Short locks that stop two Cloudflare changes from overlapping              |
+| `message_labels`, `message_notes`                          | Labels on messages, and banners apps add to them                           |
+| `apps`, `app_versions`                                     | Installed apps: manifest, code, mode, permissions, addresses, settings     |
+| `app_activity`, `app_runs`, `app_usage`                    | Every effect (with undo data), every handler run, and daily usage          |
+| `app_storage`, `app_memory`, `app_drafts`                  | Apps' own data, the lessons they follow, and drafts they wrote             |
+| `app_sources`, `app_chunks`, `app_chunks_fts`              | App knowledge: sources, passages and their keyword index                   |
+| `app_notifications`, `app_panel_cache`, `app_builds`, `app_config` | Notifications, cached panel cards, builder sessions, workspace settings |
 | `user`, `session`, `account`, `verification`, `rate_limit` | Better Auth tables                                                         |
 
 Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1 holds the parsed index and up to 240,000 characters of body text. The first 64k characters of that go into the `messages_fts` search index. It uses prefix indexes, so results can appear while you type, and folds accents. Triggers on `messages` keep it current on every insert, update and delete. Search operators become indexed SQL filters. Every user term is quoted as an FTS string, so search input can never act as FTS or SQL syntax.
@@ -69,8 +80,9 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 1. Email Routing calls the Worker's `email` handler with the envelope recipient. For an extra account, the relay posts the raw message to `/api/relay/inbound` instead, signed. Either way, the domain must belong to the account the mail arrived through.
 2. If the address is unknown, Powerbox accepts it only when its domain has catch-all on, and then creates the address.
 3. Messages over 8 MiB, or that can't be parsed, are rejected.
-4. The raw message goes to R2 and the index to D1. Replies join their thread by `In-Reply-To`.
-5. Delivery is idempotent: the message ID is a hash of the raw bytes, so a retried delivery doesn't create a duplicate.
+4. The raw message goes to R2. Gate apps then see it and may send it to Quarantine or Archive; each gets four seconds and failures are ignored.
+5. The index goes to D1, in the folder the gate chose. Replies join their thread by `In-Reply-To`. Other apps run afterwards, through the queue.
+6. Delivery is idempotent: the message ID is a hash of the raw bytes, so a retried delivery doesn't create a duplicate, and apps don't see it twice.
 
 ## Sending
 
@@ -89,6 +101,7 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 - **Headers.** App pages send `X-Frame-Options: DENY`, `nosniff`, `no-referrer` and a restrictive CSP.
 - **Rate limits.** Better Auth limits authentication attempts by client IP, stored in D1.
 - **Scoped tokens.** `CF_API_TOKEN` is optional, and DNS changes never overwrite existing records.
+- **Apps.** Each app runs in its own Dynamic Worker. Its only binding is `AppHost`, whose props name the app, and it can only reach the hosts it declared, through `AppEgress`. Every capability call and effect is checked against the permissions and addresses the owner granted. See [Powerapps](powerapps.md#safety-rules).
 - **Relays.** Relay traffic is signed both ways with HMAC-SHA256 and replay-limited by timestamp. Extra accounts' credentials are encrypted at rest. See [Multiple Cloudflare accounts](multiple-accounts.md#security).
 
 ## Adapters

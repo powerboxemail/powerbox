@@ -2,6 +2,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public data: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -29,6 +30,7 @@ export async function api<T>(
     throw new ApiError(
       res.status,
       details.error || details.message || 'Request failed.',
+      json as Record<string, unknown>,
     )
   }
   return json as T

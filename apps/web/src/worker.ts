@@ -2,11 +2,16 @@ import start from '@tanstack/react-start/server-entry'
 import { api } from './server/api'
 import { newNonce, pagePolicy, withNonce } from './server/csp'
 import { receive } from './server/mail'
+import type { Job } from './server/apps/runner'
+import { appsRuntime } from './server/apps/runtime'
+import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
+
+export { AppEgress, AppHost } from './server/apps/entrypoints'
 
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     if (new URL(request.url).pathname.startsWith('/api/'))
-      return api(request, env)
+      return api(request, env, ctx)
     const nonce = newNonce()
     const response = await withNonce(nonce, () => start.fetch(request))
     const result = new Response(response.body, response)
@@ -23,4 +28,24 @@ export default {
     return result
   },
   email: receive,
-} satisfies ExportedHandler<Env>
+  /** App work that shouldn't hold up mail: async apps, knowledge, learning. */
+  async queue(batch: MessageBatch<Job>, env: Env, ctx: ExecutionContext) {
+    const rt = appsRuntime(env, ctx)
+    for (const message of batch.messages) {
+      try {
+        await runJob(rt, message.body)
+        message.ack()
+      } catch {
+        console.error('Powerbox app job failed', message.body.type)
+        message.retry({ delaySeconds: 30 })
+      }
+    }
+  },
+  /** Every 5 minutes: due app schedules. Hourly: housekeeping. */
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const rt = appsRuntime(env, ctx)
+    await dueSchedules(rt, controller.scheduledTime)
+    if (new Date(controller.scheduledTime).getUTCMinutes() < 5)
+      await housekeeping(rt, controller.scheduledTime)
+  },
+} satisfies ExportedHandler<Env, Job>

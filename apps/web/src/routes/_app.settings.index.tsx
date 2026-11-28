@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { usePreference } from '@ui-sdk/react/preferences'
@@ -8,7 +8,16 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control'
-import { Check, Keyboard, LogOut, Monitor, Moon, Sun } from 'lucide-react'
+import {
+  Blocks,
+  Check,
+  ChevronRight,
+  Keyboard,
+  LogOut,
+  Monitor,
+  Moon,
+  Sun,
+} from 'lucide-react'
 import { AccountList } from '../ui/accounts'
 import { Signatures } from '../ui/signatures'
 import { ShortcutSettings } from '../ui/shortcuts'
@@ -85,6 +94,22 @@ function SettingsRoute() {
         </div>
       </header>
       <div className="settingsBody">
+        <section className="card">
+          <div className="cardHead">
+            <div>
+              <h2>
+                <Blocks size={18} /> Apps
+              </h2>
+              <p className="hint">
+                Add features like scam checks, auto-replies and reminders, or
+                build your own.
+              </p>
+            </div>
+            <Link to="/apps" className="button">
+              Open Apps <ChevronRight size={16} />
+            </Link>
+          </div>
+        </section>
         <DomainList session={session} />
         <AccountList session={session} />
         <Signatures session={session} />

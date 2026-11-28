@@ -394,6 +394,7 @@ export async function sendStoredDraft(
   owner: string,
   id: string,
   transport: MailTransport,
+  headers?: Record<string, string>,
 ) {
   const draft = await getDraft(db, owner, id)
   const to = recipients(draft.to)
@@ -490,6 +491,7 @@ export async function sendStoredDraft(
       parent: draft.parent,
       attachments,
       contentKey,
+      headers,
     })
   } catch (error) {
     // Definitely not sent: drop the stored copy and keep the draft as it was.

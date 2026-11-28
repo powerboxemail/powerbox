@@ -3,7 +3,11 @@
 interface __BaseEnv_Env {
 	MAIL: R2Bucket;
 	DB: D1Database;
+	VECTORIZE: VectorizeIndex;
 	EMAIL: SendEmail;
+	APP_EVENTS: Queue;
+	LOADER: WorkerLoader;
+	AI: Ai;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

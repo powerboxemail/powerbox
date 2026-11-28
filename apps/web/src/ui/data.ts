@@ -1,6 +1,14 @@
 import type { DraftSummary, Folder, Mail, Session } from '../model'
 import { api, ApiError } from '../mail-api'
-import { Archive, FilePenLine, Inbox, Send, Star, Upload } from 'lucide-react'
+import {
+  Archive,
+  FilePenLine,
+  Inbox,
+  Send,
+  ShieldAlert,
+  Star,
+  Upload,
+} from 'lucide-react'
 
 export const folders = [
   { key: 'inbox', name: 'Inbox', Icon: Inbox },
@@ -9,6 +17,7 @@ export const folders = [
   { key: 'drafts', name: 'Drafts', Icon: FilePenLine },
   { key: 'outbox', name: 'Outbox', Icon: Upload },
   { key: 'archive', name: 'Archive', Icon: Archive },
+  { key: 'quarantine', name: 'Quarantine', Icon: ShieldAlert },
 ] as const satisfies readonly { key: Folder; name: string; Icon: unknown }[]
 
 export const isFolder = (value: string): value is Folder =>

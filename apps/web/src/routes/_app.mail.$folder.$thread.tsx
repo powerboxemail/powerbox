@@ -1,16 +1,36 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu'
+import {
   Archive,
   ArrowLeft,
+  Blocks,
   Download,
   Inbox,
   Paperclip,
   Reply,
+  ShieldCheck,
   Star,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Mail } from '../model'
+import type { AppCommand, Card, Outcome, PanelGroup } from '../apps-model'
+import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/apps'
 import {
   attachmentsOf,
   flag,
@@ -62,6 +82,53 @@ function Reader() {
   }, [thread, first])
   const messages = [...first.items, ...older].reverse()
   const latest = first.items[0]
+  const [panel, setPanel] = useState<PanelGroup[]>([])
+  const [commands, setCommands] = useState<AppCommand[]>([])
+  const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
+  const [result, setResult] = useState<{
+    title: string
+    cards: Card[]
+    outcomes: Outcome[]
+    error: string | null
+  } | null>(null)
+  const latestId = latest?.id
+  const latestAddress = latest?.address
+  useEffect(() => {
+    if (!latestId) return
+    let live = true
+    setPanel([])
+    api<{ items: PanelGroup[] }>(
+      'app/panel?' + new URLSearchParams({ message: latestId }),
+    ).then(
+      (r) => live && setPanel(r.items),
+      () => {},
+    )
+    api<{ items: AppCommand[]; knowledge: { id: string; name: string }[] }>(
+      'app/commands',
+    ).then(
+      (r) => {
+        if (!live) return
+        setCommands(
+          r.items.filter(
+            (c) =>
+              c.context === 'message' &&
+              c.addresses.some(
+                (s) =>
+                  s === '*' ||
+                  s === latestAddress ||
+                  (s.startsWith('@') && !!latestAddress?.endsWith(s)),
+              ),
+          ),
+        )
+        setTeachable(r.knowledge)
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [latestId, latestAddress])
+  const labels = [...new Set(messages.flatMap((m) => m.labels ?? []))]
 
   useEffect(() => {
     const unread = first.items.filter((m) => m.unread)
@@ -180,10 +247,104 @@ function Reader() {
           >
             <Star size={19} fill={starred ? 'currentColor' : 'none'} />
           </Button>
+          {(commands.length > 0 || teachable.length > 0) && (
+            <Menu
+              onAction={async (value) => {
+                const [kind, app, command] = String(value).split(':')
+                if (kind === 'teach') {
+                  await api('app/source', { id: app, kind: 'thread', url: thread })
+                  toast('Added to ' + (teachable.find((t) => t.id === app)?.name ?? 'the app') + '’s knowledge', { type: 'success' })
+                  return
+                }
+                const c = commands.find((x) => x.app === app && x.id === command)
+                const out = await api<{ cards: Card[]; outcomes: Outcome[]; error: string | null }>(
+                  'app/command',
+                  { id: app, command, messageId: latest!.id },
+                ).catch((e: Error) => ({ cards: [], outcomes: [], error: e.message }))
+                setResult({ title: c?.label ?? 'App command', ...out })
+                await router.invalidate()
+              }}
+            >
+              <MenuTrigger className="button ghost icon" aria-label="Apps" title="Apps">
+                <Blocks size={19} />
+              </MenuTrigger>
+              <MenuContent className="menu">
+                {commands.length > 0 && (
+                  <MenuGroup>
+                    <MenuGroupLabel className="menuLabel">Commands</MenuGroupLabel>
+                    {commands.map((c) => (
+                      <MenuItem key={c.app + c.id} value={'run:' + c.app + ':' + c.id}>
+                        <span className="menuText">
+                          {c.label}
+                          <small>{c.appName}</small>
+                        </span>
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
+                )}
+                {commands.length > 0 && teachable.length > 0 && <MenuSeparator />}
+                {teachable.length > 0 && (
+                  <MenuGroup>
+                    <MenuGroupLabel className="menuLabel">Teach an app this conversation</MenuGroupLabel>
+                    {teachable.map((t) => (
+                      <MenuItem key={t.id} value={'teach:' + t.id}>
+                        <span className="menuText">{t.name}</span>
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
+                )}
+              </MenuContent>
+            </Menu>
+          )}
         </div>
       </header>
       <div className="readerBody">
         <h1 className="readerSubject">{latest.subject || '(No subject)'}</h1>
+        {labels.length > 0 && (
+          <LabelChips
+            labels={labels}
+            onRemove={(label) =>
+              void run(async () => {
+                await Promise.all(
+                  messages
+                    .filter((m) => m.labels?.includes(label))
+                    .map((m) => api('label', { id: m.id, label, add: false })),
+                )
+                await router.invalidate()
+              })
+            }
+          />
+        )}
+        {latest.folder === 'quarantine' && (
+          <div className="notice warn quarantineBar">
+            <p>
+              This conversation is in Quarantine. Don’t open links or
+              attachments unless you trust the sender.
+            </p>
+            <Button
+              className="small"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const held = messages.filter((m) => m.folder === 'quarantine')
+                  await Promise.all(held.map((m) => flag(m.id, 'folder', 'inbox')))
+                  await router.invalidate()
+                  toast('Moved to Inbox', {
+                    action: {
+                      label: 'Undo',
+                      onAction: async () => {
+                        await Promise.all(held.map((m) => flag(m.id, 'folder', 'quarantine')))
+                        await router.invalidate()
+                      },
+                    },
+                  })
+                })
+              }
+            >
+              <ShieldCheck size={16} /> Release to Inbox
+            </Button>
+          </div>
+        )}
         {more && (
           <Button
             className="ghost olderButton"
@@ -228,6 +389,18 @@ function Reader() {
                   )}
                 </time>
               </header>
+              {m.notes?.map((n) => (
+                <NoteBanner
+                  key={n.id}
+                  note={n}
+                  onDismiss={() =>
+                    void run(async () => {
+                      await api('note/dismiss', { id: n.id })
+                      await router.invalidate()
+                    })
+                  }
+                />
+              ))}
               <MessageFrame message={m} />
               {m.folder === 'outbox' && m.delivery === 'unconfirmed' && (
                 <div className="notice warn outboxActions">
@@ -306,7 +479,33 @@ function Reader() {
             </section>
           )
         })}
+        {panel.length > 0 && (
+          <section className="appPanel" aria-label="From your apps">
+            {panel.map((g) => (
+              <div key={g.app} className="appPanelGroup">
+                <h2>{g.name}</h2>
+                {g.error ? (
+                  <p className="hint">{g.name} couldn’t run: {g.error}</p>
+                ) : (
+                  g.cards.map((c, i) => <CardView key={i} card={c} />)
+                )}
+              </div>
+            ))}
+          </section>
+        )}
       </div>
+      <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
+        <DialogBackdrop className="backdrop" />
+        <DialogContent className="dialog">
+          <DialogTitle>{result?.title}</DialogTitle>
+          {result?.error && <p className="error">{result.error}</p>}
+          {result?.cards.map((c, i) => <CardView key={i} card={c} />)}
+          {!!result?.outcomes.length && <OutcomeList outcomes={result.outcomes} />}
+          <div className="dialogActions">
+            <DialogClose className="primary">Done</DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
       {['inbox', 'archive'].includes(latest.folder) && (
         <footer className="replyBar">
           <Button

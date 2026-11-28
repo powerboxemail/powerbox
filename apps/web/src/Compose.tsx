@@ -147,6 +147,7 @@ function ComposeWindow({
   const [state, setState] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<'' | 'send' | 'discard'>('')
   const [error, setError] = useState('')
+  const [flagged, setFlagged] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -310,15 +311,23 @@ function ComposeWindow({
 
   const refreshCounts = () =>
     api<Parameters<typeof setCounts>[0]>('counts').then(setCounts, () => {})
-  const send = async () => {
+  const send = async (force = false) => {
     if (busy) return
     setBusy('send')
     setError('')
+    setFlagged(false)
     try {
       if (uploading.length)
         throw new Error('Wait for attachments to finish uploading.')
       if (!(await save())) throw new Error(error || 'Couldn’t save the draft.')
-      await api('send', { id })
+      try {
+        await api('send', { id, force })
+      } catch (e) {
+        // An app's beforeSend check flagged it; the owner decides.
+        if (e instanceof ApiError && e.status === 409 && !force)
+          setFlagged(Array.isArray(e.data.warnings))
+        throw e
+      }
       closeDraft(id)
       toast('Message sent', { type: 'success' })
       await router.invalidate()
@@ -658,9 +667,19 @@ function ComposeWindow({
             </p>
           )}
           {error && state !== 'conflict' && (
-            <p className="error" role="alert">
-              {error}
-            </p>
+            <div className="error sendError" role="alert">
+              <p>{error}</p>
+              {flagged && (
+                <Button
+                  className="small"
+                  disabled={!!busy}
+                  onClick={() => void send(true)}
+                  data-agent-confirm="Send this email despite your apps’ warning"
+                >
+                  Send anyway
+                </Button>
+              )}
+            </div>
           )}
           <footer className="composeFoot">
             <Button

@@ -11,6 +11,22 @@ npm run db:remote   # production
 
 Always migrate before you deploy new code.
 
+### Upgrading to Powerapps
+
+Migration `0010_powerapps.sql` rebuilds the `messages` table to add the Quarantine folder. Existing mail, threads and search are kept. Before deploying this version:
+
+1. Move the account to the Workers Paid plan. The Worker Loader that runs apps needs it.
+2. Create the queue and the knowledge index:
+
+   ```sh
+   npm run wrangler -- queues create powerbox-apps
+   npm run wrangler -- vectorize create powerbox-knowledge --dimensions=1024 --metric=cosine
+   ```
+
+3. Run `npm run db:remote`, then `npm run deploy`.
+
+Back up first (see below). The rebuild copies every message row once.
+
 ## Backups
 
 Your mail lives in two places, and a backup needs both:
@@ -79,6 +95,16 @@ If an account page says a stored credential can't be decrypted, `BETTER_AUTH_SEC
 ### "Cloudflare: …" errors on the domain page
 
 The `CF_API_TOKEN` is missing a permission or zone. Update the token's permissions, then push it again with `npm run secrets:push`.
+
+### An app isn't doing anything
+
+Open it on the Apps page:
+
+- **Mode.** Is it on, and not in Dry run?
+- **Activity → Recent runs.** Errors and the app's log lines are listed here. An app that fails 20 times in a row is switched off and you get a notification.
+- **Pause.** Check that the Apps page doesn't say **All apps paused**.
+
+Apps that use Workers AI stop calling it once they reach their daily limit, set under **Overview → Limits**.
 
 ### Locked out
 

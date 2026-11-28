@@ -7,6 +7,7 @@ Start with **Getting started** to run Powerbox on your machine. Then follow **De
 3. [Domains](domains.md): connect domains and subdomains for receiving and sending.
 4. [Multiple Cloudflare accounts](multiple-accounts.md): add domains from other accounts through a relay.
 5. [Using Powerbox](using-powerbox.md): inboxes, filters, compose, themes and the mobile app.
-6. [Configuration](configuration.md): every environment file, variable and npm script.
-7. [Architecture](architecture.md): how the code is organized and how mail flows.
-8. [Operations](operations.md): migrations, backups, upgrades and troubleshooting.
+6. [Powerapps](powerapps.md): add features with apps, or build your own with the builder.
+7. [Configuration](configuration.md): every environment file, variable and npm script.
+8. [Architecture](architecture.md): how the code is organized and how mail flows.
+9. [Operations](operations.md): migrations, backups, upgrades and troubleshooting.

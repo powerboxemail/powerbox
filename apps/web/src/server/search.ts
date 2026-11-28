@@ -4,9 +4,9 @@ import type { Store } from '@powerbox/storage'
  * Mail search. A query is free text plus Gmail-style operators:
  *
  *   from:ana  to:billing@  subject:"march invoice"  "exact phrase"  -word
- *   has:attachment  is:unread|read|starred|unstarred
+ *   has:attachment  is:unread|read|starred|unstarred  label:receipt
  *   after:2026-01-31  before:2026/03/01  newer_than:7d  older_than:1y
- *   in:inbox|sent|archive|outbox|starred|all
+ *   in:inbox|sent|archive|outbox|quarantine|starred|all
  *
  * Text goes to the FTS5 index (prefix matching, so results appear while you
  * type); operators become indexed SQL filters. Every user value is bound or
@@ -19,6 +19,7 @@ export const FOLDERS = [
   'starred',
   'outbox',
   'archive',
+  'quarantine',
 ] as const
 export type ListFolder = (typeof FOLDERS)[number]
 
@@ -96,6 +97,16 @@ export function parseQuery(
         if (t) text(COLUMNS[op] + ' : ' + t)
         continue
       }
+      case 'label':
+        if (value) {
+          where.push(
+            (negate ? 'NOT ' : '') +
+              'EXISTS (SELECT 1 FROM message_labels l WHERE l.message_id=m.id AND l.label=?)',
+          )
+          args.push(value)
+          continue
+        }
+        break
       case 'has':
         if (/^attachments?$/.test(lower)) {
           where.push(negate ? "m.attachments='[]'" : "m.attachments<>'[]'")
@@ -179,13 +190,15 @@ export type SearchRow = {
   thread_id: string
   reply_to: string | null
   attachments: string
+  /** JSON array of the message's labels. */
+  labels: string
   /** Subject and body excerpt with matches between \u0002 and \u0003. */
   hit_subject?: string
   hit_body?: string
 }
 
 const COLUMNS_SQL =
-  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments'
+  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,(SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels'
 export const PAGE_SIZE = 40
 
 /** One page of a folder, filtered by a search query, newest first. */

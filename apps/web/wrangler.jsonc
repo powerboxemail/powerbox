@@ -15,6 +15,17 @@
   ],
   "r2_buckets": [{ "binding": "MAIL", "bucket_name": "powerbox-mail" }],
   "send_email": [{ "name": "EMAIL" }],
+  // Powerapps: each app runs in its own Dynamic Worker (Workers Paid plan),
+  // with Workers AI, a Vectorize index for knowledge and a queue for work
+  // that shouldn't hold up mail. See docs/powerapps.md.
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "ai": { "binding": "AI", "remote": true },
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "powerbox-knowledge" }],
+  "queues": {
+    "producers": [{ "binding": "APP_EVENTS", "queue": "powerbox-apps" }],
+    "consumers": [{ "queue": "powerbox-apps", "max_batch_size": 5, "max_retries": 3 }]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "https://powerbox.abu-eaa.workers.dev",
     "WORKER_NAME": "powerbox",

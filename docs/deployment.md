@@ -1,6 +1,6 @@
 # Deploy to Cloudflare
 
-Powerbox deploys as one Cloudflare Worker with a D1 database, a private R2 bucket and an Email Sending binding. Every command below runs from the repository root.
+Powerbox deploys as one Cloudflare Worker with a D1 database, a private R2 bucket and an Email Sending binding. [Powerapps](powerapps.md) add Workers AI, a Vectorize index, a queue and the Worker Loader, which needs the Workers Paid plan. Every command below runs from the repository root.
 
 ## 1. Connect Wrangler to your account
 
@@ -10,7 +10,7 @@ Powerbox runs Wrangler through `npm run wrangler`. That command uses the Wrangle
 cp apps/web/.env.cloudflare.example apps/web/.env.cloudflare
 ```
 
-Fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Create the token at <https://dash.cloudflare.com/profile/api-tokens>, with edit access to Workers Scripts, D1, Workers R2 Storage and Email Sending. Then confirm it works:
+Fill in `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Create the token at <https://dash.cloudflare.com/profile/api-tokens>, with edit access to Workers Scripts, D1, Workers R2 Storage, Email Sending, Queues and Vectorize. Then confirm it works:
 
 ```sh
 npm run wrangler -- whoami
@@ -21,9 +21,13 @@ npm run wrangler -- whoami
 ```sh
 npm run wrangler -- d1 create powerbox
 npm run wrangler -- r2 bucket create powerbox-mail
+npm run wrangler -- queues create powerbox-apps
+npm run wrangler -- vectorize create powerbox-knowledge --dimensions=1024 --metric=cosine
 ```
 
 Copy the `database_id` that D1 prints into the `DB` binding in `apps/web/wrangler.jsonc`. Keep the R2 bucket private. Powerbox serves attachments only to a signed-in owner.
+
+The queue carries app work that shouldn't hold up mail, and the Vectorize index holds app knowledge. Its 1,024 dimensions match the default embedding model, `@cf/baai/bge-m3`. Apps run in Dynamic Workers, so the account needs the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/). Without the Worker Loader, Powerbox still handles mail, but apps don't run.
 
 ## 3. Set the public configuration
 

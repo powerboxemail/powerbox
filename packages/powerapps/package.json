@@ -1,0 +1,24 @@
+{
+  "name": "@powerbox/powerapps",
+  "license": "MIT",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/types.ts",
+    "./runtime": "./src/runtime/core.js",
+    "./apps/*": "./src/apps/*.js",
+    "./bundle": {
+      "types": "./dist/bundle.d.mts",
+      "default": "./dist/bundle.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/bundle.mjs",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "typescript": "^7.0.2"
+  }
+}
