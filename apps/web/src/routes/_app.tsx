@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import {
+  Blocks,
   Globe,
   Inbox as Inboxes,
   LogOut,
@@ -28,6 +29,7 @@ import { ComposeDock } from '../Compose'
 import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { AppHotkeys } from '../ui/hotkeys'
+import { Notifications } from '../ui/apps'
 import {
   searchField,
   setHelpOpen,
@@ -188,14 +190,18 @@ function Shell() {
         ? counts.outbox
         : key === 'drafts'
           ? counts.drafts
-          : 0
+          : key === 'quarantine'
+            ? (counts.quarantine ?? 0)
+            : 0
   const groups = groupByDomain(session)
   return (
     <div
       className="app"
       data-composing={composing || undefined}
       data-reading={reading || undefined}
-      data-settings={path.startsWith('/settings') || undefined}
+      data-settings={
+        path.startsWith('/settings') || path.startsWith('/apps') || undefined
+      }
     >
       <aside className="sidebar">
         <Link to="/mail/$folder" params={{ folder: 'inbox' }} className="home">
@@ -283,6 +289,10 @@ function Shell() {
           </Link>
         </nav>
         <div className="sidebarFoot">
+          <Link to="/apps" className="navItem" title="Apps">
+            <Blocks size={19} />
+            <span>Apps</span>
+          </Link>
           <Link to="/settings" className="navItem" title="Settings">
             <Settings2 size={19} />
             <span>Settings</span>
@@ -290,6 +300,7 @@ function Shell() {
           <div className="account">
             <span className="avatar">{initials(session.email)}</span>
             <span className="accountEmail">{session.email}</span>
+            <Notifications />
             <Button
               aria-label="Sign out"
               className="ghost icon"
@@ -305,7 +316,10 @@ function Shell() {
       </div>
       <nav aria-label="Mailboxes" className="tabbar">
         {folders
-          .filter((f) => f.key !== 'outbox' && f.key !== 'starred')
+          .filter(
+            (f) =>
+              f.key !== 'outbox' && f.key !== 'starred' && f.key !== 'quarantine',
+          )
           .map(({ key, name, Icon }) => (
             <Link
               key={key}

@@ -71,6 +71,9 @@ import {
   type DomainRow,
 } from './domains'
 import type { Mail } from '../model'
+import { appsApi, uploadSource } from './apps/routes'
+import { appsRuntime } from './apps/runtime'
+import { beforeSend, wants } from './apps/dispatch'
 
 const draftSchema = z.object({
   id: z.uuid(),
@@ -105,6 +108,7 @@ const flag = z.object({
   value: z.union([
     z.literal('inbox'),
     z.literal('archive'),
+    z.literal('quarantine'),
     z.literal(0),
     z.literal(1),
   ]),
@@ -118,7 +122,11 @@ type Identity = {
   signature: string | null
 }
 
-async function dispatch(request: Request, env: Settings) {
+async function dispatch(
+  request: Request,
+  env: Settings,
+  ctx: ExecutionContext,
+) {
   const url = new URL(request.url),
     path = url.pathname,
     get = request.method === 'GET'
@@ -143,6 +151,12 @@ async function dispatch(request: Request, env: Settings) {
       },
     )
     return Response.json(upload)
+  }
+  if (path === '/api/app/source/upload' && !get) {
+    if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
+      throw new Problem(403, 'Origin mismatch.')
+    await identity(request, env)
+    return uploadSource(appsRuntime(env, ctx), request)
   }
   if (!get) {
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
@@ -178,6 +192,7 @@ async function dispatch(request: Request, env: Settings) {
   if (path.startsWith('/api/auth/')) return handleAuth(request, env)
   const actor = await identity(request, env)
   const db = d1Store(env.DB)
+  const apps = appsRuntime(env, ctx)
   await seedDomains(db, env)
   const accountRows = new Map<string, AccountRow>()
   const accounts = new Map<string, Promise<Account>>()
@@ -704,11 +719,15 @@ async function dispatch(request: Request, env: Settings) {
       inbox: number
       outbox: number
       drafts: number
+      quarantine: number
+      notifications: number
     }>(
       `SELECT
         (SELECT count(*) FROM messages WHERE folder='inbox' AND unread=1) inbox,
         (SELECT count(*) FROM messages WHERE folder='outbox') outbox,
-        (SELECT count(*) FROM drafts WHERE owner=?) drafts`,
+        (SELECT count(*) FROM drafts WHERE owner=?) drafts,
+        (SELECT count(*) FROM messages WHERE folder='quarantine' AND unread=1) quarantine,
+        (SELECT count(*) FROM app_notifications WHERE read=0) notifications`,
       actor.email,
     )
     const unread = await db.all<{ address: string; n: number }>(
@@ -736,17 +755,17 @@ async function dispatch(request: Request, env: Settings) {
       .max(900)
       .catch(0)
       .parse(url.searchParams.get('tz') || 0)
-    return Response.json(
-      await searchMessages(db, {
-        folder,
-        query: (url.searchParams.get('q') || '').slice(0, 500),
-        page,
-        scope: (url.searchParams.get('scope') || '')
-          .toLowerCase()
-          .slice(0, 254),
-        offsetMinutes,
-      }),
-    )
+    const result = await searchMessages(db, {
+      folder,
+      query: (url.searchParams.get('q') || '').slice(0, 500),
+      page,
+      scope: (url.searchParams.get('scope') || '').toLowerCase().slice(0, 254),
+      offsetMinutes,
+    })
+    return Response.json({
+      ...result,
+      items: result.items.map((m) => ({ ...m, labels: labelsOf(m.labels) })),
+    })
   }
   if (path === '/api/thread' && get) {
     const page = z.coerce
@@ -755,12 +774,88 @@ async function dispatch(request: Request, env: Settings) {
       .min(0)
       .max(100000)
       .parse(url.searchParams.get('page') || 0)
-    const rows = await db.all<Mail>(
-      'SELECT * FROM messages WHERE thread_id=? ORDER BY created_at DESC,id DESC LIMIT 6 OFFSET ?',
+    const rows = await db.all<Mail & { meta?: string | null; labels: string }>(
+      `SELECT m.*, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
+      FROM messages m WHERE thread_id=? ORDER BY created_at DESC,id DESC LIMIT 6 OFFSET ?`,
       url.searchParams.get('id') || '',
       page * 5,
     )
-    return Response.json({ items: rows.slice(0, 5), more: rows.length > 5 })
+    const shown = rows.slice(0, 5)
+    const notes = shown.length
+      ? await db.all<{
+          id: number
+          message_id: string
+          app_id: string
+          tone: string
+          title: string
+          body: string | null
+          created_at: number
+          name: string | null
+        }>(
+          `SELECT n.*, a.name FROM message_notes n LEFT JOIN apps a ON a.id=n.app_id
+          WHERE n.message_id IN (${shown.map(() => '?').join(',')}) ORDER BY n.id`,
+          ...shown.map((m) => m.id),
+        )
+      : []
+    return Response.json({
+      items: shown.map(({ meta: _meta, ...m }) => ({
+        ...m,
+        labels: labelsOf(m.labels),
+        notes: notes
+          .filter((n) => n.message_id === m.id)
+          .map((n) => ({
+            id: n.id,
+            app: n.app_id,
+            appName: n.name ?? n.app_id,
+            tone: n.tone,
+            title: n.title,
+            body: n.body,
+            at: n.created_at,
+          })),
+      })),
+      more: rows.length > 5,
+    })
+  }
+  if (path === '/api/flag' && !get) {
+    const { id, field, value } = flag.parse(await request.json())
+    if ((field === 'folder') !== (typeof value === 'string'))
+      throw new Problem(400, 'Invalid change.')
+    await db.run(
+      `UPDATE messages SET ${field}=? WHERE id=? ${field === 'folder' ? "AND folder IN ('inbox','archive','quarantine')" : ''}`,
+      value,
+      id,
+    )
+    return ok()
+  }
+  if (path === '/api/label' && !get) {
+    const { id, label, add } = z
+      .object({
+        id: z.string().max(600),
+        label: z.string().trim().min(1).max(40),
+        add: z.boolean(),
+      })
+      .parse(await request.json())
+    if (add)
+      await db.run(
+        'INSERT INTO message_labels(message_id,label,created_at) SELECT id,?,? FROM messages WHERE id=? ON CONFLICT DO NOTHING',
+        label,
+        Date.now(),
+        id,
+      )
+    else
+      await db.run(
+        'DELETE FROM message_labels WHERE message_id=? AND label=?',
+        id,
+        label,
+      )
+    return ok()
+  }
+  if (path === '/api/note/dismiss' && !get) {
+    const { id } = z
+      .object({ id: z.number().int().positive() })
+      .parse(await request.json())
+    await db.run('DELETE FROM message_notes WHERE id=?', id)
+    return ok()
   }
   if (path === '/api/original' && get) {
     const [row] = await db.all<{ raw_key: string }>(
@@ -862,7 +957,7 @@ async function dispatch(request: Request, env: Settings) {
   }
   if (path === '/api/send' && !get) {
     const input = z
-      .object({ id: z.uuid() })
+      .object({ id: z.uuid(), force: z.boolean().optional() })
       .and(legacyDraft.partial())
       .parse(await request.json())
     // Older clients send the whole draft; store it first, then send what's stored.
@@ -886,6 +981,22 @@ async function dispatch(request: Request, env: Settings) {
     }
     const draft = await getDraft(db, actor.email, input.id)
     const owner = await accountForAddress(db, env, draft.from.toLowerCase())
+    if (!input.force) {
+      const warnings = await beforeSend(apps, actor.email, input.id).catch(
+        () => [],
+      )
+      if (warnings.length)
+        return Response.json(
+          {
+            error:
+              warnings.length === 1
+                ? `${warnings[0].name}: ${warnings[0].message}`
+                : 'Your apps flagged this message.',
+            warnings,
+          },
+          { status: 409 },
+        )
+    }
     await sendStoredDraft(
       env,
       db,
@@ -893,6 +1004,10 @@ async function dispatch(request: Request, env: Settings) {
       input.id,
       transportFor(env, owner),
     )
+    if (await wants(apps, 'mail.sent', input.id).catch(() => false))
+      await apps
+        .enqueue({ type: 'mail.sent', messageId: input.id, draftId: input.id })
+        .catch(() => console.error('Powerbox could not queue mail.sent'))
     return ok()
   }
   if (path === '/api/outbox' && !get) {
@@ -904,15 +1019,48 @@ async function dispatch(request: Request, env: Settings) {
       draft: await resolveOutbox(env, db, actor.email, id, action),
     })
   }
+  if (
+    path.startsWith('/api/app') ||
+    path.startsWith('/api/builder') ||
+    path.startsWith('/api/notifications')
+  ) {
+    const builder = path === '/api/builder' && !get
+    const handled = await appsApi(apps, request, {
+      email: actor.email,
+      addresses: builder
+        ? (await identities()).filter((i) => i.active).map((i) => i.address)
+        : [],
+      domains: builder
+        ? (await db.all<{ name: string }>('SELECT name FROM domains')).map(
+            (d) => d.name,
+          )
+        : [],
+    })
+    if (handled) return handled
+  }
   throw new Problem(404, 'Unknown action.')
 }
 
-export async function api(request: Request, env: Settings) {
+const labelsOf = (value: string | null | undefined) => {
+  try {
+    return (JSON.parse(value || '[]') as (string | null)[]).filter(
+      (l): l is string => !!l,
+    )
+  } catch {
+    return []
+  }
+}
+
+export async function api(
+  request: Request,
+  env: Settings,
+  ctx: ExecutionContext,
+) {
   if (new URL(request.url).pathname.startsWith('/api/relay/'))
-    return relayEndpoint(request, env)
+    return relayEndpoint(request, env, ctx)
   let response
   try {
-    response = await dispatch(request, env)
+    response = await dispatch(request, env, ctx)
   } catch (error) {
     const known = error instanceof Problem
     const invalid = error instanceof z.ZodError || error instanceof SyntaxError

@@ -68,9 +68,10 @@ Press `/` to search. Results appear as you type and match the beginnings of word
 | `-word`                                              | Mail without a word                                     |
 | `has:attachment`                                     | Mail with files                                         |
 | `is:unread`, `is:read`, `is:starred`, `is:unstarred` | By state                                                |
+| `label:receipt`, `-label:newsletter`                 | By a label you or an [app](powerapps.md) added          |
 | `after:2026-01-31`, `before:2026-03-01`              | By date, in your time zone (`before` excludes that day) |
 | `newer_than:7d`, `older_than:1y`                     | By age: `d`, `w`, `m` or `y`                            |
-| `in:inbox`, `in:sent`, `in:archive`, `in:all`        | In another folder, or all of them                       |
+| `in:inbox`, `in:sent`, `in:archive`, `in:quarantine`, `in:all` | In another folder, or all of them             |
 
 Combine them freely, for example `from:acme has:attachment newer_than:30d`. Focusing the empty search box lists these, and selecting one adds it. Inside the box, Enter searches straight away, Esc clears it, and ↓ moves to the results.
 

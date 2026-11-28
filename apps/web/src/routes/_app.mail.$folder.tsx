@@ -24,6 +24,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DraftSummary, Folder, Mail } from '../model'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
+import { LabelChips } from '../ui/apps'
 import { ScopeMenu } from '../ui/scope'
 import {
   attachmentsOf,
@@ -89,6 +90,7 @@ const TIPS: [string, string][] = [
   ['-word', 'Leave out'],
   ['has:attachment', 'With files'],
   ['is:unread', 'Also read, starred'],
+  ['label:', 'A label you or an app added'],
   ['after:2026-01-31', 'Also before:'],
   ['newer_than:7d', 'd, w, m, y'],
   ['in:all', 'Every folder'],
@@ -448,6 +450,13 @@ function MailList() {
             </p>
           )}
         </header>
+        {folder === 'quarantine' && (
+          <p className="notice quarantineNotice">
+            Apps like Scam Shield put risky mail here instead of your inbox.
+            Open a message to release it. Quarantined mail is deleted after the
+            number of days set on the Apps page.
+          </p>
+        )}
         {folder === 'drafts' ? (
           drafts.length ? (
             <ul className="messageList" ref={list}>
@@ -544,6 +553,7 @@ function MailList() {
                           <span className="via folderTag">{m.folder}</span>
                         )}
                         {showVia && <span className="via">{m.address}</span>}
+                        <LabelChips labels={m.labels ?? []} />
                       </span>
                       <span className="snippet">
                         {m.hit_body?.includes('\u0002') ? (

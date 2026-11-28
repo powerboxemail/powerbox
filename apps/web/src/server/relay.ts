@@ -10,6 +10,7 @@ import {
 import type { Settings } from './access'
 import { HOME, relaySecrets, type AccountRow } from './accounts'
 import { ingest } from './mail'
+import { appsRuntime } from './apps/runtime'
 
 const reply = (data: object, status = 200) =>
   Response.json(data, {
@@ -27,7 +28,11 @@ const reply = (data: object, status = 200) =>
  * Status codes tell the relay what to do: 200 delivered, 422 bounce the
  * message for good, anything else fail temporarily so the sender retries.
  */
-export async function relayEndpoint(request: Request, env: Settings) {
+export async function relayEndpoint(
+  request: Request,
+  env: Settings,
+  ctx: ExecutionContext,
+) {
   const path = new URL(request.url).pathname
   if (path !== PATHS.inbound && path !== PATHS.ping)
     return reply({ error: 'Unknown relay endpoint.' }, 404)
@@ -87,6 +92,7 @@ export async function relayEndpoint(request: Request, env: Settings) {
       env,
       { from: envelope.from ?? '', to: envelope.to, raw: body },
       row.id,
+      appsRuntime(env, ctx),
     )
     await db.run(
       'UPDATE accounts SET last_inbound_at=? WHERE id=?',

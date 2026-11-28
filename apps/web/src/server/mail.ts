@@ -9,6 +9,10 @@ import {
 import { HOME } from './accounts'
 import { htmlToText } from './html'
 import { Problem } from './access'
+import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
+import { finishGate, runGate, type GateDecision } from './apps/dispatch'
+import type { AppsRuntime } from './apps/runner'
+import { appsRuntime } from './apps/runtime'
 
 const parserOptions = {
   maxPartCount: 256,
@@ -31,13 +35,18 @@ export type Incoming = {
  * reason, or nothing when the message was stored (or already had been).
  * Storage failures throw, so the caller can fail temporarily and the sender
  * retries. Delivery is idempotent: the ID is a hash of the raw bytes.
+ *
+ * With `apps`, gate apps see the message between R2 and D1 and can send it
+ * to Quarantine or Archive; other apps run afterwards in the background. A
+ * failing app never stops delivery.
  */
 export async function ingest(
   env: Env,
   message: Incoming,
   account: string,
+  apps?: AppsRuntime,
 ): Promise<{ reject?: string }> {
-  const db = d1Store(env.DB)
+  const db = apps?.db ?? d1Store(env.DB)
   const address = message.to.trim().toLowerCase()
   const domainName = address.split('@')[1] ?? ''
   const [domain] = await db.all<{ account_id: string; catch_all: number }>(
@@ -47,8 +56,8 @@ export async function ingest(
   // Mail for a domain must arrive through the account that owns it.
   if (!domain || domain.account_id !== account)
     return { reject: 'Unknown mailbox' }
-  const [mailbox] = await db.all<{ active: number }>(
-    'SELECT active FROM addresses WHERE address=?',
+  const [mailbox] = await db.all<{ active: number; source: string }>(
+    'SELECT active,source FROM addresses WHERE address=?',
     address,
   )
   if (mailbox && !mailbox.active) return { reject: 'Unknown mailbox' }
@@ -71,6 +80,8 @@ export async function ingest(
   ).join('')
   const id = address + '/' + digest
   const rawKey = 'mail/' + id
+  const [stored] = await db.all('SELECT 1 FROM messages WHERE id=?', id)
+  if (stored) return {}
   const parentId = validHeaderId(parsed.inReplyTo)
   const [parent] = await db.all<{ thread_id: string }>(
     'SELECT thread_id FROM messages WHERE address=? AND internet_id=? LIMIT 1',
@@ -78,42 +89,90 @@ export async function ingest(
     parentId,
   )
   const sender =
-    parsed.from && 'address' in parsed.from ? parsed.from.address : message.from
+    (parsed.from && 'address' in parsed.from ? parsed.from.address : '') ||
+    message.from
   const reply = parsed.replyTo?.[0]
+  const replyTo = reply && 'address' in reply ? (reply.address ?? null) : null
   const names = parsed.attachments.map((a, i) =>
     (a.filename || 'Attachment ' + (i + 1)).slice(0, 255),
   )
-  await env.MAIL.put(rawKey, raw)
-  await db.run(
-    `INSERT INTO messages
-    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,internet_id,reply_id,reply_to,thread_id,attachments)
-    VALUES (?,?,'inbox',?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+  const [own] = await db.all(
+    'SELECT 1 FROM domains WHERE name=?',
+    (sender.split('@')[1] ?? '').toLowerCase(),
+  )
+  const meta = metaOf(parsed, sender, replyTo, !!own)
+  const record: MessageRecord = {
     id,
     address,
-    sender || message.from,
-    (parsed.from &&
-      'name' in parsed.from &&
-      parsed.from.name?.trim().slice(0, 200)) ||
+    folder: 'inbox',
+    sender,
+    sender_name:
+      (parsed.from &&
+        'name' in parsed.from &&
+        parsed.from.name?.trim().slice(0, 200)) ||
       null,
-    address,
-    (parsed.subject || '(No subject)').slice(0, 998),
-    (parsed.text ?? (parsed.html ? htmlToText(parsed.html) : '')).slice(
+    recipient: address,
+    subject: (parsed.subject || '(No subject)').slice(0, 998),
+    body: (parsed.text ?? (parsed.html ? htmlToText(parsed.html) : '')).slice(
       0,
       240000,
     ),
-    Date.now(),
+    created_at: Date.now(),
+    thread_id: parent?.thread_id ?? id,
+    reply_to: replyTo,
+    attachments: JSON.stringify(names),
+    meta: JSON.stringify(meta),
+  }
+  await env.MAIL.put(rawKey, raw)
+  const event = toMailEvent(record, {
+    labels: [],
+    addressSource: mailbox?.source ?? 'catch-all',
+    body: true,
+  })
+  let gate: GateDecision | null = null
+  if (apps)
+    gate = await runGate(apps, event).catch(() => {
+      console.error('Powerbox gate apps failed; delivering normally')
+      return null
+    })
+  const inserted = await db.run(
+    `INSERT INTO messages
+    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,internet_id,reply_id,reply_to,thread_id,attachments,meta)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    id,
+    address,
+    gate?.folder ?? 'inbox',
+    record.sender || message.from,
+    record.sender_name,
+    address,
+    record.subject,
+    record.body,
+    record.created_at,
     rawKey,
     validHeaderId(parsed.messageId),
     parentId,
-    reply && 'address' in reply ? (reply.address ?? null) : null,
-    parent?.thread_id ?? id,
-    JSON.stringify(names),
+    replyTo,
+    record.thread_id,
+    record.attachments,
+    record.meta,
   )
+  if (inserted && apps) {
+    try {
+      if (gate) await finishGate(apps, { ...event, folder: gate.folder }, gate)
+      if (gate?.more) await apps.enqueue({ type: 'mail.received', messageId: id })
+    } catch {
+      console.error('Powerbox could not hand a message to its apps', id)
+    }
+  }
   return {}
 }
 
 /** Email Routing handler for domains on the account Powerbox runs on. */
-export async function receive(event: ForwardableEmailMessage, env: Env) {
+export async function receive(
+  event: ForwardableEmailMessage,
+  env: Env,
+  ctx: ExecutionContext,
+) {
   if (event.rawSize > MAX_MESSAGE_BYTES)
     return event.setReject('Message exceeds the 8 MiB mailbox limit')
   const raw = await new Response(event.raw).arrayBuffer()
@@ -121,6 +180,7 @@ export async function receive(event: ForwardableEmailMessage, env: Env) {
     env,
     { from: event.from, to: event.to, raw },
     HOME,
+    appsRuntime(env, ctx),
   )
   if (result.reject) event.setReject(result.reject)
 }
@@ -149,6 +209,8 @@ export type SendInput = {
   attachments?: OutgoingAttachment[]
   /** R2 key of the stored copy (HTML, recipients, attachments). */
   contentKey?: string
+  /** Extra headers, such as Auto-Submitted on automatic replies. */
+  headers?: Record<string, string>
 }
 
 /**
@@ -227,8 +289,15 @@ export async function sendDraft(
       text: draft.body,
       ...(draft.html ? { html: draft.html } : {}),
       ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
-      ...(reference
-        ? { headers: { 'In-Reply-To': reference, References: reference } }
+      ...(reference || draft.headers
+        ? {
+            headers: {
+              ...draft.headers,
+              ...(reference
+                ? { 'In-Reply-To': reference, References: reference }
+                : {}),
+            },
+          }
         : {}),
     })
     messageId = result.messageId

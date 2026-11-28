@@ -1,0 +1,212 @@
+// @ts-check
+/** @typedef {import('../types').MailEvent} MailEvent */
+/** @typedef {ReturnType<typeof import('../runtime/core.js').createPb>} Pb */
+
+/** @type {import('../types').Manifest} */
+export const manifest = {
+  id: 'scam-shield',
+  name: 'Scam Shield',
+  description:
+    'Checks every message before it reaches your inbox for spoofing, look-alike domains, mismatched links and payment pressure. Risky mail goes to Quarantine with an explanation.',
+  version: '1.0.0',
+  events: ['mail.received', 'panel'],
+  gate: true,
+  permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'ai', 'notify'],
+  settings: [
+    {
+      key: 'quarantineAt',
+      label: 'Quarantine at risk score',
+      type: 'number',
+      default: 6,
+      description: 'Scores of 3 or more are flagged; this score or more is quarantined.',
+    },
+    {
+      key: 'useAi',
+      label: 'Ask Workers AI about borderline messages',
+      type: 'boolean',
+      default: true,
+    },
+    {
+      key: 'brands',
+      label: 'Brands to protect',
+      type: 'list',
+      default: ['paypal', 'apple', 'microsoft', 'google', 'amazon', 'netflix', 'stripe', 'docusign', 'dhl', 'fedex'],
+      description: 'Sender domains that imitate these names score higher.',
+    },
+    {
+      key: 'trusted',
+      label: 'Trusted senders and domains',
+      type: 'list',
+      default: [],
+      description: 'Addresses or @domains that are never flagged.',
+    },
+  ],
+}
+
+const URGENT = [
+  /\burgent(ly)?\b/i,
+  /\bimmediate(ly)?\b/i,
+  /\bwithin (24|48) hours\b/i,
+  /\baccount (will be )?(suspended|locked|closed|disabled)\b/i,
+  /\bverify your (account|identity|password)\b/i,
+  /\bfinal (notice|warning)\b/i,
+]
+const MONEY = [
+  /\bwire transfer\b/i,
+  /\bgift ?cards?\b/i,
+  /\b(bitcoin|crypto|usdt|btc)\b/i,
+  /\b(invoice|payment) (is )?(overdue|outstanding|due)\b/i,
+  /\bupdate (your )?(payment|billing|bank) (details|information|info)\b/i,
+  /\bbank (account )?details\b/i,
+]
+
+/** @param {string} address */
+const domainOf = (address) => (address.split('@')[1] ?? '').toLowerCase()
+/** @param {string} host */
+const registrable = (host) => host.split('.').slice(-2).join('.')
+
+/** @param {string} a @param {string} b */
+function distance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]
+    row[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const next = row[j]
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = next
+    }
+  }
+  return row[b.length]
+}
+
+/** @param {string} label */
+const normalize = (label) =>
+  label
+    .replace(/0/g, 'o')
+    .replace(/[1l]/g, 'l')
+    .replace(/rn/g, 'm')
+    .replace(/vv/g, 'w')
+    .replace(/-/g, '')
+
+/**
+ * Scores a message. Each reason says what was found, so the owner can judge.
+ * @param {MailEvent} mail
+ * @param {Record<string, unknown>} settings
+ */
+export function assess(mail, settings) {
+  /** @type {{ points: number, reason: string }[]} */
+  const found = []
+  const add = (/** @type {number} */ points, /** @type {string} */ reason) =>
+    found.push({ points, reason })
+  const sender = mail.from.address.toLowerCase()
+  const senderDomain = domainOf(sender)
+  const s = mail.signals
+  if (s.dmarc === 'fail') add(3, 'The sender’s domain failed DMARC, so the From address may be forged.')
+  if (s.spf === 'fail') add(1, 'SPF failed: the sending server isn’t authorized for this domain.')
+  if (s.dkim === 'fail') add(1, 'The DKIM signature didn’t verify.')
+  if (s.replyToMismatch && mail.replyTo)
+    add(2, `Replies would go to ${domainOf(mail.replyTo)}, not ${senderDomain}.`)
+  const brands = /** @type {string[]} */ (settings.brands ?? []).map((b) => b.toLowerCase())
+  const base = registrable(senderDomain).split('.')[0]
+  for (const brand of brands) {
+    if (!brand || base === brand) continue
+    const clean = normalize(base)
+    if (clean === brand || (brand.length > 4 && distance(clean, brand) === 1)) {
+      add(4, `${senderDomain} looks like ${brand} but isn’t its domain.`)
+      break
+    }
+    if (base.includes(brand) && !registrable(senderDomain).startsWith(brand + '.')) {
+      add(2, `${senderDomain} uses the name ${brand} without being its domain.`)
+      break
+    }
+  }
+  if (brands.some((b) => (mail.from.name ?? '').toLowerCase().includes(b)) && !brands.some((b) => base === b))
+    add(2, `The sender’s name mentions a brand, but the address is ${sender}.`)
+  let mismatched = 0
+  for (const link of mail.links) {
+    const shown = /\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b/i.exec(link.text)?.[1]?.toLowerCase()
+    let real = ''
+    try {
+      real = new URL(link.href).hostname.toLowerCase()
+    } catch {}
+    if (shown && real && registrable(shown) !== registrable(real)) mismatched++
+  }
+  if (mismatched) add(3, `${mismatched} link${mismatched > 1 ? 's show' : ' shows'} one website but open${mismatched > 1 ? '' : 's'} another.`)
+  if (mail.links.some((l) => /^https?:\/\/\d+\.\d+\.\d+\.\d+/.test(l.href)))
+    add(2, 'A link points to a bare IP address.')
+  const text = mail.subject + '\n' + mail.text
+  if (URGENT.some((r) => r.test(text))) add(1, 'It pressures you to act quickly.')
+  if (MONEY.some((r) => r.test(text))) add(2, 'It asks about payments, bank details, gift cards or crypto.')
+  if (mail.attachments.some((a) => /\.(exe|scr|js|vbs|bat|cmd|iso|img|html?|lnk)$/i.test(a.name)))
+    add(3, 'It has an attachment type often used to deliver malware.')
+  return {
+    score: found.reduce((sum, f) => sum + f.points, 0),
+    reasons: found.map((f) => f.reason),
+  }
+}
+
+/** @param {MailEvent} mail @param {Record<string, unknown>} settings */
+function trusted(mail, settings) {
+  const sender = mail.from.address.toLowerCase()
+  const list = /** @type {string[]} */ (settings.trusted ?? []).map((t) => t.toLowerCase().trim())
+  return (
+    mail.signals.ownAddress ||
+    list.some((t) => t === sender || (t.startsWith('@') && sender.endsWith(t)))
+  )
+}
+
+export default {
+  manifest,
+
+  /** @param {MailEvent} mail @param {Pb} pb */
+  async onMail(mail, pb) {
+    if (mail.outgoing || trusted(mail, pb.settings)) return []
+    let { score, reasons } = assess(mail, pb.settings)
+    const limit = Number(pb.settings.quarantineAt) || 6
+    if (pb.settings.useAi !== false && score >= 2 && score < limit) {
+      const verdict = await pb.ai
+        .json({
+          system:
+            'You are an email security analyst. Decide if the email is a scam or phishing attempt. Answer only with JSON {"scam": boolean, "confidence": 0-1, "reason": "one short sentence"}.',
+          prompt: `From: ${mail.from.name ?? ''} <${mail.from.address}>\nReply-To: ${mail.replyTo ?? ''}\nSubject: ${mail.subject}\nFindings: ${reasons.join(' ')}\n\n${mail.text.slice(0, 4000)}`,
+          maxTokens: 200,
+          temperature: 0,
+        })
+        .catch(() => null)
+      if (verdict?.scam && Number(verdict.confidence) >= 0.7) {
+        score += 3
+        if (verdict.reason) reasons.push('AI review: ' + String(verdict.reason).slice(0, 200))
+      }
+    }
+    if (score >= limit)
+      return [
+        pb.quarantine('Risk score ' + score),
+        pb.label('Suspicious'),
+        pb.annotate('danger', 'Scam Shield quarantined this message', reasons.join('\n')),
+      ]
+    if (score >= 3)
+      return [
+        pb.label('Suspicious'),
+        pb.annotate('warning', 'Be careful with this message', reasons.join('\n')),
+      ]
+    return []
+  },
+
+  /** @param {MailEvent} mail @param {Pb} pb */
+  async onPanel(mail, pb) {
+    if (mail.outgoing) return []
+    const { score, reasons } = assess(mail, pb.settings)
+    const s = mail.signals
+    return pb.card({
+      title: score >= 3 ? `Risk score ${score}` : 'No warning signs found',
+      tone: score >= (Number(pb.settings.quarantineAt) || 6) ? 'danger' : score >= 3 ? 'warning' : 'success',
+      body: reasons.join('\n') || undefined,
+      fields: [
+        { label: 'SPF', value: s.spf },
+        { label: 'DKIM', value: s.dkim },
+        { label: 'DMARC', value: s.dmarc },
+      ],
+    })
+  },
+}

@@ -1,5 +1,13 @@
+import type { Note } from './apps-model'
+
 export type Folder =
-  'inbox' | 'starred' | 'sent' | 'drafts' | 'archive' | 'outbox'
+  | 'inbox'
+  | 'starred'
+  | 'sent'
+  | 'drafts'
+  | 'archive'
+  | 'outbox'
+  | 'quarantine'
 export type Mail = {
   id: string
   address: string
@@ -16,6 +24,10 @@ export type Mail = {
   thread_id: string
   reply_to: string | null
   attachments: string
+  /** Labels apps (or you) gave the message. */
+  labels?: string[]
+  /** Banners apps added, in a conversation. */
+  notes?: Note[]
   /** Search hits, with matches between \u0002 and \u0003. */
   hit_subject?: string
   hit_body?: string

@@ -1,0 +1,22 @@
+import { d1Store } from '@powerbox/storage'
+import type { Settings } from '../access'
+import { runJob } from './dispatch'
+import { limiter, loaderRunner, type AppsRuntime, type Runner } from './runner'
+
+/**
+ * The apps runtime for one request, email, queue batch or cron run. Without
+ * the queue binding, background work runs after the response instead.
+ */
+export function appsRuntime(env: Settings, ctx: ExecutionContext, run: Runner = loaderRunner(env, ctx)): AppsRuntime {
+  const slot = limiter(4)
+  const db = d1Store(env.DB)
+  return {
+    env,
+    db,
+    run: (spec, event) => slot(() => run(spec, event)),
+    enqueue: async (job) => {
+      if (env.APP_EVENTS) await env.APP_EVENTS.send(job)
+      else ctx.waitUntil(runJob(appsRuntime(env, ctx, run), job).catch(() => console.error('Powerbox app job failed', job.type)))
+    },
+  }
+}
