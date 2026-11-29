@@ -70,3 +70,63 @@ test('the editor cleans pasted and loaded HTML before it reaches the page', asyn
     /\/api\/upload\?id=/,
   )
 })
+
+test('pasting drops page colours and Google Docs wrappers, keeps real formatting', async () => {
+  const { window } = new JSDOM('<!doctype html><body></body>')
+  for (const name of ['DOMParser', 'Node'] as const)
+    Object.defineProperty(globalThis, name, {
+      value: window[name],
+      configurable: true,
+    })
+  const { cleanHtml } = await import('../src/ui/editor')
+  // Light grey text on a dark background, as copied from a dark page.
+  const dark = cleanHtml(
+    '<span style="color:rgb(232,234,237);background-color:#202124">Hi</span> <span style="color:#000">black</span> <span style="background-color:rgba(0,0,0,0)">clear</span>',
+    true,
+  )
+  assert.ok(!/color/.test(dark), `page colours survived: ${dark}`)
+  // Chosen colours and highlights stay.
+  const chosen = cleanHtml(
+    '<span style="color:#c5221f">red</span><span style="background-color:#fff3a3">marked</span>',
+    true,
+  )
+  assert.match(chosen, /color: ?rgb\(197, 34, 31\)/)
+  assert.match(chosen, /background-color: ?rgb\(255, 243, 163\)/)
+  // Google Docs wraps a whole copy in a bold tag that isn't bold.
+  const docs = cleanHtml(
+    '<b style="font-weight:normal" id="docs-internal-guid-1"><span>plain</span> <b>bold</b></b>',
+    true,
+  )
+  assert.ok(!docs.startsWith('<b'), `Docs wrapper survived: ${docs}`)
+  assert.match(docs, /<b>bold<\/b>/)
+  // Loading a saved draft keeps its colours as they are.
+  assert.match(
+    cleanHtml('<span style="color:#000">kept</span>', false),
+    /color/,
+  )
+})
+
+test('link addresses are normalized and unsafe ones refused', async () => {
+  const { normalizeUrl } = await import('../src/ui/editor')
+  assert.equal(normalizeUrl('example.com'), 'https://example.com')
+  assert.equal(
+    normalizeUrl(' example.com/menu?x=1 '),
+    'https://example.com/menu?x=1',
+  )
+  assert.equal(normalizeUrl('http://example.com'), 'http://example.com')
+  assert.equal(normalizeUrl('maya@example.net'), 'mailto:maya@example.net')
+  assert.equal(
+    normalizeUrl('mailto:maya@example.net'),
+    'mailto:maya@example.net',
+  )
+  assert.equal(normalizeUrl('tel:+15551234'), 'tel:+15551234')
+  for (const bad of [
+    '',
+    'not a url',
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    'vbscript:x',
+    'intranet',
+  ])
+    assert.equal(normalizeUrl(bad), null, `accepted ${bad}`)
+})

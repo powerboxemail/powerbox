@@ -16,8 +16,9 @@ export const Route = createFileRoute('/print/$thread')({
   validateSearch: (search: Record<string, unknown>): { folder?: string } => ({
     folder: search.folder === 'trash' ? 'trash' : undefined,
   }),
-  beforeLoad: async () => {
-    if (!(await loadSession())) throw redirect({ to: '/login' })
+  beforeLoad: async ({ location }) => {
+    if (!(await loadSession()))
+      throw redirect({ to: '/login', search: { next: location.href } })
   },
   loaderDeps: ({ search }) => ({ folder: search.folder ?? '' }),
   loader: async ({ params, deps }) => {
@@ -88,11 +89,13 @@ function PrintView() {
                 </>
               )}
             </dl>
-            <MessageFrame message={m} paper onReady={() => setReady((n) => n + 1)} />
+            <MessageFrame
+              message={m}
+              paper
+              onReady={() => setReady((n) => n + 1)}
+            />
             {files.length > 0 && (
-              <p className="printFiles">
-                Attachments: {files.join(', ')}
-              </p>
+              <p className="printFiles">Attachments: {files.join(', ')}</p>
             )}
           </article>
         )

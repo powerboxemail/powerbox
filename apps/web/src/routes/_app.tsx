@@ -42,17 +42,20 @@ import {
 
 export const Route = createFileRoute('/_app')({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     const session = await loadSession()
-    if (!session) throw redirect({ to: '/login' })
+    if (!session)
+      throw redirect({ to: '/login', search: { next: location.href } })
     return { session }
   },
   pendingComponent: Splash,
   errorComponent: ({ error, reset }) => (
     <main className="splash">
       <LogoMark size={44} />
-      <h1>Workspace unavailable</h1>
-      <p>{(error as Error).message}</p>
+      <h1>Powerbox didn’t open</h1>
+      <p>
+        {(error as Error).message || 'Check your connection, then try again.'}
+      </p>
       <Button
         className="primary"
         onClick={() => {
@@ -126,10 +129,16 @@ function useGlobalShortcuts(startCompose: () => void, scope?: string) {
 }
 
 function Splash() {
+  const path = typeof location === 'undefined' ? '' : location.pathname
+  const what = path.startsWith('/settings')
+    ? 'settings'
+    : path.startsWith('/apps')
+      ? 'your apps'
+      : 'your inbox'
   return (
     <main className="splash" aria-busy="true">
       <LogoMark size={44} />
-      <p role="status">Opening your inbox…</p>
+      <p role="status">Opening {what}…</p>
     </main>
   )
 }

@@ -152,9 +152,41 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: 'Mod+Shift+M',
     meta: { name: 'Minimise draft', group: 'Writing' },
   },
+  'editor.bold': {
+    hotkey: 'Mod+B',
+    meta: { name: 'Bold', group: 'Writing' },
+  },
+  'editor.italic': {
+    hotkey: 'Mod+I',
+    meta: { name: 'Italic', group: 'Writing' },
+  },
+  'editor.underline': {
+    hotkey: 'Mod+U',
+    meta: { name: 'Underline', group: 'Writing' },
+  },
+  'editor.strike': {
+    hotkey: 'Mod+Shift+X',
+    meta: { name: 'Strikethrough', group: 'Writing' },
+  },
   'editor.link': {
     hotkey: 'Mod+K',
-    meta: { name: 'Insert link', group: 'Writing' },
+    meta: { name: 'Insert or edit link', group: 'Writing' },
+  },
+  'editor.numbered': {
+    hotkey: 'Mod+Shift+7',
+    meta: { name: 'Numbered list', group: 'Writing' },
+  },
+  'editor.bulleted': {
+    hotkey: 'Mod+Shift+8',
+    meta: { name: 'Bulleted list', group: 'Writing' },
+  },
+  'editor.quote': {
+    hotkey: 'Mod+Shift+9',
+    meta: { name: 'Quote', group: 'Writing' },
+  },
+  'editor.clear': {
+    hotkey: 'Mod+\\',
+    meta: { name: 'Clear formatting', group: 'Writing' },
   },
 })
 

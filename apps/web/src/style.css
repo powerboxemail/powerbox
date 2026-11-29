@@ -409,6 +409,169 @@ select:focus {
   }
 }
 
+/* A page that failed to load, or an address that matches none */
+.routeError {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  min-height: 60vh;
+  padding: 2rem 1.25rem;
+  text-align: center;
+  color: var(--text-2);
+}
+.routeError h1 {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  color: var(--text);
+}
+.routeError p {
+  max-width: 42ch;
+}
+.routeErrorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.routeMissing {
+  min-height: 100dvh;
+}
+
+.changePassword {
+  justify-self: start;
+  margin-top: 0.4rem;
+}
+.passwordForm {
+  display: grid;
+  gap: 0.85rem;
+  max-width: 440px;
+  margin-top: 1rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--border);
+}
+.passwordForm h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+.passwordForm .cardActions {
+  justify-content: flex-end;
+}
+
+/* Password fields: the box holds the input, a Caps Lock hint and the eye. */
+[data-slot='password-input'] {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 0.85rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+[data-slot='password-input']:hover {
+  border-color: var(--border-strong);
+}
+[data-slot='password-input']:focus-within {
+  border-color: var(--a);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+[data-slot='password-input-control'] {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.capsLock {
+  display: none;
+  flex-shrink: 0;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: color-mix(in oklch, #e8a100 18%, var(--surface));
+  color: light-dark(#8a5a00, #f5c35b);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+[data-slot='password-input'][data-capslock] .capsLock {
+  display: inline-block;
+}
+.passwordToggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.passwordToggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Sign in, setup and password reset */
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.labelLink,
+.authFoot a,
+.authBack {
+  color: var(--a-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.labelLink:hover,
+.authFoot a:hover,
+.authBack:hover {
+  text-decoration: underline;
+}
+.authIcon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--a-text);
+}
+.authFoot {
+  color: var(--text-2);
+  font-size: 0.88rem;
+}
+/* A status screen's main action, set apart from the text above it. */
+.loginForm > .button {
+  margin-top: 1rem;
+}
+.authBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  justify-self: start;
+}
+.loginForm code {
+  font-size: 0.85em;
+  padding: 0.05rem 0.3rem;
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+
 /* App shell */
 .app {
   display: grid;
@@ -960,11 +1123,6 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.messageWho .messageAddresses {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
 .addressWithIcon {
   display: inline-flex;
   align-items: center;
@@ -1232,6 +1390,7 @@ select:focus {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 .card .editor {
   border: 1px solid var(--border);
@@ -1239,53 +1398,95 @@ select:focus {
   overflow: hidden;
   margin-bottom: 0.9rem;
 }
+.card .editor:focus-within {
+  border-color: var(--a);
+  box-shadow: 0 0 0 3px var(--ring);
+}
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   padding: 0.3rem 0.6rem;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 .tool {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: none;
   color: var(--text-2);
   cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 .tool:hover {
   background: var(--hover);
   color: var(--text);
 }
-.tool[aria-pressed='true'] {
+.tool:active {
+  background: var(--press);
+}
+.tool[aria-pressed='true'],
+.tool[data-open] {
   background: var(--soft);
   color: var(--a-text);
 }
 .tool:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
+  outline: 2px solid var(--a);
+  outline-offset: -1px;
+}
+/* The current colour, as a bar under the icon. */
+.swatchTool::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--current, transparent);
 }
 .toolGap {
+  flex-shrink: 0;
   width: 1px;
   height: 18px;
   margin: 0 0.3rem;
   background: var(--border);
 }
+.swatchMenu {
+  min-width: 190px;
+}
 .swatchMenu [role='menuitem'] {
   gap: 0.6rem;
 }
-.swatch {
-  width: 16px;
-  height: 16px;
+.swatchMenu [role='menuitem'] > svg:last-child {
+  color: var(--a-text);
+}
+.swatchMenu .swatch {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   border: 1px solid var(--border-strong);
+  box-shadow: none;
   flex-shrink: 0;
+}
+/* "None": a struck-through empty swatch. */
+.swatchMenu .swatch[data-none] {
+  background: linear-gradient(
+    135deg,
+    transparent calc(50% - 1px),
+    var(--danger) calc(50% - 1px) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  ) !important;
 }
 .editorBody {
   flex: 1;
@@ -1297,6 +1498,7 @@ select:focus {
   outline: none;
   overflow-wrap: anywhere;
   position: relative;
+  cursor: text;
 }
 .editor[data-compact] .editorBody {
   min-height: 110px;
@@ -1308,10 +1510,24 @@ select:focus {
   color: var(--text-3);
   pointer-events: none;
 }
+.editorBody > :first-child {
+  margin-top: 0;
+}
+.editorBody p {
+  margin: 0 0 0.6em;
+}
+.editorBody h2 {
+  margin: 0.4em 0 0.3em;
+  font-size: 1.3em;
+  line-height: 1.3;
+}
 .editorBody img {
   max-width: 100%;
   height: auto;
   border-radius: 4px;
+}
+.editorBody img:hover {
+  outline: 2px solid var(--ring);
 }
 .editorBody blockquote {
   margin: 0 0 0 0.8ex;
@@ -1321,13 +1537,179 @@ select:focus {
 }
 .editorBody a {
   color: var(--a-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .editorBody [data-signature] {
   color: var(--text-2);
 }
 .editorBody ul,
 .editorBody ol {
-  padding-left: 1.4rem;
+  margin: 0.2em 0;
+  padding-left: 1.6rem;
+}
+.editorBody li + li {
+  margin-top: 0.15em;
+}
+/* Highlights are light colours: keep their text dark in dark mode too. */
+.editorBody [style*='background-color'] {
+  color: light-dark(currentColor, #202124);
+}
+
+/* Link popover */
+.menu.linkPopover {
+  z-index: 70;
+  min-width: 0;
+  width: min(360px, calc(100vw - 24px));
+  padding: 0.75rem;
+}
+.menu.linkPopover[data-mode='view'] {
+  width: auto;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 0.3rem 0.3rem 0.3rem 0.75rem;
+}
+.linkForm {
+  display: grid;
+  gap: 0.6rem;
+}
+.linkField {
+  display: grid;
+  gap: 0.3rem;
+}
+.linkField > span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.linkField [data-slot='input'] {
+  min-height: 40px;
+  font-size: 0.92rem;
+}
+.linkError {
+  margin: -0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+.linkActions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.linkActions .grow {
+  flex: 1;
+}
+.linkView {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.linkHref {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  margin-right: 0.35rem;
+  color: var(--a-text);
+  font-size: 0.86rem;
+  text-decoration: none;
+}
+.linkHref span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linkHref:hover span {
+  text-decoration: underline;
+}
+
+/* Compose: actions under the text (and the formatting bar, on a phone) */
+.composeActions {
+  flex-shrink: 0;
+  background: var(--surface);
+}
+.toolbarHost:empty {
+  display: none;
+}
+.toolbarHost .toolbar {
+  border-bottom: 0;
+  border-top: 1px solid var(--border);
+}
+.toolbarHost + .composeFoot {
+  border-top: 0;
+  padding-top: 0.35rem;
+}
+
+/* Touch screens: finger-sized buttons in one scrolling row. */
+@media (pointer: coarse) {
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-inline: 0.4rem;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 0.6rem,
+      #000 calc(100% - 1.5rem),
+      transparent
+    );
+  }
+  .toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .tool {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .swatchTool::after {
+    left: 12px;
+    right: 12px;
+    bottom: 6px;
+  }
+  .linkField [data-slot='input'] {
+    min-height: 44px;
+    font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
+  }
+  .linkActions .button,
+  .linkActions [data-slot='button'] {
+    min-height: 40px;
+  }
+}
+@media (max-width: 760px) {
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .editorBody {
+    font-size: 1rem;
+  }
+  /* The draft scrolls as one page; the formatting bar and Send stay put. */
+  .dock[data-narrow] .composeForm {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Keep the caret clear of the pinned bar while typing. */
+    scroll-padding-bottom: 7.5rem;
+  }
+  .dock[data-narrow] .composeForm .editor {
+    flex: 1 0 auto;
+  }
+  .dock[data-narrow] .composeForm .editorBody {
+    flex: 1 0 auto;
+    min-height: 10rem;
+    overflow: visible;
+  }
+  .dock[data-narrow] .composeActions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+  }
+  .dock[data-narrow][data-keyboard] .composeFoot {
+    padding-bottom: 0.5rem;
+  }
 }
 
 /* Reader: message frames */
@@ -1605,7 +1987,8 @@ select:focus {
 }
 .themeGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  /* All seven fit one row on a wide screen. */
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 0.6rem;
 }
 .themeCard {
@@ -2920,9 +3303,10 @@ select:focus {
   .dock[data-narrow] .composeWindow:not([data-minimized]) {
     position: fixed;
     z-index: 60;
-    inset: 0;
+    /* The part of the screen the keyboard leaves visible (set by the dock). */
+    inset: var(--view-top, 0) 0 auto;
     width: auto;
-    height: auto;
+    height: var(--view-height, 100dvh);
     border: 0;
     border-radius: 0;
     animation: sheetUp 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -2944,13 +3328,6 @@ select:focus {
   }
   .desktopOnly {
     display: none !important;
-  }
-  .toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-  .tool {
-    flex-shrink: 0;
   }
   .settingsBody {
     padding-inline: 0.75rem;
@@ -3638,6 +4015,12 @@ kbd,
 [data-slot='tabs-tab']:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--ring);
+}
+@media (max-width: 760px) {
+  [data-slot='tabs-tab'] {
+    padding: 0 0.6rem;
+    font-size: 0.85rem;
+  }
 }
 [data-slot='tabs-panel']:not([data-selected]) {
   display: none;
@@ -4471,6 +4854,48 @@ kbd,
 .rowItem[data-checked] .row {
   background: var(--soft);
 }
+/* Swiping a row on a touch screen: what it will do shows behind it. */
+@media (pointer: coarse) {
+  .messageList .row {
+    touch-action: pan-y;
+  }
+}
+.rowItem[data-swipe]::before {
+  content: attr(data-swipe-label);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--a-text);
+  font-size: 0.9rem;
+  font-weight: 650;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.rowItem[data-swipe='left']::before {
+  justify-content: flex-end;
+  background: color-mix(in oklch, var(--danger) 14%, var(--surface));
+  color: var(--danger);
+}
+.rowItem[data-swipe-armed]::before {
+  background: var(--a);
+  color: var(--on-a);
+}
+.rowItem[data-swipe='left'][data-swipe-armed]::before {
+  background: var(--danger);
+  color: #fff;
+}
+.rowItem[data-swipe] .row {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.rowItem[data-swipe] .rowCheck {
+  visibility: hidden;
+}
 .rowActions {
   position: absolute;
   top: 0.55rem;
@@ -4655,6 +5080,149 @@ kbd,
 .replyBar .button:not(.primary) {
   min-width: 0;
   background: var(--surface);
+}
+/* Reader: position in the list, expand all, sender and recipients ---------- */
+.threadNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin-left: 0.35rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--border);
+}
+.threadPosition {
+  padding: 0 0.35rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.expandAll {
+  margin-left: auto;
+  color: var(--text-2);
+}
+.messageWho .messageName {
+  flex-shrink: 0;
+  max-width: 100%;
+  font-size: inherit;
+  color: var(--text);
+}
+.messageHead .messageWho b {
+  min-width: 0;
+}
+.messageWho .messageEmail {
+  min-width: 0;
+  font-weight: 400;
+}
+.messageHead {
+  row-gap: 0.1rem;
+}
+.headBreak {
+  flex-basis: 100%;
+  height: 0;
+}
+.messageHead .recipients {
+  margin-left: calc(40px + 0.75rem - 0.3rem);
+}
+.recipients {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: calc(100% - 40px - 0.75rem);
+  width: fit-content;
+  padding: 0.1rem 0.3rem;
+  margin-left: -0.3rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.recipients span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recipients:hover,
+.recipients[data-open] {
+  background: var(--hover);
+  color: var(--text-2);
+}
+.menu.messageDetails {
+  min-width: 0;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 24px));
+  padding: 0.85rem 1rem;
+}
+.messageDetails dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.45rem 0.9rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+.messageDetails dt {
+  color: var(--text-3);
+  text-align: right;
+}
+.messageDetails dd {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detailPerson {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.detailPerson em {
+  font-style: normal;
+  color: var(--text-3);
+}
+.relativeTime {
+  margin-left: 0.3rem;
+}
+.file .fileName {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file .fileSize {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.file svg {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+@media (max-width: 760px) {
+  /* Recipients and the time share the line under the sender. */
+  .messageHead .headBreak {
+    order: 2;
+  }
+  .messageHead .recipients {
+    order: 3;
+    max-width: 60%;
+  }
+  .messageHead time {
+    order: 4;
+    flex: 1;
+    min-width: 0;
+    margin-top: 0;
+    padding-left: 0;
+  }
+  .messageHead .relativeTime {
+    display: none;
+  }
+  .file .fileName {
+    max-width: 180px;
+  }
 }
 @media (max-width: 760px) {
   .wideOnly {

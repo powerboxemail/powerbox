@@ -1,4 +1,10 @@
-import type { Conversation, DraftSummary, Folder, Mail, Session } from '../model'
+import type {
+  Conversation,
+  DraftSummary,
+  Folder,
+  Mail,
+  Session,
+} from '../model'
 import { api, ApiError } from '../mail-api'
 import {
   Archive,
@@ -132,6 +138,34 @@ export const attachmentsOf = (m: Mail): string[] => {
     return []
   }
 }
+
+const relativeFormat = new Intl.RelativeTimeFormat(undefined, {
+  numeric: 'auto',
+})
+/** "5 minutes ago", "yesterday": for mail from the past week, else ''. */
+export function relativeTime(ms: number, now = Date.now()) {
+  const s = Math.round((ms - now) / 1000)
+  const abs = Math.abs(s)
+  if (abs < 45) return 'just now'
+  if (abs < 3600) return relativeFormat.format(Math.round(s / 60), 'minute')
+  if (abs < 86400) return relativeFormat.format(Math.round(s / 3600), 'hour')
+  if (abs < 7 * 86400)
+    return relativeFormat.format(Math.round(s / 86400), 'day')
+  return ''
+}
+
+/** "2.4 MB" */
+export function fileSize(bytes: number) {
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+}
+
+/** The subject a conversation is about, without "Re:" and "Fwd:" prefixes. */
+export const threadSubject = (subject: string) =>
+  subject
+    .replace(/^(?:\s*(?:re|fwd?|aw|wg|sv|vs|tr|antw)(?:\[\d+\])?\s*:\s*)+/i, '')
+    .trim()
 
 export function ago(ms: number | null) {
   if (!ms) return 'never'

@@ -94,7 +94,7 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 
 ## Security model
 
-- **One owner.** Only `OWNER_EMAIL` can sign up, and only with `SETUP_KEY`. Every API call except sign-in checks the session and the owner.
+- **One owner.** Only `OWNER_EMAIL` can sign up, only with `SETUP_KEY`, and only while no account exists. The same key resets a forgotten password. Every API call except sign-in, setup and recovery checks the session and the owner.
 - **Origin checks.** State-changing requests must be JSON from exactly `BETTER_AUTH_URL`.
 - **Size limits.** JSON request bodies are capped at about 1.2 MB. Attachments stream to R2 and are limited to 18 MB per message.
 - **HTML mail.** Received HTML is sanitized on the server with HTMLRewriter (allowlisted tags and attributes, CSS decoded before checks), then shown in an iframe sandbox without `allow-scripts`, under a CSP that only allows same-origin images and inline styles. Remote images load only on request, through a session-protected, HMAC-signed image proxy. Tracking pixels are always removed. The composer sanitizes pasted and loaded HTML in an inert document, and the server sanitizes again before sending.

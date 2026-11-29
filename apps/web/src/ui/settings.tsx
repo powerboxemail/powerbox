@@ -1,6 +1,8 @@
 import { Link, useNavigate, useRouteContext } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
-import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Password } from './password'
 import { usePreference } from '@ui-sdk/react/preferences'
 import { Radio, RadioGroup } from '@ui-sdk/react/radio'
 import {
@@ -13,6 +15,7 @@ import {
   Check,
   Globe,
   Keyboard,
+  KeyRound,
   LogOut,
   Mail,
   Monitor,
@@ -29,6 +32,8 @@ import { DomainList } from './domains'
 import { colorScheme, theme, themes, type Theme } from './preferences'
 import { ShortcutSettings } from './shortcuts'
 import { Signatures } from './signatures'
+import { toast } from './toast'
+import { useState } from 'react'
 
 /** Settings, grouped so each page holds one kind of thing. */
 export const sections = [
@@ -196,6 +201,120 @@ function Account({ session }: { session: Session }) {
           Sign out
         </Button>
       </div>
+      <ChangePassword email={session.email} />
     </section>
+  )
+}
+
+/** The owner's password, behind the current one. */
+function ChangePassword({ email }: { email: string }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [others, setOthers] = useState(true)
+  if (!open)
+    return (
+      <Button className="ghost changePassword" onClick={() => setOpen(true)}>
+        <KeyRound size={16} />
+        Change password
+      </Button>
+    )
+  return (
+    <form
+      className="passwordForm"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (busy) return
+        const form = e.currentTarget
+        const fields = new FormData(form)
+        const current = String(fields.get('current'))
+        const next = String(fields.get('next'))
+        if (next.length < 12) return setError('Use at least 12 characters.')
+        if (next !== fields.get('confirm'))
+          return setError('The new passwords don’t match.')
+        if (next === current)
+          return setError('Choose a password you haven’t used here.')
+        setBusy(true)
+        setError('')
+        try {
+          await api('auth/change-password', {
+            currentPassword: current,
+            newPassword: next,
+            revokeOtherSessions: others,
+          })
+          form.reset()
+          setOpen(false)
+          toast(
+            others
+              ? 'Password changed. Other devices are signed out.'
+              : 'Password changed',
+            { type: 'success' },
+          )
+        } catch (err) {
+          const message = (err as Error).message
+          setError(
+            /invalid password|incorrect/i.test(message)
+              ? 'Your current password isn’t right.'
+              : message,
+          )
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <h3>Change password</h3>
+      {/* Lets password managers update the right entry. */}
+      <input
+        type="text"
+        name="username"
+        autoComplete="username"
+        value={email}
+        readOnly
+        hidden
+      />
+      <Field name="current">
+        <FieldLabel>Current password</FieldLabel>
+        <Password autoComplete="current-password" required autoFocus />
+      </Field>
+      <Field name="next">
+        <FieldLabel>New password</FieldLabel>
+        <Password autoComplete="new-password" required />
+        <FieldDescription>At least 12 characters.</FieldDescription>
+      </Field>
+      <Field name="confirm">
+        <FieldLabel>Confirm new password</FieldLabel>
+        <Password autoComplete="new-password" required />
+      </Field>
+      <label className="checkLine">
+        <Checkbox
+          checked={others}
+          onCheckedChange={(c) => setOthers(c === true)}
+        >
+          <CheckboxIndicator aria-hidden="true">
+            <Check size={13} strokeWidth={3} />
+          </CheckboxIndicator>
+        </Checkbox>
+        Sign out on my other devices
+      </label>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="cardActions">
+        <Button
+          className="ghost"
+          onClick={() => {
+            setOpen(false)
+            setError('')
+          }}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" className="primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Change password'}
+        </Button>
+      </div>
+    </form>
   )
 }

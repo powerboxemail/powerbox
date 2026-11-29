@@ -108,10 +108,8 @@ Apps that use Workers AI stop calling it once they reach their daily limit, set 
 
 ### Locked out
 
-Powerbox allows exactly one account, for `OWNER_EMAIL`, so there is no in-app password reset. To recover:
+Open **Forgot password?** on the sign-in page (`/reset-password`). Enter `OWNER_EMAIL`, the setup key and a new password. Every device is signed out, and you sign in with the new password. Five attempts are allowed every 15 minutes.
 
-1. Delete the account: `npm run wrangler -- d1 execute powerbox --remote --command "DELETE FROM user"`. Its sessions go with it.
-2. Set a new `SETUP_KEY` with `npm run secrets:push` or `npm run wrangler -- secret put SETUP_KEY`.
-3. Claim the workspace again, then delete the setup key.
+If you deleted the setup key, set a new one first with `npm run secrets:push` or `npm run wrangler -- secret put SETUP_KEY`.
 
 Messages, addresses and domains are kept.

@@ -764,6 +764,16 @@ function AppPage() {
   const loaded = Route.useLoaderData()
   const { session } = Route.useRouteContext()
   const { tab } = Route.useSearch()
+  // On a phone the tabs scroll sideways: keep the chosen one in view.
+  useEffect(() => {
+    // After the tabs mark the new one as selected.
+    const frame = requestAnimationFrame(() =>
+      document
+        .querySelector('.appTabs [data-slot="tabs-tab"][data-selected]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [tab])
   const navigate = Route.useNavigate()
   const router = useRouter()
   const [app, setApp] = useState(loaded)
