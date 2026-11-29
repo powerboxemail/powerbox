@@ -102,6 +102,23 @@ a{color:${p.link}}
 ::selection{background:${p.link};color:${p.bg}}
 </style></head><body>${body}</body></html>`
 
+/**
+ * Rendered mail, kept for as long as the page is open: a message's HTML never
+ * changes, so reopening a conversation shows it straight away instead of
+ * fetching it again. Its last measured height comes along, so the frame opens
+ * at full size rather than growing into place. Oldest entries go first.
+ */
+const rendered = new Map<string, { data: RenderedMail; height?: number }>()
+const RENDERED_LIMIT = 300
+const renderKey = (id: string, images: boolean) =>
+  images ? id + ':images' : id
+function remember(key: string, data: RenderedMail) {
+  rendered.delete(key)
+  rendered.set(key, { data })
+  if (rendered.size > RENDERED_LIMIT)
+    rendered.delete(rendered.keys().next().value!)
+}
+
 export function MessageFrame({
   message,
   paper = false,
@@ -115,7 +132,10 @@ export function MessageFrame({
 }) {
   const outgoing = message.folder === 'sent' || message.folder === 'outbox'
   const [images, setImages] = useState(false)
-  const [data, setData] = useState<RenderedMail | null>(null)
+  const [data, setData] = useState<RenderedMail | null>(
+    () => rendered.get(renderKey(message.id, false))?.data ?? null,
+  )
+  const key = renderKey(message.id, images)
   const [failed, setFailed] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
   const host = useRef<HTMLDivElement>(null)
@@ -137,6 +157,11 @@ export function MessageFrame({
   useEffect(() => {
     let live = true
     setFailed(false)
+    const cached = rendered.get(key)
+    if (cached) {
+      setData(cached.data)
+      return
+    }
     api<RenderedMail>(
       'message?' +
         new URLSearchParams({
@@ -144,12 +169,15 @@ export function MessageFrame({
           ...(images ? { images: '1' } : {}),
         }),
     )
-      .then((d) => live && setData(d))
+      .then((d) => {
+        remember(key, d)
+        if (live) setData(d)
+      })
       .catch(() => live && setFailed(true))
     return () => {
       live = false
     }
-  }, [message.id, images])
+  }, [key])
 
   // Size the frame to its content, including images that load later. The
   // body is a block formatting context, so its box covers every margin;
@@ -187,8 +215,13 @@ export function MessageFrame({
       const body = el.contentDocument?.body
       if (!body) return
       const size = () => {
-        el.style.height =
-          Math.min(Math.ceil(body.getBoundingClientRect().height), 40000) + 'px'
+        const height = Math.min(
+          Math.ceil(body.getBoundingClientRect().height),
+          40000,
+        )
+        el.style.height = height + 'px'
+        const entry = rendered.get(key)
+        if (entry?.data === data) entry.height = height
       }
       size()
       observer?.disconnect()
@@ -209,6 +242,8 @@ export function MessageFrame({
   const trust = async (trusted: boolean) => {
     try {
       await api('trust', { sender: message.sender, trusted })
+      // Every cached message from this sender rendered under the old choice.
+      rendered.clear()
       setImages(trusted)
       setData(null)
       toast(
@@ -281,6 +316,7 @@ export function MessageFrame({
             title={'Message: ' + (message.subject || 'no subject')}
             sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="no-referrer"
+            style={{ height: rendered.get(key)?.height }}
             srcDoc={frameDocument(data.html, palette, !adaptive)}
           />
         ) : (

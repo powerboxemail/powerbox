@@ -71,6 +71,9 @@ import { useShortcutOn } from '../ui/shortcuts'
 
 export const Route = createFileRoute('/_app/mail/$folder/$thread')({
   loader: ({ params }) => loadThread(params.thread, 0, params.folder),
+  // Reopening a conversation shows what it had and refreshes behind it, for
+  // an hour rather than the router's default five minutes.
+  gcTime: 60 * 60_000,
   pendingComponent: () => (
     <article className="reader" aria-busy="true">
       <div className="readerBody">

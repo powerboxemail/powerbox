@@ -1408,10 +1408,115 @@ select:focus {
 }
 
 /* Settings */
+/* The scrolling panes are positioned so the hidden inputs inside radios,
+   switches and segmented controls (position: absolute) scroll with them.
+   Without it they're placed against the page and make the whole page
+   scroll past the app. Popups use the top layer, so they don't move. */
 .settingsPage {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+.settingsLayout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+}
+.settingsNav {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.settingsNavBody {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0.6rem calc(1.5rem + var(--safe-b));
+}
+.settingsNavGroup {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settingsNavHeading {
+  padding: 0.9rem 0.6rem 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.settingsNavItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 48px;
+  padding: 0.45rem 0.6rem;
+  border-radius: 12px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.12s;
+}
+.settingsNavItem:hover {
+  background: var(--hover);
+}
+.settingsNavItem[data-active] {
+  background: var(--soft);
+}
+.settingsNavItem[data-active] b {
+  color: var(--a-text);
+}
+.settingsNavIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.settingsNavItem[data-active] .settingsNavIcon {
+  background: var(--a);
+  color: var(--on-a);
+}
+.settingsNavText {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.settingsNavText b {
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+.settingsNavText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--text-3);
+}
+.settingsNavChevron {
+  display: none;
+  color: var(--text-3);
+}
+.settingsMain {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settingsBack {
+  display: none !important;
+}
+.card > .hint:first-child {
+  margin-top: 0;
 }
 .settingsPage .paneHeader {
   background: color-mix(in oklch, var(--bg) 86%, transparent);
@@ -2132,20 +2237,6 @@ select:focus {
 .paneTitle .phoneOnly {
   margin-left: auto;
 }
-.quarantineLink {
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.9rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-  font-weight: 600;
-  text-decoration: none;
-}
-.quarantineLink svg:last-child {
-  margin-left: auto;
-  color: var(--text-2);
-}
 .domainList {
   list-style: none;
   margin: 0;
@@ -2669,9 +2760,6 @@ select:focus {
   .phoneOnly {
     display: inline-flex;
   }
-  .quarantineLink.phoneOnly {
-    display: flex;
-  }
   .sidebar {
     display: none;
   }
@@ -2866,6 +2954,50 @@ select:focus {
   }
   .settingsBody {
     padding-inline: 0.75rem;
+  }
+  /* The section list is its own page; a section replaces it. */
+  .settingsLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settingsLayout[data-home] .settingsMain,
+  .settingsLayout:not([data-home]) .settingsNav {
+    display: none;
+  }
+  .settingsNav {
+    border-right: 0;
+    background: var(--bg);
+  }
+  .settingsNav .paneHeader {
+    background: color-mix(in oklch, var(--bg) 86%, transparent);
+  }
+  .settingsNavBody {
+    padding-inline: 0.75rem;
+  }
+  .settingsNavGroup {
+    gap: 0;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+  .settingsNavItem[data-active] {
+    background: none;
+  }
+  .settingsNavItem[data-active] b {
+    color: inherit;
+  }
+  .settingsNavItem[data-active] .settingsNavIcon {
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .settingsNavChevron {
+    display: block;
+  }
+  .settingsNavPhone {
+    display: grid;
+  }
+  .settingsBack {
+    display: inline-flex !important;
   }
   .card {
     padding: 1.1rem;

@@ -53,7 +53,12 @@ function ConnectDomain() {
     <div className="settingsPage">
       <header className="paneHeader">
         <div className="paneTitle">
-          <Link to="/settings" className="button ghost icon" aria-label="Back">
+          <Link
+            to="/settings/$section"
+            params={{ section: 'domains' }}
+            className="button ghost icon"
+            aria-label="Back"
+          >
             <ArrowLeft size={20} />
           </Link>
           <h1>Connect a domain</h1>
