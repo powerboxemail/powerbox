@@ -2569,9 +2569,29 @@ select:focus {
   ) {
   display: none;
 }
+/* Collapsed: the toggle takes the logo's place while the sidebar is hovered
+   or the toggle has keyboard focus. */
 .app[data-rail] .sidebarHead {
-  flex-direction: column;
-  gap: 0.6rem;
+  display: grid;
+  place-items: center;
+}
+.app[data-rail] .sidebarHead > * {
+  grid-area: 1 / 1;
+  transition: opacity 0.12s;
+}
+.app[data-rail] .sidebarToggle {
+  opacity: 0;
+  pointer-events: none;
+}
+.app[data-rail] .sidebar:hover .sidebarToggle,
+.app[data-rail] .sidebarToggle:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.app[data-rail] .sidebar:hover .sidebarHead:has(.sidebarToggle) .home,
+.app[data-rail] .sidebarHead:has(.sidebarToggle:focus-visible) .home {
+  opacity: 0;
+  pointer-events: none;
 }
 .app[data-rail] .home {
   padding: 0.35rem 0;
