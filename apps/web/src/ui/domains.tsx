@@ -7,6 +7,7 @@ import {
   Globe,
   Plus,
 } from 'lucide-react'
+import { DomainIcon } from './domain-icon'
 import { useState, type ReactNode } from 'react'
 import type { Check, DnsRecord, Readiness, Session } from '../model'
 import { domainOf } from './data'
@@ -159,7 +160,7 @@ export function DomainList({ session }: { session: Session }) {
                   className="domainRow"
                 >
                   <span className="domainIcon">
-                    <Globe size={18} />
+                    <DomainIcon domain={d.name} />
                   </span>
                   <span className="domainMain">
                     <b>{d.name}</b>
