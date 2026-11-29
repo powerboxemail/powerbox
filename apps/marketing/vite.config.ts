@@ -1,3 +1,3 @@
 import { defineConfig } from 'vite'
 
-export default defineConfig({ base: '/marketing/' })
+export default defineConfig({ base: '/', plugins: [] })
