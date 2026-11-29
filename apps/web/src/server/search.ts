@@ -241,6 +241,9 @@ export async function searchMessages(
   // Starred and "all" leave out Trash, as Gmail's All Mail does.
   if (folder === 'starred') where.push("m.starred=1 AND m.folder<>'trash'")
   else if (folder === 'all') where.push("m.folder<>'trash'")
+  // Searching the inbox also finds archived mail; each row says where it is.
+  else if (folder === 'inbox' && !q.folder && input.query.trim())
+    where.push("m.folder IN ('inbox','archive')")
   else {
     where.unshift('m.folder=?')
     args.unshift(folder)

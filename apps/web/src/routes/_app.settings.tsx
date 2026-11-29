@@ -5,6 +5,7 @@ import {
   useLocation,
 } from '@tanstack/react-router'
 import {
+  Archive,
   Blocks,
   ChevronRight,
   Clock,
@@ -87,6 +88,15 @@ function SettingsLayout() {
                       quarantine > 0 && <em className="count">{quarantine}</em>
                     }
                   />
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/mail/$folder"
+                  params={{ folder: 'archive' }}
+                  className="settingsNavItem"
+                >
+                  <NavItem Icon={Archive} label="Archive" />
                 </Link>
               </li>
               <li>
