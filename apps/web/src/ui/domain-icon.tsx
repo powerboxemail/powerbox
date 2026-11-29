@@ -43,3 +43,24 @@ export function DomainIcon({
     </span>
   )
 }
+
+/** An email address with its domain's favicon in front. */
+export function AddressWithIcon({
+  address,
+  size = 14,
+}: {
+  address: string
+  size?: number
+}) {
+  return (
+    <span className="addressWithIcon">
+      <DomainIcon domain={address.split('@')[1] ?? ''} size={size} />
+      <span>{address}</span>
+    </span>
+  )
+}
+
+/** Every address in a header field such as `Name <a@x>, b@y`. */
+export const addressesIn = (field: string) => [
+  ...new Set(field.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []),
+]

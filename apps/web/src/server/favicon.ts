@@ -93,17 +93,25 @@ async function image(url: string) {
 }
 
 /**
- * A connected domain's favicon, fetched by the worker so the page's
- * img-src 'self' policy holds and the site never sees the reader. Only
- * domains Powerbox already manages reach here, so it isn't an open proxy.
+ * A domain's favicon, fetched by the worker so the page's img-src 'self'
+ * policy holds and the site never sees the reader. Only the signed-in owner
+ * can ask, only for a public hostname, and only images come back.
+ *
+ * Sites that hide their icon (gmail.com redirects to a sign-in page) fall
+ * back to DuckDuckGo's icon service, which sees the domain but not the reader.
  */
 export async function favicon(domain: string) {
   const origin = 'https://' + domain
   const candidates = [
-    ...(await linkedIcons(origin)).map((c) => c.href),
-    origin + '/favicon.ico',
+    ...[
+      ...new Set([
+        ...(await linkedIcons(origin)).map((c) => c.href),
+        origin + '/favicon.ico',
+      ]),
+    ].slice(0, 4),
+    `https://icons.duckduckgo.com/ip3/${domain}.ico`,
   ]
-  for (const url of [...new Set(candidates)].slice(0, 4)) {
+  for (const url of candidates) {
     const icon = await image(url)
     if (!icon) continue
     return new Response(icon.bytes, {
