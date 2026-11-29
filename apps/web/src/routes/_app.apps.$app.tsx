@@ -63,6 +63,7 @@ import {
 } from '../ui/apps'
 import { ago, longDate } from '../ui/data'
 import { toast } from '../ui/toast'
+import { AppIcon } from '../ui/app-icon'
 
 const TABS = ['overview', 'settings', 'knowledge', 'memory', 'activity', 'code'] as const
 type Tab = (typeof TABS)[number]
@@ -778,6 +779,7 @@ function AppPage() {
           <Link to="/apps" className="button ghost icon" aria-label="Back">
             <ArrowLeft size={20} />
           </Link>
+          <AppIcon app={app} />
           <div className="domainTitle">
             <h1>{app.name}</h1>
             <small>

@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Sign-in Codes',
   description:
     'Finds one-time sign-in and verification codes, shows them at the top of the message, and can tidy them away once they expire.',
+  icon: 'key',
   version: '1.0.0',
   events: ['mail.received', 'panel'],
   gate: true,

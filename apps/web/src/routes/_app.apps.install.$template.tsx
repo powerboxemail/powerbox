@@ -6,6 +6,7 @@ import { api } from '../mail-api'
 import { EVENT_TEXT, type AppDetail, type AppsOverview, type Mode, type Permission } from '../apps-model'
 import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, SettingsForm } from '../ui/apps'
 import { toast } from '../ui/toast'
+import { AppIcon } from '../ui/app-icon'
 
 export const Route = createFileRoute('/_app/apps/install/$template')({
   loader: async ({ params }) => {
@@ -45,6 +46,7 @@ function InstallPage() {
           <Link to="/apps" className="button ghost icon" aria-label="Back">
             <ArrowLeft size={20} />
           </Link>
+          <AppIcon app={template} />
           <div className="domainTitle">
             <h1>{template.name}</h1>
             <small>{template.events.map((e) => EVENT_TEXT[e]).join(' · ')}</small>

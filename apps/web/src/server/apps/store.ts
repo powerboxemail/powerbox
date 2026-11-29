@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Store } from '@powerbox/storage'
 import {
   EVENTS,
+  ICONS,
   MODES,
   PERMISSIONS,
   type AppContext,
@@ -94,6 +95,8 @@ export const manifestSchema = z
     id: z.string().regex(slug, 'Use lowercase letters, digits and dashes for the app id.'),
     name: z.string().trim().min(1).max(60),
     description: z.string().trim().max(600).default(''),
+    // A wrong icon name shouldn't fail an app; it falls back to the default.
+    icon: z.enum(ICONS).optional().catch(undefined),
     version: z.string().max(20).default('1.0.0'),
     events: z.array(z.enum(EVENTS)).min(1).max(EVENTS.length),
     gate: z.boolean().optional(),

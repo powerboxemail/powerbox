@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Newsletter Digest',
   description:
     'Moves newsletters and promotions out of your inbox and sends you one short summary of them each day.',
+  icon: 'newspaper',
   version: '1.0.0',
   events: ['mail.received', 'schedule', 'command'],
   schedule: { every: 15 },

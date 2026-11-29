@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Business Auto-reply',
   description:
     'Answers customer email from your website, documents and past corrections. Starts by writing drafts for you to check; in Autopilot it replies on its own to the questions it is confident about, and flags the rest.',
+  icon: 'reply',
   version: '1.0.0',
   events: ['mail.received', 'panel', 'command'],
   permissions: [

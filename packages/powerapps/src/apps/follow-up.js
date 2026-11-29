@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Follow-up Reminders',
   description:
     'Watches the mail you send and reminds you when nobody has replied after a few days. Track every sent message, or only the ones you pick.',
+  icon: 'clock',
   version: '1.0.0',
   events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel'],
   schedule: { every: 60 },
