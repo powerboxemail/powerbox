@@ -4400,10 +4400,13 @@ kbd,
     max-width: none;
   }
 }
+/* A span, so it must undo .navItem span's flex: 1 and text truncation. */
+.navItem .domainFavicon,
 .domainFavicon {
   display: inline-grid;
   place-items: center;
-  flex-shrink: 0;
+  flex: none;
+  overflow: visible;
 }
 .domainFavicon img {
   display: block;
