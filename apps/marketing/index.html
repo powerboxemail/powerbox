@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#365eaa" />
+    <meta
+      name="description"
+      content="A private inbox for the domains you own. Tour Powerbox and see how it runs on your Cloudflare account."
+    />
+    <title>Powerbox — A place for your mail</title>
+    <link rel="icon" href="/powerbox.svg" />
+  </head>
+  <body>
+    <a class="skip" href="#tour">Skip to the demo</a>
+    <main>
+      <div class="sky">
+        <header>
+          <a class="brand" href="#top"
+            ><img src="/powerbox.svg" alt="" />Powerbox</a
+          >
+          <nav class="wideNav" aria-label="Main">
+            <a href="#tour">Product tour</a
+            ><a href="#architecture">Architecture</a>
+          </nav>
+          <a class="source" href="https://github.com/abura1han/powerbox"
+            >GitHub ↗</a
+          >
+          <div id="mobile-nav"></div>
+        </header>
+        <section class="intro" id="top">
+          <h1>A place for<br /><em>your mail.</em></h1>
+          <p>
+            All your domains, one private inbox.<br />Hosted on your own
+            Cloudflare account.
+          </p>
+          <a class="cta" href="#tour"
+            >Explore the demo <span aria-hidden="true">↓</span></a
+          ><small class="accessNote"
+            >Live workspace · Whitelisted access only</small
+          >
+        </section>
+      </div>
+      <section id="tour" aria-label="Powerbox product tour">
+        <div id="product-tour"></div>
+        <noscript
+          ><p>Powerbox brings your domains together in one inbox.</p>
+          <img
+            width="100%"
+            src="../../assets/screenshots/inbox-desktop.png"
+            alt="Powerbox inbox and a client conversation"
+        /></noscript>
+      </section>
+      <section id="architecture">
+        <h2>Where your <em>mail lives.</em></h2>
+        <p class="architecture-intro">
+          From delivery to storage, it runs in your Cloudflare account.
+        </p>
+        <div class="network">
+          <div class="station routing">
+            <span class="glyph" aria-hidden="true">✉</span>
+            <h3>Email Routing</h3>
+            <p>Receives mail for your domain</p>
+          </div>
+          <div class="station worker">
+            <span class="glyph" aria-hidden="true"
+              ><img src="/powerbox.svg" alt=""
+            /></span>
+            <h3>Workers</h3>
+            <p>Runs your inbox</p>
+          </div>
+          <div class="branches">
+            <div class="station">
+              <span class="glyph database" aria-hidden="true"><i></i></span>
+              <div>
+                <h3>D1</h3>
+                <p>Indexes messages for search</p>
+              </div>
+            </div>
+            <div class="station">
+              <span class="glyph bucket" aria-hidden="true"><i></i></span>
+              <div>
+                <h3>R2</h3>
+                <p>Stores originals and attachments</p>
+              </div>
+            </div>
+            <div class="station">
+              <span class="glyph" aria-hidden="true">↗</span>
+              <div>
+                <h3>Email Sending</h3>
+                <p>Delivers your replies</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="access">
+        <div>
+          <h2>An inbox of <em>your own.</em></h2>
+          <p>
+            Deploy Powerbox on your Cloudflare account. Only your configured owner email can sign in.
+          </p>
+        </div>
+        <a
+          class="secondary"
+          href="https://github.com/abura1han/powerbox/blob/main/docs/deployment.md"
+          >Set up Powerbox ↗</a
+        >
+      </section>
+    </main>
+    <footer>
+      <a class="brand" href="#top"><img src="/powerbox.svg" alt="" />Powerbox</a
+      ><a href="https://github.com/abura1han/powerbox">Source on GitHub ↗</a>
+    </footer>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
