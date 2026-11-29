@@ -24,11 +24,10 @@ export function DomainIcon({
       {state !== 'ok' && <Globe size={size} />}
       {state !== 'missing' && (
         <img
-          src={'/api/favicon?' + new URLSearchParams({ domain })}
+          src={'/api/favicon?' + new URLSearchParams({ domain, v: '2' })}
           alt=""
           width={size}
           height={size}
-          loading="lazy"
           decoding="async"
           hidden={state !== 'ok'}
           onLoad={() => {
