@@ -3166,7 +3166,9 @@ select:focus {
     right: 0;
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    /* One equal column per tab, however many there are. */
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     height: var(--tabbar);
     padding: 0 0.25rem var(--safe-b);
     background: color-mix(in oklch, var(--surface) 90%, transparent);
