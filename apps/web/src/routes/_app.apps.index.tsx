@@ -3,11 +3,12 @@ import { Button } from '@ui-sdk/react/button'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
-import { Blocks, ChevronRight, MessageSquareCode, Plus, ShieldAlert, Sparkles, Trash2 } from 'lucide-react'
+import { Blocks, ChevronRight, MessageSquareCode, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../mail-api'
-import { EVENT_TEXT, MODE_TEXT, type AppsOverview } from '../apps-model'
+import { MODE_TEXT, type AppsOverview, type TemplateSummary } from '../apps-model'
 import { scopeText } from '../ui/apps'
+import { AppIcon } from '../ui/app-icon'
 import { ago } from '../ui/data'
 import { toast } from '../ui/toast'
 
@@ -60,7 +61,10 @@ function WorkspaceSettings({ overview }: { overview: AppsOverview }) {
   }
   return (
     <section className="card">
-      <h2>Workspace</h2>
+      <div>
+        <h2>Workspace</h2>
+        <p className="hint">Shared by every app.</p>
+      </div>
       <form
         className="settingsForm"
         onSubmit={(e) => {
@@ -113,6 +117,16 @@ function WorkspaceSettings({ overview }: { overview: AppsOverview }) {
   )
 }
 
+/** The few things worth knowing about a template before opening it. */
+function traits(t: TemplateSummary) {
+  const out: string[] = []
+  if (t.gate) out.push('Before the inbox')
+  if (t.events.includes('schedule')) out.push('Scheduled')
+  if (t.permissions.includes('ai')) out.push('Uses AI')
+  if (t.permissions.includes('mail.send')) out.push('Can reply')
+  return out
+}
+
 function AppsPage() {
   const overview = Route.useLoaderData()
   const router = useRouter()
@@ -120,130 +134,180 @@ function AppsPage() {
   useEffect(() => setPaused(overview.config.paused), [overview])
   const installed = new Set(overview.apps.map((a) => a.template).filter(Boolean))
   const gallery = overview.templates.filter((t) => !installed.has(t.id))
+  const iconOf = (id: string | null) => overview.apps.find((a) => a.id === id)
   return (
     <div className="settingsPage">
       <header className="paneHeader">
         <div className="paneTitle">
           <h1>Apps</h1>
+          <Link to="/apps/build" search={{}} className="button primary appsBuild">
+            <Sparkles size={16} /> <span>Build an app</span>
+          </Link>
         </div>
-        <Link to="/apps/build" search={{}} className="button primary">
-          <Sparkles size={16} /> Build an app
-        </Link>
       </header>
-      <div className="settingsBody">
+      <div className="settingsBody appsBody">
         <Missing bindings={overview.bindings} />
         <section className="card">
           <div className="cardHead">
             <div>
-              <h2>
-                <Blocks size={18} /> Your apps
-              </h2>
+              <h2>Your apps</h2>
               <p className="hint">
-                Apps run in their own sandboxed Workers on your Cloudflare account. They can only do what you allow, for the addresses you choose.
+                Each runs in its own sandboxed Worker on your Cloudflare account, and only does what you allow.
               </p>
             </div>
-            <Field className="settingRow pauseSwitch">
-              <FieldLabel>{paused ? 'All apps paused' : 'Apps running'}</FieldLabel>
-              <Switch
-                checked={!paused}
-                onCheckedChange={async (on) => {
-                  setPaused(!on)
-                  try {
-                    await api('apps/config', { paused: !on })
-                    toast(on ? 'Apps are running again' : 'All apps paused', { type: 'success' })
-                    await router.invalidate()
-                  } catch (e) {
-                    setPaused(on)
-                    toast((e as Error).message, { type: 'error' })
-                  }
-                }}
-              >
-                <SwitchThumb />
-              </Switch>
-            </Field>
+            {overview.apps.length > 0 && (
+              <Field className="settingRow pauseSwitch">
+                <FieldLabel>{paused ? 'All paused' : 'Running'}</FieldLabel>
+                <Switch
+                  checked={!paused}
+                  onCheckedChange={async (on) => {
+                    setPaused(!on)
+                    try {
+                      await api('apps/config', { paused: !on })
+                      toast(on ? 'Apps are running again' : 'All apps paused', { type: 'success' })
+                      await router.invalidate()
+                    } catch (e) {
+                      setPaused(on)
+                      toast((e as Error).message, { type: 'error' })
+                    }
+                  }}
+                >
+                  <SwitchThumb />
+                </Switch>
+              </Field>
+            )}
           </div>
           {overview.apps.length ? (
-            <ul className="domainList">
+            <ul className="appList" data-paused={paused || undefined}>
               {overview.apps.map((a) => (
                 <li key={a.id}>
-                  <Link to="/apps/$app" params={{ app: a.id }} className="domainRow">
-                    <span className="domainIcon">{a.gate ? <ShieldAlert size={18} /> : <Blocks size={18} />}</span>
-                    <span className="domainMain">
+                  <Link to="/apps/$app" params={{ app: a.id }} className="appRow">
+                    <AppIcon app={a} />
+                    <span className="appRowMain">
                       <b>{a.name}</b>
                       <small>
-                        {scopeText(a.addresses)} · {a.stats.events} runs, {a.stats.applied} changes this week
-                        {a.lastRunAt ? ' · last ran ' + ago(a.lastRunAt) : ''}
+                        {scopeText(a.addresses)} · {a.stats.events} {a.stats.events === 1 ? 'run' : 'runs'} this week
+                        {a.lastRunAt ? ' · ' + ago(a.lastRunAt) : ''}
                       </small>
                     </span>
-                    <span className="domainStates">
+                    <span className="appRowStates">
                       {a.lastError && a.failures > 0 && (
                         <span className="status" data-state="action">
                           Failing
                         </span>
                       )}
-                      <span className="status" data-state={a.mode === 'off' ? undefined : 'ready'}>
-                        {MODE_TEXT[a.mode].label}
+                      <span className="status" data-state={paused || a.mode === 'off' ? undefined : 'ready'}>
+                        {paused ? 'Paused' : MODE_TEXT[a.mode].label}
                       </span>
                     </span>
-                    <ChevronRight size={18} aria-hidden="true" />
+                    <ChevronRight size={18} className="appRowChevron" aria-hidden="true" />
                   </Link>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="hint">No apps yet. Install one below, or describe the app you want and the builder writes it.</p>
+            <div className="appsEmpty">
+              <span className="appsEmptyIcon">
+                <Blocks size={24} />
+              </span>
+              <b>No apps yet</b>
+              <p className="hint">Add one below, or describe what you want and the builder writes it.</p>
+            </div>
           )}
         </section>
 
         {overview.builds.length > 0 && (
           <section className="card">
-            <h2>
-              <MessageSquareCode size={18} /> In the builder
-            </h2>
-            <ul className="domainList">
-              {overview.builds.map((b) => (
-                <li key={b.id} className="buildRow">
-                  <Link to="/apps/build" search={{ id: b.id }} className="domainRow">
-                    <span className="domainMain">
-                      <b>{b.title}</b>
-                      <small>{b.appId ? 'Editing ' + b.appId : 'New app'} · {ago(b.updatedAt)}</small>
-                    </span>
-                    <ChevronRight size={18} aria-hidden="true" />
-                  </Link>
-                  <Button
-                    className="ghost icon"
-                    aria-label={'Discard ' + b.title}
-                    onClick={async () => {
-                      await api('builder/delete', { id: b.id })
-                      await router.invalidate()
-                    }}
-                  >
-                    <Trash2 size={16} />
-                  </Button>
-                </li>
-              ))}
+            <div>
+              <h2>In the builder</h2>
+              <p className="hint">Conversations you can pick up where you left off.</p>
+            </div>
+            <ul className="appList">
+              {overview.builds.map((b) => {
+                const app = iconOf(b.appId)
+                return (
+                  <li key={b.id} className="appRowWithAction">
+                    <Link to="/apps/build" search={{ id: b.id }} className="appRow">
+                      {app ? (
+                        <AppIcon app={app} />
+                      ) : (
+                        <span className="appIcon draft" aria-hidden="true">
+                          <MessageSquareCode size={20} />
+                        </span>
+                      )}
+                      <span className="appRowMain">
+                        <b className="clamp2">{b.title}</b>
+                        <small>
+                          {app ? 'Editing ' + app.name : 'New app'} · {ago(b.updatedAt)}
+                        </small>
+                      </span>
+                      <ChevronRight size={18} className="appRowChevron" aria-hidden="true" />
+                    </Link>
+                    <Button
+                      className="ghost icon"
+                      aria-label={'Discard ' + b.title}
+                      onClick={async () => {
+                        await api('builder/delete', { id: b.id })
+                        await router.invalidate()
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </Button>
+                  </li>
+                )
+              })}
             </ul>
           </section>
         )}
 
-        {gallery.length > 0 && (
-          <section className="card">
-            <h2>
-              <Plus size={18} /> Add an app
-            </h2>
-            <ul className="gallery">
-              {gallery.map((t) => (
-                <li key={t.id}>
-                  <Link to="/apps/install/$template" params={{ template: t.id }} className="galleryItem">
+        <section className="appsDiscover">
+          <div>
+            <h2>Add an app</h2>
+            <p className="hint">Ready-made apps you can try in Dry run first, so nothing changes until you’re happy.</p>
+          </div>
+          <ul className="gallery">
+            {gallery.map((t) => (
+              <li key={t.id}>
+                <Link to="/apps/install/$template" params={{ template: t.id }} className="galleryItem">
+                  <span className="galleryHead">
+                    <AppIcon app={t} />
                     <b>{t.name}</b>
-                    <span>{t.description}</span>
-                    <small>{t.events.map((e) => EVENT_TEXT[e]).join(' · ')}</small>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+                  </span>
+                  <span className="galleryText">{t.description}</span>
+                  <span className="galleryFoot">
+                    {traits(t).map((x) => (
+                      <em key={x} className="galleryTag">
+                        {x}
+                      </em>
+                    ))}
+                    <span className="galleryAdd">
+                      <Plus size={15} /> Add
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+            <li>
+              <Link to="/apps/build" search={{}} className="galleryItem galleryBuild">
+                <span className="galleryHead">
+                  <span className="appIcon draft" aria-hidden="true">
+                    <Sparkles size={20} />
+                  </span>
+                  <b>Build your own</b>
+                </span>
+                <span className="galleryText">
+                  Describe what you want in plain words, like “star mail from my accountant”, and the builder writes and tests
+                  the app for you.
+                </span>
+                <span className="galleryFoot">
+                  <span className="galleryAdd">
+                    Start building <ChevronRight size={15} />
+                  </span>
+                </span>
+              </Link>
+            </li>
+          </ul>
+        </section>
 
         <WorkspaceSettings overview={overview} />
       </div>

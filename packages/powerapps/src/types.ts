@@ -46,6 +46,43 @@ export const HANDLERS: Record<EventName, string> = {
 export const MODES = ['off', 'dry-run', 'draft', 'autopilot'] as const
 export type Mode = (typeof MODES)[number]
 
+/** Icons an app can show beside its name in Powerbox. */
+export const ICONS = [
+  'archive',
+  'at-sign',
+  'bell',
+  'bot',
+  'briefcase',
+  'calendar',
+  'chart',
+  'clock',
+  'code',
+  'eye',
+  'file',
+  'filter',
+  'flag',
+  'globe',
+  'heart',
+  'inbox',
+  'key',
+  'link',
+  'lock',
+  'message',
+  'newspaper',
+  'receipt',
+  'reply',
+  'search',
+  'send',
+  'shield',
+  'sparkles',
+  'star',
+  'tag',
+  'users',
+  'wallet',
+  'zap',
+] as const
+export type Icon = (typeof ICONS)[number]
+
 export type SettingField = {
   key: string
   label: string
@@ -77,6 +114,8 @@ export type Manifest = {
   id: string
   name: string
   description: string
+  /** Shown beside the name; one of `ICONS`. */
+  icon?: Icon
   version: string
   events: EventName[]
   /**

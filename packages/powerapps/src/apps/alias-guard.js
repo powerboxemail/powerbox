@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Alias Guard',
   description:
     'For catch-all domains: give every website its own address, like shop-name@your.domain. Alias Guard remembers who each alias belongs to and warns you when someone else starts using it, which usually means it leaked or was sold.',
+  icon: 'at-sign',
   version: '1.0.0',
   events: ['mail.received', 'panel', 'command'],
   permissions: ['mail.organize', 'mail.annotate', 'storage', 'notify'],

@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Receipts & Invoices',
   description:
     'Spots receipts and invoices, reads the vendor, amount and date with Workers AI, and keeps a ledger you can export as CSV. Sends a monthly summary.',
+  icon: 'receipt',
   version: '1.0.0',
   events: ['mail.received', 'schedule', 'command', 'panel'],
   schedule: { every: 360 },

@@ -10,6 +10,7 @@ export const manifest = {
   id: 'my-app', // lowercase letters, digits and dashes
   name: 'My App',
   description: 'One or two sentences the owner reads before installing.',
+  icon: 'tag',
   version: '1.0.0',
   events: ['mail.received'],
   permissions: ['mail.read', 'mail.organize'],
@@ -30,6 +31,7 @@ export default {
 | Field         | Meaning                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`          | Unique slug: `^[a-z][a-z0-9-]{1,39}$`.                                                                                          |
+| `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
 | `events`      | Any of `mail.received`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`. Export the matching handler for each. |
 | `gate`        | `true` runs `onMail` before the message reaches the inbox. Gate apps get about 4 seconds; keep them fast.                      |
 | `permissions` | What the app may do. Powerbox refuses everything else.                                                                         |

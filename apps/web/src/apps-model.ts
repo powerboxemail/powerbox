@@ -2,6 +2,7 @@ import type {
   Card,
   Command,
   EventName,
+  Icon,
   Manifest,
   Mode,
   Permission,
@@ -9,12 +10,13 @@ import type {
   Tone,
 } from '@powerbox/powerapps'
 
-export type { Card, Command, EventName, Manifest, Mode, Permission, SettingField, Tone }
+export type { Card, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone }
 
 export type AppSummary = {
   id: string
   name: string
   description: string
+  icon: Icon | null
   template: string | null
   version: number
   appVersion: string
@@ -36,6 +38,7 @@ export type TemplateSummary = {
   id: string
   name: string
   description: string
+  icon: Icon | null
   events: EventName[]
   gate: boolean
   permissions: Permission[]

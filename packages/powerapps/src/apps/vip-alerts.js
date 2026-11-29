@@ -8,6 +8,7 @@ export const manifest = {
   name: 'VIP Alerts',
   description:
     'Stars mail from the people who matter and alerts you right away, in Powerbox and optionally on Telegram, Slack, Discord or any webhook.',
+  icon: 'star',
   version: '1.0.0',
   events: ['mail.received'],
   permissions: ['mail.organize', 'notify'],

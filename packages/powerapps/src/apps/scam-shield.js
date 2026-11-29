@@ -8,6 +8,7 @@ export const manifest = {
   name: 'Scam Shield',
   description:
     'Checks every message before it reaches your inbox for spoofing, look-alike domains, mismatched links and payment pressure. Risky mail goes to Quarantine with an explanation.',
+  icon: 'shield',
   version: '1.0.0',
   events: ['mail.received', 'panel'],
   gate: true,
