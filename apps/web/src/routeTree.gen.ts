@@ -13,12 +13,14 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppComposeRouteImport } from './routes/_app.compose'
+import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as PrintThreadRouteImport } from './routes/print.$thread'
 import { Route as AppAppsIndexRouteImport } from './routes/_app.apps.index'
 import { Route as AppAppsAppRouteImport } from './routes/_app.apps.$app'
 import { Route as AppAppsBuildRouteImport } from './routes/_app.apps.build'
 import { Route as AppMailFolderRouteImport } from './routes/_app.mail.$folder'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app.settings.index'
+import { Route as AppSettingsSectionRouteImport } from './routes/_app.settings.$section'
 import { Route as AppAppsInstallTemplateRouteImport } from './routes/_app.apps.install.$template'
 import { Route as AppMailFolderThreadRouteImport } from './routes/_app.mail.$folder.$thread'
 import { Route as AppSettingsAccountsAccountRouteImport } from './routes/_app.settings.accounts.$account'
@@ -43,6 +45,11 @@ const LoginRoute = LoginRouteImport.update({
 const AppComposeRoute = AppComposeRouteImport.update({
   id: '/compose',
   path: '/compose',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
 const PrintThreadRoute = PrintThreadRouteImport.update({
@@ -71,9 +78,14 @@ const AppMailFolderRoute = AppMailFolderRouteImport.update({
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
-  id: '/settings/',
-  path: '/settings/',
-  getParentRoute: () => AppRoute,
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsSectionRoute = AppSettingsSectionRouteImport.update({
+  id: '/$section',
+  path: '/$section',
+  getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppAppsInstallTemplateRoute = AppAppsInstallTemplateRouteImport.update({
   id: '/apps/install/$template',
@@ -87,35 +99,37 @@ const AppMailFolderThreadRoute = AppMailFolderThreadRouteImport.update({
 } as any)
 const AppSettingsAccountsAccountRoute =
   AppSettingsAccountsAccountRouteImport.update({
-    id: '/settings/accounts/$account',
-    path: '/settings/accounts/$account',
-    getParentRoute: () => AppRoute,
+    id: '/accounts/$account',
+    path: '/accounts/$account',
+    getParentRoute: () => AppSettingsRoute,
   } as any)
 const AppSettingsAccountsNewRoute = AppSettingsAccountsNewRouteImport.update({
-  id: '/settings/accounts/new',
-  path: '/settings/accounts/new',
-  getParentRoute: () => AppRoute,
+  id: '/accounts/new',
+  path: '/accounts/new',
+  getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsDomainsDomainRoute =
   AppSettingsDomainsDomainRouteImport.update({
-    id: '/settings/domains/$domain',
-    path: '/settings/domains/$domain',
-    getParentRoute: () => AppRoute,
+    id: '/domains/$domain',
+    path: '/domains/$domain',
+    getParentRoute: () => AppSettingsRoute,
   } as any)
 const AppSettingsDomainsNewRoute = AppSettingsDomainsNewRouteImport.update({
-  id: '/settings/domains/new',
-  path: '/settings/domains/new',
-  getParentRoute: () => AppRoute,
+  id: '/domains/new',
+  path: '/domains/new',
+  getParentRoute: () => AppSettingsRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/compose': typeof AppComposeRoute
+  '/settings': typeof AppSettingsRouteWithChildren
   '/print/$thread': typeof PrintThreadRoute
   '/apps/$app': typeof AppAppsAppRoute
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
+  '/settings/$section': typeof AppSettingsSectionRoute
   '/apps/': typeof AppAppsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -133,6 +147,7 @@ export interface FileRoutesByTo {
   '/apps/$app': typeof AppAppsAppRoute
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
+  '/settings/$section': typeof AppSettingsSectionRoute
   '/apps': typeof AppAppsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -148,10 +163,12 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/compose': typeof AppComposeRoute
+  '/_app/settings': typeof AppSettingsRouteWithChildren
   '/print/$thread': typeof PrintThreadRoute
   '/_app/apps/$app': typeof AppAppsAppRoute
   '/_app/apps/build': typeof AppAppsBuildRoute
   '/_app/mail/$folder': typeof AppMailFolderRouteWithChildren
+  '/_app/settings/$section': typeof AppSettingsSectionRoute
   '/_app/apps/': typeof AppAppsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -167,10 +184,12 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/compose'
+    | '/settings'
     | '/print/$thread'
     | '/apps/$app'
     | '/apps/build'
     | '/mail/$folder'
+    | '/settings/$section'
     | '/apps/'
     | '/settings/'
     | '/apps/install/$template'
@@ -188,6 +207,7 @@ export interface FileRouteTypes {
     | '/apps/$app'
     | '/apps/build'
     | '/mail/$folder'
+    | '/settings/$section'
     | '/apps'
     | '/settings'
     | '/apps/install/$template'
@@ -202,10 +222,12 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/_app/compose'
+    | '/_app/settings'
     | '/print/$thread'
     | '/_app/apps/$app'
     | '/_app/apps/build'
     | '/_app/mail/$folder'
+    | '/_app/settings/$section'
     | '/_app/apps/'
     | '/_app/settings/'
     | '/_app/apps/install/$template'
@@ -253,6 +275,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppComposeRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/print/$thread': {
       id: '/print/$thread'
       path: '/print/$thread'
@@ -290,10 +319,17 @@ declare module '@tanstack/react-router' {
     }
     '/_app/settings/': {
       id: '/_app/settings/'
-      path: '/settings'
+      path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof AppSettingsIndexRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/$section': {
+      id: '/_app/settings/$section'
+      path: '/$section'
+      fullPath: '/settings/$section'
+      preLoaderRoute: typeof AppSettingsSectionRouteImport
+      parentRoute: typeof AppSettingsRoute
     }
     '/_app/apps/install/$template': {
       id: '/_app/apps/install/$template'
@@ -311,34 +347,56 @@ declare module '@tanstack/react-router' {
     }
     '/_app/settings/accounts/$account': {
       id: '/_app/settings/accounts/$account'
-      path: '/settings/accounts/$account'
+      path: '/accounts/$account'
       fullPath: '/settings/accounts/$account'
       preLoaderRoute: typeof AppSettingsAccountsAccountRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/accounts/new': {
       id: '/_app/settings/accounts/new'
-      path: '/settings/accounts/new'
+      path: '/accounts/new'
       fullPath: '/settings/accounts/new'
       preLoaderRoute: typeof AppSettingsAccountsNewRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/domains/$domain': {
       id: '/_app/settings/domains/$domain'
-      path: '/settings/domains/$domain'
+      path: '/domains/$domain'
       fullPath: '/settings/domains/$domain'
       preLoaderRoute: typeof AppSettingsDomainsDomainRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/domains/new': {
       id: '/_app/settings/domains/new'
-      path: '/settings/domains/new'
+      path: '/domains/new'
       fullPath: '/settings/domains/new'
       preLoaderRoute: typeof AppSettingsDomainsNewRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof AppSettingsRoute
     }
   }
 }
+
+interface AppSettingsRouteChildren {
+  AppSettingsSectionRoute: typeof AppSettingsSectionRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+  AppSettingsAccountsAccountRoute: typeof AppSettingsAccountsAccountRoute
+  AppSettingsAccountsNewRoute: typeof AppSettingsAccountsNewRoute
+  AppSettingsDomainsDomainRoute: typeof AppSettingsDomainsDomainRoute
+  AppSettingsDomainsNewRoute: typeof AppSettingsDomainsNewRoute
+}
+
+const AppSettingsRouteChildren: AppSettingsRouteChildren = {
+  AppSettingsSectionRoute: AppSettingsSectionRoute,
+  AppSettingsIndexRoute: AppSettingsIndexRoute,
+  AppSettingsAccountsAccountRoute: AppSettingsAccountsAccountRoute,
+  AppSettingsAccountsNewRoute: AppSettingsAccountsNewRoute,
+  AppSettingsDomainsDomainRoute: AppSettingsDomainsDomainRoute,
+  AppSettingsDomainsNewRoute: AppSettingsDomainsNewRoute,
+}
+
+const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
+  AppSettingsRouteChildren,
+)
 
 interface AppMailFolderRouteChildren {
   AppMailFolderThreadRoute: typeof AppMailFolderThreadRoute
@@ -354,30 +412,22 @@ const AppMailFolderRouteWithChildren = AppMailFolderRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppComposeRoute: typeof AppComposeRoute
+  AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppAppsAppRoute: typeof AppAppsAppRoute
   AppAppsBuildRoute: typeof AppAppsBuildRoute
   AppMailFolderRoute: typeof AppMailFolderRouteWithChildren
   AppAppsIndexRoute: typeof AppAppsIndexRoute
-  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
   AppAppsInstallTemplateRoute: typeof AppAppsInstallTemplateRoute
-  AppSettingsAccountsAccountRoute: typeof AppSettingsAccountsAccountRoute
-  AppSettingsAccountsNewRoute: typeof AppSettingsAccountsNewRoute
-  AppSettingsDomainsDomainRoute: typeof AppSettingsDomainsDomainRoute
-  AppSettingsDomainsNewRoute: typeof AppSettingsDomainsNewRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppComposeRoute: AppComposeRoute,
+  AppSettingsRoute: AppSettingsRouteWithChildren,
   AppAppsAppRoute: AppAppsAppRoute,
   AppAppsBuildRoute: AppAppsBuildRoute,
   AppMailFolderRoute: AppMailFolderRouteWithChildren,
   AppAppsIndexRoute: AppAppsIndexRoute,
-  AppSettingsIndexRoute: AppSettingsIndexRoute,
   AppAppsInstallTemplateRoute: AppAppsInstallTemplateRoute,
-  AppSettingsAccountsAccountRoute: AppSettingsAccountsAccountRoute,
-  AppSettingsAccountsNewRoute: AppSettingsAccountsNewRoute,
-  AppSettingsDomainsDomainRoute: AppSettingsDomainsDomainRoute,
-  AppSettingsDomainsNewRoute: AppSettingsDomainsNewRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
