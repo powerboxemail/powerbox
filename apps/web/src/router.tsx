@@ -1,5 +1,6 @@
 import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
+import { NotFound, RouteError } from './ui/route-error'
 
 /** Set by the server (server/csp.ts); the browser reads TanStack's meta tag. */
 const nonce = () =>
@@ -17,6 +18,9 @@ export function getRouter() {
     defaultPreloadStaleTime: 30_000,
     defaultPendingMs: 150,
     defaultPendingMinMs: 200,
+    // A page that fails shows its error in place; the app around it stays.
+    defaultErrorComponent: RouteError,
+    defaultNotFoundComponent: NotFound,
   })
 }
 declare module '@tanstack/react-router' {

@@ -54,7 +54,7 @@ npm run setup:local
 npm run dev
 ```
 
-Open <http://localhost:3000> and choose **First install? Set up workspace**. Sign up with the owner email and setup key from `apps/web/.env`. A simulated domain, `powerbox.test`, is ready for you to add addresses to.
+Open <http://localhost:3000/setup> and sign up with the owner email and setup key from `apps/web/.env`. A simulated domain, `powerbox.test`, is ready for you to add addresses to.
 
 Next steps:
 

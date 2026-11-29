@@ -64,7 +64,7 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     // App pages: every script carries this response's nonce, and the policy
     // allows nothing else to run. Each response gets a fresh nonce.
     const nonces = new Set<string>()
-    for (const path of ['/', '/login', '/login']) {
+    for (const path of ['/', '/login', '/login', '/setup', '/reset-password']) {
       const page = await mf.dispatchFetch(origin + path)
       const html = await page.text()
       const policy = page.headers.get('content-security-policy') || ''
@@ -81,7 +81,10 @@ test('production Worker sessions protect address, mail, draft and attachment ope
         assert.ok(tag.includes(`nonce="${nonce}"`), path + ': ' + tag)
       assert.ok(html.includes(`property="csp-nonce" content="${nonce}"`))
     }
-    assert.equal(nonces.size, 3)
+    assert.equal(nonces.size, 5)
+    const status = async () =>
+      (await (await req('auth/setup-status')).json()).done
+    assert.equal(await status(), false)
     const password = crypto.randomUUID()
     const signup = { email: owner, name: 'Owner', password }
     assert.equal((await req('auth/sign-up/email', signup)).status, 403)
@@ -111,6 +114,75 @@ test('production Worker sessions protect address, mail, draft and attachment ope
       .join('; ')
     assert.ok(cookie)
     assert.equal((await req('session')).status, 200)
+
+    // Setup closes once the owner exists, even with the right key.
+    assert.equal(await status(), true)
+    assert.equal(
+      (await req('auth/sign-up/email', signup, { 'x-powerbox-setup': setup }))
+        .status,
+      409,
+    )
+
+    // A forgotten password: the owner email and setup key set a new one,
+    // and every session ends.
+    const fresh = crypto.randomUUID()
+    const recover = (body: object) => req('auth/recover', body)
+    assert.equal(
+      (
+        await recover({
+          email: owner,
+          setupKey: setup + 'x',
+          newPassword: fresh,
+        })
+      ).status,
+      403,
+    )
+    assert.equal(
+      (
+        await recover({
+          email: 'other@example.net',
+          setupKey: setup,
+          newPassword: fresh,
+        })
+      ).status,
+      403,
+    )
+    assert.equal(
+      (await recover({ email: owner, setupKey: setup, newPassword: 'short' }))
+        .status,
+      400,
+    )
+    assert.equal(
+      (await recover({ email: owner, setupKey: setup, newPassword: fresh }))
+        .status,
+      200,
+    )
+    assert.equal((await req('session')).status, 401)
+    assert.equal(
+      (await req('auth/sign-in/email', { email: owner, password })).status,
+      401,
+    )
+    const again = await req('auth/sign-in/email', {
+      email: owner,
+      password: fresh,
+    })
+    assert.equal(again.status, 200)
+    cookie = again.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ')
+    assert.equal((await req('session')).status, 200)
+    // Five attempts per address every 15 minutes, right or wrong.
+    assert.equal(
+      (await recover({ email: owner, setupKey: 'nope', newPassword: fresh }))
+        .status,
+      403,
+    )
+    assert.equal(
+      (await recover({ email: owner, setupKey: setup, newPassword: fresh }))
+        .status,
+      429,
+    )
     const address = 'hello@example.com'
     assert.equal(
       (await req('address', { address }, { origin: 'https://other.example' }))
@@ -177,7 +249,10 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     const act = async (input: Record<string, unknown>) => {
       const res = await req('act', input)
       assert.equal(res.status, 200, await res.clone().text())
-      return (await res.json()) as { changed: number; undo: Record<string, unknown>[] }
+      return (await res.json()) as {
+        changed: number
+        undo: Record<string, unknown>[]
+      }
     }
     const threads = [items[0].thread_id]
     const trashed = await act({ action: 'trash', threads })
@@ -188,10 +263,14 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     assert.equal(inTrash.items[0].count, 1)
     for (const step of trashed.undo) await act(step)
     assert.equal(
-      ((await (await req('messages')).json()) as { items: unknown[] }).items.length,
+      ((await (await req('messages')).json()) as { items: unknown[] }).items
+        .length,
       1,
     )
-    assert.equal((await req('act', { action: 'nonsense', threads })).status, 400)
+    assert.equal(
+      (await req('act', { action: 'nonsense', threads })).status,
+      400,
+    )
     const forward = (await (
       await req('draft/new', { parent: items[0].id, mode: 'forward' })
     ).json()) as {
@@ -202,17 +281,24 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     }
     assert.equal(forward.subject, 'Fwd: Receipt')
     assert.equal(forward.forward, items[0].id)
-    assert.deepEqual(forward.attachments.map((a) => a.name), ['invoice.txt'])
+    assert.deepEqual(
+      forward.attachments.map((a) => a.name),
+      ['invoice.txt'],
+    )
     assert.equal((await req('draft/delete', { id: forward.id })).status, 200)
-    const source = await req('original?view=1&id=' + encodeURIComponent(items[0].id))
+    const source = await req(
+      'original?view=1&id=' + encodeURIComponent(items[0].id),
+    )
     assert.match(source.headers.get('content-type') || '', /^text\/plain/)
     assert.match(source.headers.get('content-security-policy') || '', /sandbox/)
     assert.match(await source.text(), /Message-ID: <receipt@example.net>/)
     await act({ action: 'block', pattern: 'sender@example.net' })
     assert.deepEqual(
-      ((await (await req('blocked')).json()) as { items: { pattern: string }[] }).items.map(
-        (b) => b.pattern,
-      ),
+      (
+        (await (await req('blocked')).json()) as {
+          items: { pattern: string }[]
+        }
+      ).items.map((b) => b.pattern),
       ['sender@example.net'],
     )
     await act({ action: 'unblock', pattern: 'sender@example.net' })

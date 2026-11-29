@@ -108,18 +108,46 @@ export function ComposeDock({ session }: { session: Session }) {
     query.addEventListener('change', change)
     return () => query.removeEventListener('change', change)
   }, [])
-  if (!open.length) return null
+  const dock = useRef<HTMLDivElement>(null)
+  const any = open.length > 0
+  // A phone's keyboard covers the bottom of the page without resizing it.
+  // Fit the full-screen draft to the part that's still visible.
+  useEffect(() => {
+    const view = window.visualViewport
+    const el = dock.current
+    if (!narrow || !view || !el) return
+    const fit = () => {
+      el.style.setProperty('--view-top', view.offsetTop + 'px')
+      el.style.setProperty('--view-height', view.height + 'px')
+      el.toggleAttribute(
+        'data-keyboard',
+        window.innerHeight - view.height > 120,
+      )
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => {
+      view.removeEventListener('resize', fit)
+      view.removeEventListener('scroll', fit)
+      el.style.removeProperty('--view-top')
+      el.style.removeProperty('--view-height')
+      el.removeAttribute('data-keyboard')
+    }
+  }, [narrow, any])
+  if (!any) return null
   // On a phone one draft fills the screen; the others wait as chips.
   const front = narrow
     ? [...open].reverse().find((d) => !d.minimized)
     : undefined
   return (
-    <div className="dock" data-narrow={narrow || undefined}>
+    <div ref={dock} className="dock" data-narrow={narrow || undefined}>
       {open.map((d) => (
         <ComposeWindow
           key={d.id}
           id={d.id}
           minimized={narrow ? d.id !== front?.id : d.minimized}
+          narrow={narrow}
           session={session}
         />
       ))}
@@ -128,18 +156,27 @@ export function ComposeDock({ session }: { session: Session }) {
 }
 
 /** A reply or forward written inside its conversation, with a way out to the dock. */
-export function InlineCompose({ id, session }: { id: string; session: Session }) {
+export function InlineCompose({
+  id,
+  session,
+}: {
+  id: string
+  session: Session
+}) {
   return <ComposeWindow id={id} minimized={false} session={session} embedded />
 }
 
 function ComposeWindow({
   id,
   minimized,
+  narrow = false,
   session,
   embedded = false,
 }: {
   id: string
   minimized: boolean
+  /** Full screen on a phone: the formatting bar sits above Send. */
+  narrow?: boolean
   session: Session
   /** Shown inside its conversation instead of the dock. */
   embedded?: boolean
@@ -165,6 +202,7 @@ function ComposeWindow({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const html = useRef('')
   const version = useRef(0)
   const inline = useRef(new Set<string>())
@@ -423,7 +461,9 @@ function ComposeWindow({
     if (!embedded || !draft) return
     const frame = requestAnimationFrame(() => {
       root.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-      root.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+      root.current
+        ?.querySelector<HTMLElement>('[contenteditable="true"]')
+        ?.focus()
     })
     return () => cancelAnimationFrame(frame)
   }, [embedded, !!draft])
@@ -640,6 +680,7 @@ function ComposeWindow({
               return uploadId ? '/api/upload?id=' + uploadId : null
             }}
             onFiles={(files) => void attach(files)}
+            toolbarHost={narrow && !embedded ? toolbarHost : null}
           />
           {(attachments.some((a) => !inline.current.has(a.id)) ||
             uploading.length > 0) && (
@@ -733,64 +774,67 @@ function ComposeWindow({
               )}
             </div>
           )}
-          <footer className="composeFoot">
-            <Button
-              type="submit"
-              className="primary"
-              data-agent-confirm="Send this email"
-              title={sendKeys ? `Send (${format(sendKeys)})` : 'Send'}
-              disabled={!!busy || !session.addresses.length}
-            >
-              <Send size={16} />
-              <span>{busy === 'send' ? 'Sending…' : 'Send'}</span>
-            </Button>
-            <label
-              className="button ghost icon"
-              title="Attach files"
-              aria-label="Attach files"
-            >
-              <Paperclip size={18} />
-              <input
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  const files = [...(e.target.files ?? [])]
-                  e.target.value = ''
-                  void attach(files)
-                }}
-              />
-            </label>
-            <span className="grow" />
-            {confirmDiscard ? (
-              <span className="confirmInline">
-                Discard this draft?
-                <Button
-                  className="ghost danger small"
-                  disabled={!!busy}
-                  onClick={() => void discard()}
-                >
-                  Discard
-                </Button>
-                <Button
-                  className="ghost small"
-                  onClick={() => setConfirmDiscard(false)}
-                >
-                  Keep
-                </Button>
-              </span>
-            ) : (
+          <div className="composeActions">
+            <div ref={setToolbarHost} className="toolbarHost" />
+            <footer className="composeFoot">
               <Button
-                className="ghost icon danger"
-                aria-label="Discard draft"
-                title="Discard draft"
-                disabled={!!busy}
-                onClick={() => setConfirmDiscard(true)}
+                type="submit"
+                className="primary"
+                data-agent-confirm="Send this email"
+                title={sendKeys ? `Send (${format(sendKeys)})` : 'Send'}
+                disabled={!!busy || !session.addresses.length}
               >
-                <Trash2 size={17} />
+                <Send size={16} />
+                <span>{busy === 'send' ? 'Sending…' : 'Send'}</span>
               </Button>
-            )}
-          </footer>
+              <label
+                className="button ghost icon"
+                title="Attach files"
+                aria-label="Attach files"
+              >
+                <Paperclip size={18} />
+                <input
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])]
+                    e.target.value = ''
+                    void attach(files)
+                  }}
+                />
+              </label>
+              <span className="grow" />
+              {confirmDiscard ? (
+                <span className="confirmInline">
+                  Discard this draft?
+                  <Button
+                    className="ghost danger small"
+                    disabled={!!busy}
+                    onClick={() => void discard()}
+                  >
+                    Discard
+                  </Button>
+                  <Button
+                    className="ghost small"
+                    onClick={() => setConfirmDiscard(false)}
+                  >
+                    Keep
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  className="ghost icon danger"
+                  aria-label="Discard draft"
+                  title="Discard draft"
+                  disabled={!!busy}
+                  onClick={() => setConfirmDiscard(true)}
+                >
+                  <Trash2 size={17} />
+                </Button>
+              )}
+            </footer>
+          </div>
         </form>
       )}
     </section>

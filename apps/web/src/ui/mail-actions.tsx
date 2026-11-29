@@ -42,6 +42,7 @@ import {
   ChevronRight,
   Clock,
   Code,
+  Download,
   Forward,
   Inbox,
   MailOpen,
@@ -635,6 +636,15 @@ export function useMailActions() {
         )
       return null
     }
+    if (value === 'download') {
+      if (subject.source) {
+        const a = document.createElement('a')
+        a.href = '/api/original?' + new URLSearchParams({ id: subject.source })
+        a.download = ''
+        a.click()
+      }
+      return null
+    }
     if (value === 'source') {
       if (subject.source)
         window.open(
@@ -887,6 +897,11 @@ export function MailMenuItems({ subject }: { subject: MailSubject }) {
         {subject.source && (
           <Item value="source" icon={<Code size={ICON} />}>
             View source
+          </Item>
+        )}
+        {subject.source && (
+          <Item value="download" icon={<Download size={ICON} />}>
+            Download original (.eml)
           </Item>
         )}
       </MenuGroup>

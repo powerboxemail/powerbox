@@ -832,29 +832,36 @@ async function dispatch(
           ...shown.map((m) => m.id),
         )
       : []
-    const senders = [...new Set(shown.filter((m) => !m.outgoing).map((m) => m.sender.toLowerCase()))]
+    const senders = [
+      ...new Set(
+        shown.filter((m) => !m.outgoing).map((m) => m.sender.toLowerCase()),
+      ),
+    ]
     const blocked = new Set<string>()
-    for (const sender of senders) if (await isBlocked(db, sender)) blocked.add(sender)
+    for (const sender of senders)
+      if (await isBlocked(db, sender)) blocked.add(sender)
     return Response.json({
       muted: await isMuted(db, threadId),
-      items: shown.map(({ meta: _meta, raw_key: _raw, content_key: _content, ...m }) => ({
-        ...m,
-        ...m,
-        outgoing: !!m.outgoing,
-        blocked: !m.outgoing && blocked.has(m.sender.toLowerCase()),
-        labels: labelsOf(m.labels),
-        notes: notes
-          .filter((n) => n.message_id === m.id)
-          .map((n) => ({
-            id: n.id,
-            app: n.app_id,
-            appName: n.name ?? n.app_id,
-            tone: n.tone,
-            title: n.title,
-            body: n.body,
-            at: n.created_at,
-          })),
-      })),
+      items: shown.map(
+        ({ meta, raw_key: _raw, content_key: _content, ...m }) => ({
+          ...m,
+          ...peopleAndFiles(meta),
+          outgoing: !!m.outgoing,
+          blocked: !m.outgoing && blocked.has(m.sender.toLowerCase()),
+          labels: labelsOf(m.labels),
+          notes: notes
+            .filter((n) => n.message_id === m.id)
+            .map((n) => ({
+              id: n.id,
+              app: n.app_id,
+              appName: n.name ?? n.app_id,
+              tone: n.tone,
+              title: n.title,
+              body: n.body,
+              at: n.created_at,
+            })),
+        }),
+      ),
       more: rows.length > 5,
     })
   }
@@ -1141,6 +1148,40 @@ const labelsOf = (value: string | null | undefined) => {
     )
   } catch {
     return []
+  }
+}
+
+/**
+ * Who a message went to and what it carried, from its stored metadata, for
+ * the reader's details and attachment chips. Older mail without metadata
+ * gets nothing, and the reader falls back to the recipient column.
+ */
+function peopleAndFiles(meta: string | null | undefined) {
+  try {
+    const m = JSON.parse(meta || '{}') as {
+      to?: unknown
+      cc?: unknown
+      attachments?: unknown
+    }
+    const list = (v: unknown) =>
+      Array.isArray(v)
+        ? v.filter((a): a is string => typeof a === 'string').slice(0, 50)
+        : undefined
+    const files = Array.isArray(m.attachments)
+      ? m.attachments
+          .filter(
+            (a): a is { name: string; type?: unknown; size?: unknown } =>
+              !!a && typeof a === 'object' && typeof a.name === 'string',
+          )
+          .map((a) => ({
+            name: a.name,
+            type: typeof a.type === 'string' ? a.type : '',
+            size: typeof a.size === 'number' ? a.size : 0,
+          }))
+      : undefined
+    return { to: list(m.to), cc: list(m.cc), files }
+  } catch {
+    return {}
   }
 }
 

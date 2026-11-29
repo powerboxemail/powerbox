@@ -73,13 +73,16 @@ Attach your hostname to the Worker as a custom domain (Workers & Pages → power
 
 ## 6. Claim the workspace
 
-Open your URL, choose **First install? Set up workspace**, and sign up with `OWNER_EMAIL` and the setup key. Afterwards, remove the setup key so no one else can sign up:
+Open `https://your-host/setup` and sign up with `OWNER_EMAIL` and the setup key. The sign-in page doesn't link to it. Once the owner account exists, `/setup` closes and the server refuses any further sign-up.
+
+Keep the setup key: it's also how you reset a forgotten password (**Forgot password?** on the sign-in page). Resetting signs out every device. If you'd rather not keep it, delete it, and set a new one when you need to recover:
 
 ```sh
 npm run wrangler -- secret delete SETUP_KEY
+npm run wrangler -- secret put SETUP_KEY   # later, to reset your password
 ```
 
-Existing sessions and password sign-in keep working.
+Only someone who can change your Worker's secrets can set one, so recovery stays with whoever controls the deployment.
 
 ## 7. Connect your domains
 

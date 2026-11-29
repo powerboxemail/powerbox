@@ -27,11 +27,12 @@ Local data lives in `apps/web/.wrangler/` and persists between runs. Delete that
 
 ## Claim the workspace
 
-1. Open <http://localhost:3000>.
-2. Choose **First install? Set up workspace**.
-3. Enter the `OWNER_EMAIL` and `SETUP_KEY` from `apps/web/.env`, and choose a password of at least 12 characters.
+1. Open <http://localhost:3000/setup>.
+2. Enter the `OWNER_EMAIL` and `SETUP_KEY` from `apps/web/.env`, and choose a password of at least 12 characters.
 
-Each installation has exactly one owner. Only that email address can sign up, and only with the setup key.
+Each installation has exactly one owner. Only that email address can sign up, and only with the setup key. Once the owner exists, `/setup` closes.
+
+Forgot the password? Open **Forgot password?** on the sign-in page and use the same setup key.
 
 ## Add a simulated domain and address
 

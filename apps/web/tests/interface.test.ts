@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 
-test('sign-in controls are named and the first-install form is reachable', async () => {
+test('sign-in, setup and recovery forms are named and separate', async () => {
   const dom = new JSDOM('<html><body></body></html>', {
     url: 'http://localhost:3000',
   })
@@ -32,7 +32,7 @@ test('sign-in controls are named and the first-install form is reachable', async
   const { createElement } = await import('react')
   const { render, fireEvent, cleanup } = await import('@testing-library/react')
   const { createAgent } = await import('@ui-sdk/react/agent')
-  const { Login } = await import('../src/Login')
+  const { Login, Setup, ResetPassword } = await import('../src/Login')
   try {
     const agent = createAgent()
     const view = render(createElement(Login, { after: async () => {} }))
@@ -41,11 +41,35 @@ test('sign-in controls are named and the first-install form is reachable', async
     assert.ok(view.getByLabelText('Email address'))
     assert.ok(view.getByLabelText('Password'))
     assert.match(JSON.stringify(agent.snapshot()), /Sign in/)
-    fireEvent.click(
-      view.getByRole('button', { name: 'First install? Set up workspace' }),
+    // Setup lives at /setup, not behind a link on the sign-in page.
+    assert.equal(view.queryByText(/set up/i), null)
+    assert.equal(
+      view.getByRole('link', { name: 'Forgot password?' }).getAttribute('href'),
+      '/reset-password',
     )
-    assert.ok(view.getByLabelText('Installation setup key'))
-    assert.ok(view.getByRole('button', { name: 'Create owner account' }))
+    cleanup()
+
+    // With no answer from the server, setup shows its form; the server
+    // refuses a second owner either way.
+    const setup = render(createElement(Setup, { after: async () => {} }))
+    assert.ok(await setup.findByLabelText('Installation setup key'))
+    assert.ok(setup.getByRole('button', { name: 'Create owner account' }))
+    cleanup()
+
+    const reset = render(createElement(ResetPassword))
+    assert.ok(reset.getByLabelText('Owner email'))
+    assert.ok(reset.getByLabelText('Installation setup key'))
+    assert.ok(reset.getByLabelText('New password'))
+    assert.ok(reset.getByLabelText('Confirm new password'))
+    fireEvent.click(reset.getByRole('button', { name: 'Reset password' }))
+    // Native validation stops an empty form before it reaches the server.
+    assert.equal(
+      reset
+        .getByRole('button', { name: 'Reset password' })
+        .closest('form')!
+        .checkValidity(),
+      false,
+    )
   } catch (error) {
     if (error instanceof AggregateError) throw error.errors[0]
     throw error

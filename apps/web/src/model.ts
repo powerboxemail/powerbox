@@ -1,5 +1,8 @@
 import type { Note } from './apps-model'
 
+/** Conversations per page of a mail list. */
+export const LIST_PAGE_SIZE = 40
+
 export type Folder =
   | 'inbox'
   | 'starred'
@@ -39,6 +42,11 @@ export type Mail = {
   outgoing?: boolean
   /** In a conversation: its sender is blocked. */
   blocked?: boolean
+  /** In a conversation: who it was addressed and copied to, when known. */
+  to?: string[]
+  cc?: string[]
+  /** In a conversation: its attachments, in order, when known. */
+  files?: { name: string; type: string; size: number }[]
 }
 /** A row of the list: one conversation, shown by its newest matching message. */
 export type Conversation = Mail & {

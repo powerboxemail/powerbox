@@ -1,4 +1,5 @@
 import type { Store } from '@powerbox/storage'
+import { LIST_PAGE_SIZE } from '../model'
 
 /**
  * Mail search. A query is free text plus Gmail-style operators:
@@ -220,7 +221,7 @@ export type ConversationRow = Omit<SearchRow, 'unread' | 'starred'> & {
 
 const COLUMNS_SQL =
   'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,m.snoozed_until'
-export const PAGE_SIZE = 40
+export const PAGE_SIZE = LIST_PAGE_SIZE
 
 /** One page of a folder's conversations, filtered by a search query, newest first. */
 export async function searchMessages(
@@ -266,9 +267,7 @@ export async function searchMessages(
     max(coalesce(m.woke_at, m.created_at)) OVER (PARTITION BY m.thread_id) listed_at,
     min(m.snoozed_until) OVER (PARTITION BY m.thread_id) wakes_at`
   const order =
-    folder === 'snoozed'
-      ? 'wakes_at ASC, id DESC'
-      : 'listed_at DESC, id DESC'
+    folder === 'snoozed' ? 'wakes_at ASC, id DESC' : 'listed_at DESC, id DESC'
   const rows = q.match
     ? await db.all<SearchRow>(
         `SELECT * FROM (SELECT ${COLUMNS_SQL}, ${window}
@@ -289,7 +288,11 @@ export async function searchMessages(
   // Highlights only work in a plain query on the index, so they're fetched
   // for this page's rows afterwards.
   if (q.match && page.length) {
-    const hits = await db.all<{ id: string; hit_subject: string; hit_body: string }>(
+    const hits = await db.all<{
+      id: string
+      hit_subject: string
+      hit_body: string
+    }>(
       `SELECT messages_fts.id id,
         highlight(messages_fts,1,char(2),char(3)) hit_subject,
         snippet(messages_fts,5,char(2),char(3),'…',18) hit_body

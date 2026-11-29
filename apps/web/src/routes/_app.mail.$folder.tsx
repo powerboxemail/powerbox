@@ -472,6 +472,146 @@ function useListShortcuts({
   }
 }
 
+type SwipeChoice = { value: string; label: string }
+/** Right: the folder's main move, or read/unread where there is none. */
+function swipeRight(m: Conversation): SwipeChoice {
+  const primary = primaryAction(m.folder)
+  if (primary) return { value: primary.value, label: primary.label }
+  return m.unread
+    ? { value: 'read', label: 'Mark as read' }
+    : { value: 'unread', label: 'Mark as unread' }
+}
+/** Left: Trash, or Delete forever in Trash. Mail being sent can't go. */
+function swipeLeft(m: Conversation): SwipeChoice | null {
+  if (m.folder === 'outbox') return null
+  return m.folder === 'trash'
+    ? { value: 'delete', label: 'Delete forever' }
+    : { value: 'trash', label: 'Trash' }
+}
+
+/**
+ * Swiping a row on a touch screen: right for the folder's main move, left
+ * for Trash, past a third of the row. One listener serves the whole list
+ * and moves the row itself, so it follows the finger without re-rendering.
+ * Mouse and pen are left alone; they have the row's buttons.
+ */
+function useRowSwipe(
+  list: React.RefObject<HTMLUListElement | null>,
+  items: Conversation[],
+  run: (choice: SwipeChoice, m: Conversation) => Promise<void>,
+) {
+  const latest = useRef({ items, run })
+  latest.current = { items, run }
+  useEffect(() => {
+    const ul = list.current
+    if (!ul) return
+    type Swipe = {
+      li: HTMLElement
+      row: HTMLElement
+      m: Conversation
+      pointer: number
+      x: number
+      y: number
+      dx: number
+      width: number
+      active: boolean
+    }
+    let swipe: Swipe | null = null
+    const clear = (s: Swipe) => {
+      s.row.style.transform = ''
+      s.row.style.transition = ''
+      delete s.li.dataset.swipe
+      delete s.li.dataset.swipeLabel
+      s.li.removeAttribute('data-swipe-armed')
+    }
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || !e.isPrimary) return
+      const target = e.target as Element
+      if (target.closest('.rowCheck, .rowActions')) return
+      const row = target.closest<HTMLElement>('[data-row]')
+      const li = row?.closest<HTMLElement>('.rowItem')
+      if (!row || !li) return
+      const index = [...ul.querySelectorAll('[data-row]')].indexOf(row)
+      const m = latest.current.items[index]
+      if (!m) return
+      swipe = {
+        li,
+        row,
+        m,
+        pointer: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        dx: 0,
+        width: row.offsetWidth,
+        active: false,
+      }
+    }
+    const move = (e: PointerEvent) => {
+      const s = swipe
+      if (!s || e.pointerId !== s.pointer) return
+      const dx = e.clientX - s.x
+      const dy = e.clientY - s.y
+      if (!s.active) {
+        // Scrolling the list wins; only a clearly sideways drag swipes.
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+          swipe = null
+          return
+        }
+        if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+        s.active = true
+        s.row.style.transition = 'none'
+        try {
+          s.row.setPointerCapture(e.pointerId)
+        } catch {
+          // Capture is a nicety; the swipe works without it.
+        }
+      }
+      const choice = dx > 0 ? swipeRight(s.m) : swipeLeft(s.m)
+      // Nothing that way: the row only gives a little.
+      s.dx = choice ? dx : dx / 6
+      s.row.style.transform = `translateX(${s.dx}px)`
+      s.li.dataset.swipe = dx > 0 ? 'right' : 'left'
+      s.li.dataset.swipeLabel = choice?.label ?? ''
+      s.li.toggleAttribute(
+        'data-swipe-armed',
+        !!choice && Math.abs(s.dx) > s.width / 3,
+      )
+    }
+    const up = async (e: PointerEvent) => {
+      const s = swipe
+      if (!s || e.pointerId !== s.pointer) return
+      swipe = null
+      if (!s.active) return
+      // The lifted finger mustn't also open the conversation.
+      const swallow = (c: Event) => {
+        c.preventDefault()
+        c.stopPropagation()
+      }
+      ul.addEventListener('click', swallow, { capture: true, once: true })
+      setTimeout(() => ul.removeEventListener('click', swallow, true), 400)
+      const choice = s.dx > 0 ? swipeRight(s.m) : swipeLeft(s.m)
+      s.row.style.transition = 'transform 0.2s ease'
+      if (e.type === 'pointerup' && choice && Math.abs(s.dx) > s.width / 3) {
+        s.row.style.transform = `translateX(${Math.sign(s.dx) * s.width}px)`
+        await latest.current.run(choice, s.m)
+      }
+      // Still here (it stayed in this folder, or a dialog was cancelled).
+      s.row.style.transform = ''
+      setTimeout(() => clear(s), 200)
+    }
+    ul.addEventListener('pointerdown', down)
+    ul.addEventListener('pointermove', move)
+    ul.addEventListener('pointerup', up)
+    ul.addEventListener('pointercancel', up)
+    return () => {
+      ul.removeEventListener('pointerdown', down)
+      ul.removeEventListener('pointermove', move)
+      ul.removeEventListener('pointerup', up)
+      ul.removeEventListener('pointercancel', up)
+    }
+  }, [list, items.length > 0])
+}
+
 function MailList() {
   const { folder } = Route.useParams()
   const search = Route.useSearch()
@@ -552,6 +692,9 @@ function MailList() {
     setChosen,
     perform,
   })
+  useRowSwipe(list, items, (choice, m) =>
+    perform(choice.value, rowsSubject([m], folder)),
+  )
   const everywhere = searched === 'all'
   const primary = primaryAction(selection.folder)
   const emptyTrash = async () => {
