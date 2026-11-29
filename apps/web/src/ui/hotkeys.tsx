@@ -20,6 +20,10 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: '?',
     meta: { name: 'Keyboard shortcuts', group: 'General' },
   },
+  'app.sidebar': {
+    hotkey: '[',
+    meta: { name: 'Collapse / expand sidebar', group: 'General' },
+  },
   'go.inbox': {
     hotkey: ['G', 'I'],
     meta: { name: 'Go to Inbox', group: 'Navigation' },

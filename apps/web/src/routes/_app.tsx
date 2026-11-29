@@ -11,17 +11,19 @@ import {
 import { Button } from '@ui-sdk/react/button'
 import {
   Blocks,
-  Globe,
   Inbox as Inboxes,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RotateCw,
   Settings2,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '../mail-api'
 import { Brand, LogoMark } from '../ui/brand'
+import { DomainIcon } from '../ui/domain-icon'
 import { folders, groupByDomain, initials, loadSession } from '../ui/data'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { toast, Toasts } from '../ui/toast'
@@ -165,11 +167,53 @@ function useLiveRefresh() {
   }, [router])
 }
 
+/* Sidebar: collapsed to the icon rail on wide screens by choice, and always
+   between the phone and desktop breakpoints. */
+const COLLAPSED = 'powerbox.sidebar.collapsed'
+const TABLET = '(max-width: 1100px)'
+
+function useSidebar() {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(COLLAPSED) === '1'
+    } catch {
+      return false
+    }
+  })
+  const tablet = useSyncExternalStore(
+    (onChange) => {
+      const query = matchMedia(TABLET)
+      query.addEventListener('change', onChange)
+      return () => query.removeEventListener('change', onChange)
+    },
+    () => matchMedia(TABLET).matches,
+  )
+  const toggle = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(COLLAPSED, c ? '0' : '1')
+      } catch {
+        // Private mode: the choice lasts until reload.
+      }
+      return !c
+    })
+  return { collapsed, rail: collapsed || tablet, tablet, toggle }
+}
+
 function Shell() {
   const { session } = Route.useRouteContext()
   const navigate = useNavigate()
   useCountSync()
   useLiveRefresh()
+  const sidebar = useSidebar()
+  const keys = useAppHotkeys()
+  const sidebarKey = keys['app.sidebar'].hotkey
+  useHotkey(sidebarKey, sidebar.toggle, {
+    enabled: useShortcutOn('app.sidebar') && !sidebar.tablet,
+  })
+  const sidebarLabel =
+    (sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar') +
+    ` (${[sidebarKey].flat().join(' then ')})`
   const counts = useCounts()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const scope = useRouterState({
@@ -204,6 +248,7 @@ function Shell() {
   return (
     <div
       className="app"
+      data-rail={sidebar.rail || undefined}
       data-composing={composing || undefined}
       data-reading={reading || undefined}
       data-settings={
@@ -211,9 +256,33 @@ function Shell() {
       }
     >
       <aside className="sidebar">
-        <Link to="/mail/$folder" params={{ folder: 'inbox' }} className="home">
-          <Brand size={26} />
-        </Link>
+        <div className="sidebarHead">
+          <Link
+            to="/mail/$folder"
+            params={{ folder: 'inbox' }}
+            className="home"
+          >
+            <Brand size={26} />
+          </Link>
+          {!sidebar.tablet && (
+            <Button
+              className="ghost icon sidebarToggle"
+              aria-label={
+                sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+              }
+              aria-keyshortcuts={[sidebarKey].flat().join(' ')}
+              aria-expanded={!sidebar.collapsed}
+              title={sidebarLabel}
+              onClick={sidebar.toggle}
+            >
+              {sidebar.collapsed ? (
+                <PanelLeftOpen size={18} />
+              ) : (
+                <PanelLeftClose size={18} />
+              )}
+            </Button>
+          )}
+        </div>
         <Button className="primary composeButton" onClick={startCompose}>
           <Pencil size={17} />
           <span>Compose</span>
@@ -262,7 +331,7 @@ function Shell() {
                   data-current={scope === '@' + domain.name || undefined}
                   title={domain.name}
                 >
-                  <Globe size={18} />
+                  <DomainIcon domain={domain.name} />
                   <span>{domain.name}</span>
                   {attention && (
                     <i className="attention" aria-label="Setup needed" />

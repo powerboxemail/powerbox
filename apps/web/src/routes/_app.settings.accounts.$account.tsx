@@ -25,6 +25,7 @@ import {
   Unplug,
   Wand2,
 } from 'lucide-react'
+import { DomainIcon } from '../ui/domain-icon'
 import { useEffect, useState } from 'react'
 import type { AccountDetail, Check, Readiness } from '../model'
 import { api } from '../mail-api'
@@ -423,7 +424,7 @@ function AccountPage() {
                     className="domainRow"
                   >
                     <span className="domainIcon">
-                      <Globe size={18} />
+                      <DomainIcon domain={name} />
                     </span>
                     <span className="domainMain">
                       <b>{name}</b>

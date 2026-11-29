@@ -425,10 +425,21 @@ select:focus {
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
+.sidebarHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 1rem;
+}
 .home {
-  padding: 0.35rem 0.6rem 1rem;
+  padding: 0.35rem 0.6rem;
   text-decoration: none;
   border-radius: 10px;
+}
+.sidebarToggle {
+  flex-shrink: 0;
+  color: var(--text-2);
 }
 .composeButton {
   min-height: 46px;
@@ -2539,54 +2550,61 @@ select:focus {
   }
 }
 
-/* Tablet: icon rail */
+/* Icon rail: chosen on wide screens, always on tablets (see useSidebar) */
+.app[data-rail] {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+.app[data-rail] .sidebar {
+  align-items: center;
+  padding-inline: 0.6rem;
+}
+.app[data-rail]
+  :is(
+    .inboxNav,
+    .wordmark,
+    .navItem span,
+    .composeButton span,
+    .accountEmail,
+    .sidebar .account .avatar
+  ) {
+  display: none;
+}
+.app[data-rail] .sidebarHead {
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.app[data-rail] .home {
+  padding: 0.35rem 0;
+}
+.app[data-rail] .composeButton {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+}
+.app[data-rail] .navItem {
+  position: relative;
+  width: 48px;
+  justify-content: center;
+  padding: 0;
+}
+.app[data-rail] .navItem .count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 17px;
+  font-size: 0.65rem;
+}
+.app[data-rail] .account {
+  padding: 0;
+  justify-content: center;
+}
+.app[data-rail] .sidebarFoot {
+  width: 100%;
+  justify-items: center;
+}
 @media (max-width: 1100px) {
-  .app {
-    grid-template-columns: 76px minmax(0, 1fr);
-  }
-  .sidebar {
-    align-items: center;
-    padding-inline: 0.6rem;
-  }
-  .inboxNav,
-  .wordmark,
-  .navItem span,
-  .composeButton span,
-  .accountEmail,
-  .sidebar .account .avatar {
-    display: none;
-  }
-  .home {
-    padding: 0.35rem 0 1rem;
-  }
-  .composeButton {
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    justify-content: center;
-  }
-  .navItem {
-    position: relative;
-    width: 48px;
-    justify-content: center;
-    padding: 0;
-  }
-  .navItem .count {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    min-width: 18px;
-    height: 17px;
-    font-size: 0.65rem;
-  }
-  .account {
-    padding: 0;
-    justify-content: center;
-  }
-  .sidebarFoot {
-    width: 100%;
-    justify-items: center;
-  }
   .mailView {
     grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
   }
@@ -2594,7 +2612,8 @@ select:focus {
 
 /* Phone: app layout */
 @media (max-width: 760px) {
-  .app {
+  .app,
+  .app[data-rail] {
     grid-template-columns: minmax(0, 1fr);
   }
   .phoneOnly {
@@ -3881,7 +3900,11 @@ kbd,
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--text-2);
-  font: 0.8rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    0.8rem/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -4017,7 +4040,11 @@ kbd,
   color: var(--text-2);
 }
 .codeEditor {
-  font: 0.8rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  font:
+    0.8rem/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace !important;
   white-space: pre;
   tab-size: 2;
 }
@@ -4147,7 +4174,7 @@ kbd,
 .mailMenu {
   min-width: 240px;
 }
-[data-slot='menu-sub-trigger'],
+[data-slot='menu-content'] [data-slot='menu-trigger'],
 [data-slot='menu-checkbox-item'] {
   display: flex;
   align-items: center;
@@ -4160,8 +4187,8 @@ kbd,
   cursor: pointer;
   outline: none;
 }
-[data-slot='menu-sub-trigger'][data-highlighted],
-[data-slot='menu-sub-trigger'][data-open],
+[data-slot='menu-content'] [data-slot='menu-trigger'][data-highlighted],
+[data-slot='menu-content'] [data-slot='menu-trigger'][data-open],
 [data-slot='menu-checkbox-item'][data-highlighted] {
   background: var(--hover);
 }
@@ -4372,4 +4399,17 @@ kbd,
     padding: 0;
     max-width: none;
   }
+}
+.domainFavicon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.domainFavicon img {
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.domainFavicon img[hidden] {
+  display: none;
 }

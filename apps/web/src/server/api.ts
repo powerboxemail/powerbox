@@ -61,6 +61,7 @@ import {
   type AccountRow,
 } from './accounts'
 import { relayEndpoint } from './relay'
+import { favicon } from './favicon'
 import { cloud, listAccounts, subdomainPattern } from './cloudflare'
 import {
   changeConfiguration,
@@ -313,6 +314,8 @@ async function dispatch(
       cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
     })
   }
+  if (path === '/api/favicon' && get)
+    return favicon((await domainRow(url.searchParams.get('domain') || '')).name)
   if (path === '/api/domain' && get) {
     let row = await domainRow(url.searchParams.get('name') || '')
     if (url.searchParams.get('check') === '1' || !row.checked_at) {
