@@ -3,114 +3,204 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#365eaa" />
+    <title>Powerbox — Self-hosted email inbox on your Cloudflare account</title>
     <meta
       name="description"
-      content="A private inbox for the domains you own. Tour Powerbox and see how it runs on your Cloudflare account."
+      content="Powerbox is a free, open-source email inbox for the domains you own. It runs on your own Cloudflare account: no mail server to run, and no one else holding your mail."
     />
-    <title>Powerbox — A place for your mail</title>
-    <link rel="icon" href="/powerbox.svg" />
+    <link rel="canonical" href="__SITE_URL__/" />
+    <meta name="theme-color" content="#345da1" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/powerbox.svg" type="image/svg+xml" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Powerbox" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:title" content="Powerbox — Own your inbox" />
+    <meta
+      property="og:description"
+      content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
+    />
+    <meta property="og:image" content="__SITE_URL__/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Own your inbox: Powerbox, an open-source inbox that runs on your Cloudflare account"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Powerbox — Own your inbox" />
+    <meta
+      name="twitter:description"
+      content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
+    />
+    <meta name="twitter:image" content="__SITE_URL__/og.jpg" />
+
+    <link rel="preload" href="/airmail.jpg" as="image" fetchpriority="high" />
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <a class="skip" href="#tour">Skip to the demo</a>
-    <main>
-      <div class="sky">
-        <header>
-          <a class="brand" href="#top"
-            ><img src="/powerbox.svg" alt="" />Powerbox</a
-          >
-          <nav class="wideNav" aria-label="Main">
-            <a href="#tour">Product tour</a
-            ><a href="#architecture">Architecture</a>
-          </nav>
-          <a class="source" href="https://github.com/abura1han/powerbox"
-            >GitHub ↗</a
-          >
-          <div id="mobile-nav"></div>
-        </header>
-        <section class="intro" id="top">
-          <h1>A place for<br /><em>your mail.</em></h1>
-          <p>
-            All your domains, one private inbox.<br />Hosted on your own
-            Cloudflare account.
-          </p>
-          <a class="cta" href="#tour"
-            >Explore the demo <span aria-hidden="true">↓</span></a
-          ><small class="accessNote"
-            >Live workspace · Whitelisted access only</small
-          >
-        </section>
-      </div>
-      <section id="tour" aria-label="Powerbox product tour">
-        <div id="product-tour"></div>
-        <noscript
-          ><p>Powerbox brings your domains together in one inbox.</p>
-          <img
-            width="100%"
-            src="../../assets/screenshots/inbox-desktop.png"
-            alt="Powerbox inbox and a client conversation"
-        /></noscript>
-      </section>
-      <section id="architecture">
-        <h2>Where your <em>mail lives.</em></h2>
-        <p class="architecture-intro">
-          From delivery to storage, it runs in your Cloudflare account.
-        </p>
-        <div class="network">
-          <div class="station routing">
-            <span class="glyph" aria-hidden="true">✉</span>
-            <h3>Email Routing</h3>
-            <p>Receives mail for your domain</p>
-          </div>
-          <div class="station worker">
-            <span class="glyph" aria-hidden="true"
-              ><img src="/powerbox.svg" alt=""
-            /></span>
-            <h3>Workers</h3>
-            <p>Runs your inbox</p>
-          </div>
-          <div class="branches">
-            <div class="station">
-              <span class="glyph database" aria-hidden="true"><i></i></span>
-              <div>
-                <h3>D1</h3>
-                <p>Indexes messages for search</p>
-              </div>
-            </div>
-            <div class="station">
-              <span class="glyph bucket" aria-hidden="true"><i></i></span>
-              <div>
-                <h3>R2</h3>
-                <p>Stores originals and attachments</p>
-              </div>
-            </div>
-            <div class="station">
-              <span class="glyph" aria-hidden="true">↗</span>
-              <div>
-                <h3>Email Sending</h3>
-                <p>Delivers your replies</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="access">
-        <div>
-          <h2>An inbox of <em>your own.</em></h2>
-          <p>
-            Deploy Powerbox on your Cloudflare account. Only your configured owner email can sign in.
-          </p>
-        </div>
-        <a
-          class="secondary"
-          href="https://github.com/abura1han/powerbox/blob/main/docs/deployment.md"
-          >Set up Powerbox ↗</a
+    <a class="skip" href="#tour">Skip to the product tour</a>
+    <div class="sky">
+      <header class="masthead">
+        <a class="brand" href="#top" aria-label="Powerbox home"
+          ><img src="/powerbox.svg" alt="" width="29" height="32" />Powerbox</a
         >
+        <nav class="wideNav" aria-label="Main">
+          <a href="#tour">Tour</a><a href="#powerapps">Powerapps</a
+          ><a href="#how">How it works</a><a href="#faq">FAQ</a>
+        </nav>
+        <a class="source" href="https://github.com/abura1han/powerbox"
+          ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"
+            /></svg
+          >GitHub</a
+        >
+        <div id="mobile-nav"></div>
+      </header>
+      <section class="intro" id="top" aria-labelledby="hero-title">
+        <h1 id="hero-title">Own your <em>inbox.</em></h1>
+        <p class="lede">
+          Powerbox is a free, open-source inbox for the domains you own. It
+          runs entirely on your Cloudflare account, so there’s no mail server to look after
+          and no one else holding your mail.
+        </p>
+        <div class="actions">
+          <a
+            class="button primary"
+            href="https://github.com/abura1han/powerbox/blob/main/docs/deployment.md"
+            >Deploy your own <span aria-hidden="true">↗</span></a
+          >
+          <a class="button ghost" href="#tour"
+            >Take the tour <span aria-hidden="true">↓</span></a
+          >
+        </div>
+      </section>
+    </div>
+
+    <main>
+      <section id="tour" aria-label="Product tour">
+        <div id="product-tour"></div>
+        <noscript>
+          <p class="noscript">
+            Turn on JavaScript to see the product tour, or
+            <a href="https://github.com/abura1han/powerbox">read about Powerbox on GitHub</a>.
+          </p>
+        </noscript>
+      </section>
+
+      <section id="phones" class="sky-band" aria-labelledby="phones-title">
+        <div id="phones-root"></div>
+      </section>
+
+      <section id="powerapps" aria-labelledby="powerapps-title">
+        <div id="powerapps-root"></div>
+      </section>
+
+      <section id="everyday" aria-labelledby="everyday-title">
+        <div id="everyday-root"></div>
+      </section>
+
+      <section id="how" aria-labelledby="how-title">
+        <header class="center-head" data-reveal>
+          <h2 id="how-title">Everything runs <em>in your account.</em></h2>
+          <p class="section-lede">
+            Powerbox is a single Cloudflare Worker. Follow a message from the
+            moment it’s sent to you: every stop is a service on your own
+            account.
+          </p>
+        </header>
+        <ol class="route" data-reveal>
+          <li>
+            <span class="stop" aria-hidden="true">1</span>
+            <h3>Email Routing</h3>
+            <p>Accepts mail for your domains and hands it to the Worker.</p>
+          </li>
+          <li>
+            <span class="stop" aria-hidden="true">2</span>
+            <h3>Workers</h3>
+            <p>Runs Powerbox: files each message, runs your apps, serves the inbox.</p>
+          </li>
+          <li>
+            <span class="stop" aria-hidden="true">3</span>
+            <h3>D1 and R2</h3>
+            <p>D1 indexes messages for search. A private R2 bucket keeps originals and attachments.</p>
+          </li>
+          <li>
+            <span class="stop" aria-hidden="true">4</span>
+            <h3>Email Sending</h3>
+            <p>Signs your replies with DKIM and delivers them from your domain.</p>
+          </li>
+        </ol>
+        <div class="postcard" data-reveal>
+          <div class="postcard-message">
+            <h3>Try it on your laptop <em>first.</em></h3>
+            <p>
+              Wrangler simulates the database, storage and mail, so you don’t
+              need a Cloudflare account to look around. All you need is Node
+              22.21 or later.
+            </p>
+          </div>
+          <div class="postcard-address">
+            <span class="postcard-stamp" aria-hidden="true"
+              ><img src="/powerbox.svg" alt="" width="29" height="32"
+            /></span>
+            <pre aria-label="Commands to run Powerbox locally"><code><span>git clone https://github.com/abura1han/powerbox</span>
+<span>cd powerbox &amp;&amp; npm ci</span>
+<span>npm run setup:local</span>
+<span>npm run dev</span></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" aria-labelledby="faq-title">
+        <div class="faq-intro" data-reveal>
+          <h2 id="faq-title">Good <em>questions.</em></h2>
+          <p class="section-lede">
+            Still unsure? The
+            <a class="inline" href="https://github.com/abura1han/powerbox/tree/main/docs">docs</a>
+            cover setup, domains and every app in detail.
+          </p>
+        </div>
+        <div id="faq-root"></div>
+      </section>
+
+      <section class="closing sky-band" aria-labelledby="closing-title">
+        <div class="closing-inner" data-reveal>
+          <h2 id="closing-title">An inbox of <em>your own.</em></h2>
+          <p>
+            Follow the deployment guide, connect a domain, and your mail starts
+            arriving in an inbox only you can open.
+          </p>
+          <div class="actions">
+            <a
+              class="button primary"
+              href="https://github.com/abura1han/powerbox/blob/main/docs/deployment.md"
+              >Read the deployment guide <span aria-hidden="true">↗</span></a
+            >
+            <a class="button ghost" href="https://github.com/abura1han/powerbox"
+              >View the source <span aria-hidden="true">↗</span></a
+            >
+          </div>
+        </div>
       </section>
     </main>
+
     <footer>
-      <a class="brand" href="#top"><img src="/powerbox.svg" alt="" />Powerbox</a
-      ><a href="https://github.com/abura1han/powerbox">Source on GitHub ↗</a>
+      <div>
+        <a class="brand" href="#top"
+          ><img src="/powerbox.svg" alt="" width="29" height="32" />Powerbox</a
+        >
+        <p>An open-source inbox for the domains you own. Apache 2.0 licensed.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="https://github.com/abura1han/powerbox/tree/main/docs">Docs</a>
+        <a href="https://github.com/abura1han/powerbox/blob/main/docs/deployment.md">Deploy</a>
+        <a href="https://github.com/abura1han/powerbox/blob/main/docs/powerapps.md">Powerapps</a>
+        <a href="https://github.com/abura1han/powerbox">GitHub</a>
+      </nav>
     </footer>
     <script type="module" src="./src/main.tsx"></script>
   </body>
