@@ -46,9 +46,11 @@ import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
 import { LabelChips } from '../ui/apps'
+import { DomainIcon } from '../ui/domain-icon'
 import { ScopeMenu } from '../ui/scope'
 import {
   counterpart,
+  domainOf,
   folders,
   hue,
   initials,
@@ -744,7 +746,7 @@ function MailList() {
                         <span className="subject">
                           {d.subject || '(No subject)'}
                         </span>
-                        {manyAddresses && <span className="via">{d.from}</span>}
+                        {manyAddresses && <Via address={d.from} />}
                       </span>
                       <span className="snippet">{d.snippet}</span>
                     </span>
@@ -834,7 +836,7 @@ function MailList() {
                         {everywhere && (
                           <span className="via folderTag">{m.folder}</span>
                         )}
-                        {showVia && <span className="via">{m.address}</span>}
+                        {showVia && <Via address={m.address} />}
                         <LabelChips labels={m.labels ?? []} />
                       </span>
                       <span className="snippet">
@@ -1045,5 +1047,15 @@ function ListSkeleton() {
       </section>
       <section className="readerPane" />
     </div>
+  )
+}
+
+/** The address a conversation came in on, with its domain's favicon. */
+function Via({ address }: { address: string }) {
+  return (
+    <span className="via viaAddress" title={address}>
+      <DomainIcon domain={domainOf(address)} size={12} />
+      <span>{address}</span>
+    </span>
   )
 }

@@ -960,6 +960,23 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.messageWho .messageAddresses {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.addressWithIcon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.messageWho .addressWithIcon > span:last-child {
+  min-width: 0;
+}
+.messageWho .domainFavicon {
+  overflow: visible;
+}
 .messageHead time {
   display: inline-flex;
   align-items: center;
@@ -2087,6 +2104,17 @@ select:focus {
   font-weight: 600;
   line-height: 1.6;
 }
+.viaAddress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.viaAddress > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Domains */
 .cardHead {
@@ -2617,6 +2645,8 @@ select:focus {
   font-size: 0.65rem;
 }
 .app[data-rail] .account {
+  flex-direction: column;
+  gap: 0.25rem;
   padding: 0;
   justify-content: center;
 }

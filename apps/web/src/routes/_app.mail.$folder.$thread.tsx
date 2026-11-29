@@ -55,6 +55,7 @@ import { api } from '../mail-api'
 import { openDraft, useInlineDraft } from '../ui/compose-store'
 import { InlineCompose } from '../Compose'
 import { MessageFrame } from '../ui/message-frame'
+import { AddressWithIcon, addressesIn } from '../ui/domain-icon'
 import {
   askSnooze,
   leavesFolder,
@@ -570,11 +571,23 @@ function Reader() {
                     </em>
                   )}
                 </b>
-                <span>
-                  {open
-                    ? `${outgoing ? m.address : m.sender} → ${m.recipient}`
-                    : m.body.replace(/\s+/g, ' ').trim().slice(0, 160)}
-                </span>
+                {open ? (
+                  <span className="messageAddresses">
+                    <AddressWithIcon
+                      address={outgoing ? m.address : m.sender}
+                    />
+                    <span aria-label="to">→</span>
+                    {addressesIn(m.recipient).length > 0
+                      ? addressesIn(m.recipient).map((a) => (
+                          <AddressWithIcon key={a} address={a} />
+                        ))
+                      : m.recipient}
+                  </span>
+                ) : (
+                  <span>
+                    {m.body.replace(/\s+/g, ' ').trim().slice(0, 160)}
+                  </span>
+                )}
               </div>
             </>
           )

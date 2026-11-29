@@ -314,8 +314,18 @@ async function dispatch(
       cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
     })
   }
-  if (path === '/api/favicon' && get)
-    return favicon((await domainRow(url.searchParams.get('domain') || '')).name)
+  if (path === '/api/favicon' && get) {
+    const domain = (url.searchParams.get('domain') || '').toLowerCase()
+    // Hostnames only: no IPs, ports or single-label names like localhost.
+    if (
+      !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+        domain,
+      ) ||
+      /\.(?:local|internal|localhost)$/.test(domain)
+    )
+      throw new Problem(400, 'Invalid domain.')
+    return favicon(domain)
+  }
   if (path === '/api/domain' && get) {
     let row = await domainRow(url.searchParams.get('name') || '')
     if (url.searchParams.get('check') === '1' || !row.checked_at) {
