@@ -465,9 +465,34 @@ function useListShortcuts({
   useHotkey(keys['mail.reply'], go('reply'), { enabled: on.reply && single })
   useHotkey(keys['mail.replyAll'], go('replyAll'), { enabled: on.replyAll && single })
   useHotkey(keys['mail.forward'], go('forward'), { enabled: on.forward && single })
+  /** Arrow keys, Home and End move between rows while focus is in the list. */
+  const onKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    if (!count) return
+    const focused = [...(list.current?.querySelectorAll('[data-row]') ?? [])].findIndex(
+      (r) => r.closest('li')?.contains(e.target as Node),
+    )
+    const at = focused >= 0 ? focused : current
+    const to =
+      e.key === 'ArrowDown'
+        ? Math.min(at + 1, count - 1)
+        : e.key === 'ArrowUp'
+          ? Math.max(at - 1, 0)
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? count - 1
+              : null
+    if (to === null) return
+    e.preventDefault()
+    if (to === at) return
+    if (thread) openAt(to)
+    focusRow(to)
+  }
   return {
     cursor: current,
     setCursor,
+    onKeyDown,
     enter: () => focusRow(current >= 0 ? current : 0),
   }
 }
@@ -806,9 +831,9 @@ function MailList() {
               {folder === 'inbox' && unread > 0 && (
                 <span className="pill">{unread} new</span>
               )}
+              <ScopeMenu session={session} folder={folder} scope={search.in} />
             </div>
           )}
-          <ScopeMenu session={session} folder={folder} scope={search.in} />
           {folder !== 'drafts' && (
             <SearchBox
               key={folder + (search.in ?? '')}
@@ -862,7 +887,7 @@ function MailList() {
         )}
         {folder === 'drafts' ? (
           drafts.length ? (
-            <ul className="messageList" ref={list}>
+            <ul className="messageList" ref={list} onKeyDown={nav.onKeyDown}>
               {drafts.map((d, i) => (
                 <li key={d.id}>
                   <button
@@ -879,7 +904,9 @@ function MailList() {
                     <span className="rowMain">
                       <span className="rowTop">
                         <b className="who">
-                          {d.to ? 'To: ' + d.to : 'No recipients'}
+                          <span className="whoNames">
+                            {d.to ? 'To: ' + d.to : 'No recipients'}
+                          </span>
                         </b>
                         <time dateTime={new Date(d.updatedAt).toISOString()}>
                           {shortDate(d.updatedAt)}
@@ -910,6 +937,7 @@ function MailList() {
           <ul
             className="messageList"
             ref={list}
+            onKeyDown={nav.onKeyDown}
             data-selecting={chosen.size > 0 || undefined}
           >
             {items.map((m, i) => {
@@ -976,8 +1004,13 @@ function MailList() {
                             m.subject || '(No subject)'
                           )}
                         </span>
-                        {everywhere && (
+                        {everywhere ? (
                           <span className="via folderTag">{m.folder}</span>
+                        ) : (
+                          m.folder === 'archive' &&
+                          folder !== 'archive' && (
+                            <span className="via folderTag">Archived</span>
+                          )
                         )}
                         {showVia && <Via address={m.address} />}
                         <LabelChips labels={m.labels ?? []} />

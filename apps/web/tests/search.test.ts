@@ -125,7 +125,17 @@ test('full-text search finds mail by prefix, phrase, field and filters, and stay
         (m) => m.id,
       )
 
-    assert.deepEqual(await ids('inv'), ['invoice'], 'prefix while typing')
+    assert.deepEqual(
+      await ids('inv'),
+      ['invoice', 'newsletter'],
+      'prefix while typing; the inbox also finds archived mail',
+    )
+    assert.deepEqual(await ids('inv in:inbox'), ['invoice'], 'in:inbox only')
+    assert.deepEqual(
+      await ids('inv', 'sent' as never),
+      [],
+      'other folders stay put',
+    )
     assert.deepEqual(await ids('INVOICE march'), ['invoice'])
     assert.deepEqual(await ids('cafe'), ['café'], 'accents are folded')
     assert.deepEqual(await ids('"new café"'), ['café'], 'exact phrase')
@@ -137,7 +147,11 @@ test('full-text search finds mail by prefix, phrase, field and filters, and stay
     assert.deepEqual(await ids('has:attachment'), ['invoice'])
     assert.deepEqual(await ids('is:unread'), ['invoice'])
     assert.deepEqual(await ids('is:starred'), ['café'])
-    assert.deepEqual(await ids('invoice'), ['invoice'], 'current folder only')
+    assert.deepEqual(
+      await ids('invoice', 'archive' as never),
+      ['newsletter'],
+      'current folder only',
+    )
     assert.deepEqual(await ids('invoice in:all'), ['invoice', 'newsletter'])
     assert.deepEqual(await ids('invoice -spam in:all'), ['invoice'])
     assert.deepEqual(await ids('-invoice'), ['ops', 'café'], 'only exclusions')

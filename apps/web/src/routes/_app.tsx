@@ -403,9 +403,14 @@ function Shell() {
         {folders
           .filter(
             (f) =>
-              !['outbox', 'starred', 'quarantine', 'snoozed', 'trash'].includes(
-                f.key,
-              ),
+              ![
+                'outbox',
+                'starred',
+                'quarantine',
+                'snoozed',
+                'trash',
+                'archive',
+              ].includes(f.key),
           )
           .map(({ key, name, Icon }) => (
             <Link
