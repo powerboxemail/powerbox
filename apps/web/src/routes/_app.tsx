@@ -292,87 +292,92 @@ function Shell() {
             </Button>
           )}
         </div>
-        <Button className="primary composeButton" onClick={startCompose}>
-          <Pencil size={17} />
-          <span>Compose</span>
-        </Button>
-        <nav aria-label="Folders" className="folderNav">
-          {folders.map(({ key, name, Icon }) => (
+        {/* Only the middle scrolls; the logo and the account stay in place. */}
+        <div className="sidebarScroll">
+          <Button className="primary composeButton" onClick={startCompose}>
+            <Pencil size={17} />
+            <span>Compose</span>
+          </Button>
+          <nav aria-label="Folders" className="folderNav">
+            {folders.map(({ key, name, Icon }) => (
+              <Link
+                key={key}
+                to="/mail/$folder"
+                params={{ folder: key }}
+                search={{ in: scope }}
+                activeOptions={{ includeSearch: false }}
+                className="navItem"
+                title={name}
+              >
+                <Icon size={19} />
+                <span>{name}</span>
+                {badge(key) > 0 && <em className="count">{badge(key)}</em>}
+              </Link>
+            ))}
+          </nav>
+          <nav aria-label="Inboxes" className="inboxNav">
+            <p className="navHeading">Inboxes</p>
             <Link
-              key={key}
               to="/mail/$folder"
-              params={{ folder: key }}
-              search={{ in: scope }}
-              activeOptions={{ includeSearch: false }}
+              params={{ folder }}
+              search={{}}
               className="navItem"
-              title={name}
+              data-current={!scope || undefined}
             >
-              <Icon size={19} />
-              <span>{name}</span>
-              {badge(key) > 0 && <em className="count">{badge(key)}</em>}
+              <Inboxes size={18} />
+              <span>All inboxes</span>
+              {counts.inbox > 0 && (
+                <em className="count soft">{counts.inbox}</em>
+              )}
             </Link>
-          ))}
-        </nav>
-        <nav aria-label="Inboxes" className="inboxNav">
-          <p className="navHeading">Inboxes</p>
-          <Link
-            to="/mail/$folder"
-            params={{ folder }}
-            search={{}}
-            className="navItem"
-            data-current={!scope || undefined}
-          >
-            <Inboxes size={18} />
-            <span>All inboxes</span>
-            {counts.inbox > 0 && <em className="count soft">{counts.inbox}</em>}
-          </Link>
-          {groups.map(({ domain, identities }) => {
-            const n = unreadIn(counts, '@' + domain.name)
-            const attention =
-              domain.receiving === 'action' || domain.sending === 'action'
-            return (
-              <div key={domain.name} className="inboxGroup">
-                <Link
-                  to="/mail/$folder"
-                  params={{ folder }}
-                  search={{ in: '@' + domain.name }}
-                  className="navItem"
-                  data-current={scope === '@' + domain.name || undefined}
-                  title={domain.name}
-                >
-                  <DomainIcon domain={domain.name} />
-                  <span>{domain.name}</span>
-                  {attention && (
-                    <i className="attention" aria-label="Setup needed" />
-                  )}
-                  {n > 0 && <em className="count soft">{n}</em>}
-                </Link>
-                {identities.length > 1 &&
-                  identities.map((i) => {
-                    const m = unreadIn(counts, i.address)
-                    return (
-                      <Link
-                        key={i.address}
-                        to="/mail/$folder"
-                        params={{ folder }}
-                        search={{ in: i.address }}
-                        className="navItem sub"
-                        data-current={scope === i.address || undefined}
-                        title={i.address}
-                      >
-                        <span>{i.address.split('@')[0]}</span>
-                        {m > 0 && <em className="count soft">{m}</em>}
-                      </Link>
-                    )
-                  })}
-              </div>
-            )
-          })}
-          <Link to="/settings/domains/new" className="navItem muted">
-            <Plus size={18} />
-            <span>Connect domain</span>
-          </Link>
-        </nav>
+            {groups.map(({ domain, identities }) => {
+              const n = unreadIn(counts, '@' + domain.name)
+              const attention =
+                domain.receiving === 'action' || domain.sending === 'action'
+              return (
+                <div key={domain.name} className="inboxGroup">
+                  <Link
+                    to="/mail/$folder"
+                    params={{ folder }}
+                    search={{ in: '@' + domain.name }}
+                    className="navItem"
+                    data-current={scope === '@' + domain.name || undefined}
+                    title={domain.name}
+                  >
+                    <DomainIcon domain={domain.name} />
+                    <span>{domain.name}</span>
+                    {attention && (
+                      <i className="attention" aria-label="Setup needed" />
+                    )}
+                    {n > 0 && <em className="count soft">{n}</em>}
+                  </Link>
+                  {identities.length > 1 &&
+                    identities.map((i) => {
+                      const m = unreadIn(counts, i.address)
+                      return (
+                        <Link
+                          key={i.address}
+                          to="/mail/$folder"
+                          params={{ folder }}
+                          search={{ in: i.address }}
+                          className="navItem sub"
+                          data-current={scope === i.address || undefined}
+                          title={i.address}
+                        >
+                          <span>{i.address.split('@')[0]}</span>
+                          {m > 0 && <em className="count soft">{m}</em>}
+                        </Link>
+                      )
+                    })}
+                </div>
+              )
+            })}
+            <Link to="/settings/domains/new" className="navItem muted">
+              <Plus size={18} />
+              <span>Connect domain</span>
+            </Link>
+          </nav>
+        </div>
         <div className="sidebarFoot">
           <Link to="/apps" className="navItem" title="Apps">
             <Blocks size={19} />
