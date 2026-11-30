@@ -4,28 +4,31 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 4174 --strictPort",
-    "check": "tsc --noEmit",
+    "dev:api": "wrangler d1 migrations apply powerbox-waitlist --local && wrangler dev --port 8788",
+    "check": "tsc --noEmit && tsc --noEmit -p worker",
     "build": "tsc --noEmit && vite build && vite build --ssr src/prerender.tsx --outDir .prerender --emptyOutDir && node scripts/prerender.mjs",
     "preview": "vite preview --port 4174",
-    "test": "tsx --test tests/*.test.tsx",
-    "deploy": "npm run build && wrangler deploy"
+    "test": "tsx --test tests/*.test.tsx tests/*.test.ts",
+    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply powerbox-waitlist --remote"
   },
   "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@ui-sdk/react": "^0.1.0-beta.17",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/instrument-serif": "^5.3.0",
     "@ui-sdk/core": "^0.1.0-beta.17",
-    "@fontsource-variable/inter": "^5.3.0"
+    "@ui-sdk/react": "^0.1.0-beta.17",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "vite": "^8.4.0",
-    "typescript": "^7.0.2",
-    "tsx": "^4.23.15",
-    "jsdom": "^29.1.1",
+    "@cloudflare/workers-types": "^5.20261129.1",
     "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@types/node": "^26.6.11",
+    "jsdom": "^29.1.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
     "wrangler": "^4.168.0"
   }
 }
