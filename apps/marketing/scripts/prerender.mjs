@@ -4,9 +4,9 @@
 // engines and link previews see the whole page without running JavaScript,
 // and adds structured data, robots.txt and sitemap.xml.
 //
-// Set SITE_URL (for example https://powerbox.example) to the address the site
-// is served from. It is used for the canonical link, Open Graph URLs and the
-// sitemap; without it those stay relative and no sitemap is written.
+// SITE_URL is the address the site is served from, https://powerbox.email by
+// default. It is used for the canonical link, Open Graph URLs and the sitemap;
+// set it to an empty string to keep those relative and skip the sitemap.
 
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -16,7 +16,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const dist = path.join(root, 'dist')
 const server = path.join(root, '.prerender')
 
-const siteUrl = (process.env.SITE_URL ?? '').trim().replace(/\/+$/, '')
+const siteUrl = (process.env.SITE_URL ?? 'https://powerbox.email').trim().replace(/\/+$/, '')
 if (siteUrl && !/^https?:\/\/[^/]+$/.test(siteUrl)) {
   throw new Error(`SITE_URL should be an origin like https://powerbox.example, not "${siteUrl}"`)
 }
