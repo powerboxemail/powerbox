@@ -6,6 +6,7 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-27",
   "observability": { "enabled": true },
+  "routes": [{ "pattern": "powerbox.email", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
