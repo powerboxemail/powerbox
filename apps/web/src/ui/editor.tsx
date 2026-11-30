@@ -130,7 +130,10 @@ const PASTE_STYLES = [
 ]
 const SAFE_URL = /^(?:https?:|mailto:|tel:)/i
 const IMAGE_URL =
-  /^(?:https:\/\/|\/api\/upload\?id=[0-9a-f-]{36}$|data:image\/(?:png|gif|jpe?g|webp);base64,)/i
+  /^(?:https:\/\/|\/api\/upload\?id=[0-9a-f-]{36}$|\/api\/image\?u=[^&\s]+&s=[\w-]+$|data:image\/(?:png|gif|jpe?g|webp);base64,)/i
+/** Classes mail apps use to recognise quoted text, kept so they can fold it. */
+const QUOTE_CLASS =
+  /^\s*gmail_(?:quote|attr|quote_container)(?:\s+gmail_(?:quote|attr|quote_container))*\s*$/
 
 /**
  * Black, white and greys. Pages set these as their default text and
@@ -209,6 +212,7 @@ export function cleanHtml(html: string, strict: boolean) {
           (name === 'alt' && tag === 'img') ||
           name === 'style' ||
           (name === 'data-signature' && !strict) ||
+          (name === 'class' && !strict && QUOTE_CLASS.test(attr.value)) ||
           (!strict &&
             /^(?:align|valign|width|height|colspan|rowspan|bgcolor|color|border|cellpadding|cellspacing|dir)$/.test(
               name,

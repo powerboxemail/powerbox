@@ -15,11 +15,15 @@ const KEY = 'powerbox.compose'
 const INLINE_KEY = 'powerbox.compose.inline'
 const MAX_OPEN = 4
 const MAX_INLINE = 12
-const isId = (id: unknown) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)
-let open: OpenDraft[] = read<OpenDraft>(KEY, (d) => isId(d?.id)).slice(-MAX_OPEN)
+const isId = (id: unknown) =>
+  typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)
+let open: OpenDraft[] = read<OpenDraft>(KEY, (d) => isId(d?.id)).slice(
+  -MAX_OPEN,
+)
 let inline: InlineDraft[] = read<InlineDraft>(
   INLINE_KEY,
-  (d) => isId(d?.id) && typeof d.thread === 'string' && typeof d.after === 'string',
+  (d) =>
+    isId(d?.id) && typeof d.thread === 'string' && typeof d.after === 'string',
 ).slice(-MAX_INLINE)
 const listeners = new Set<() => void>()
 
@@ -83,13 +87,21 @@ export function openDraft(id: string) {
  * already there moves to the dock, minimised, so nothing is lost.
  */
 export function openInline(draft: InlineDraft) {
-  const previous = inline.find((d) => d.thread === draft.thread && d.id !== draft.id)
+  const previous = inline.find(
+    (d) => d.thread === draft.thread && d.id !== draft.id,
+  )
   let dock = open.filter((d) => d.id !== draft.id)
   if (previous)
-    dock = [...dock.filter((d) => d.id !== previous.id), { id: previous.id, minimized: true }].slice(-MAX_OPEN)
+    dock = [
+      ...dock.filter((d) => d.id !== previous.id),
+      { id: previous.id, minimized: true },
+    ].slice(-MAX_OPEN)
   set(
     dock,
-    [...inline.filter((d) => d.thread !== draft.thread && d.id !== draft.id), draft].slice(-MAX_INLINE),
+    [
+      ...inline.filter((d) => d.thread !== draft.thread && d.id !== draft.id),
+      draft,
+    ].slice(-MAX_INLINE),
   )
 }
 
@@ -124,7 +136,16 @@ export async function compose(
   } = {},
   where?: { inline: string },
 ) {
-  const draft = await api<Draft & { notice?: string }>('draft/new', input)
+  let timeZone: string | undefined
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  } catch {
+    // The quote's date falls back to UTC.
+  }
+  const draft = await api<Draft & { notice?: string }>('draft/new', {
+    ...input,
+    ...(input.parent && timeZone ? { timeZone } : {}),
+  })
   if (where && input.parent)
     openInline({ id: draft.id, thread: where.inline, after: input.parent })
   else openDraft(draft.id)

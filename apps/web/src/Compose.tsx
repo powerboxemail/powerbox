@@ -82,8 +82,10 @@ function swapSignature(html: string, signature: string | null | undefined) {
     if (next) block.outerHTML = next
     else block.remove()
   } else if (next) {
-    // Above the quoted original in a reply, otherwise at the end.
-    const anchor = doc.body.querySelector('blockquote')?.previousElementSibling
+    // Above the quoted original in a reply or forward, otherwise at the end.
+    const anchor =
+      doc.body.querySelector(':scope > .gmail_quote') ??
+      doc.body.querySelector('blockquote')?.previousElementSibling
     const holder = doc.createElement('div')
     holder.innerHTML = next
     const node = holder.firstElementChild!

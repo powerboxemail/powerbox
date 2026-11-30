@@ -4,11 +4,12 @@ import { Problem, type Settings } from './access'
 import {
   loadContent,
   messageRow,
+  proxied,
   type MessageRow,
   type SentContent,
   type StoredAttachment,
 } from './content'
-import { escapeHtml, htmlToText, sanitizeHtml } from './html'
+import { escapeHtml, htmlToText, sanitizeHtml, textToHtml } from './html'
 import { parse, SendFailed, sendDraft } from './mail'
 import type { MailTransport, OutgoingAttachment } from './transport'
 
@@ -190,11 +191,15 @@ export type DraftMode = 'reply' | 'replyAll' | 'forward'
 const bare = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase()
 /** Addresses in a stored recipient field, without validating them. */
 const addressesIn = (field: string) => [
-  ...new Set((field.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []).map((a) => a.toLowerCase())),
+  ...new Set(
+    (field.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []).map((a) => a.toLowerCase()),
+  ),
 ]
 const listOf = (value: unknown) =>
   Array.isArray(value)
-    ? value.filter((v): v is string => typeof v === 'string').map((v) => v.toLowerCase())
+    ? value
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.toLowerCase())
     : []
 
 /** Who a message went to: To and Cc, from what Powerbox stored or the original. */
@@ -205,10 +210,11 @@ async function participantsOf(
 ): Promise<{ to: string[]; cc: string[] }> {
   if (!row.raw_key) {
     const sent = row.content_key
-      ? ((await (await env.MAIL.get(row.content_key))?.json().catch(() => null)) as
-          | SentContent
-          | null
-          | undefined)
+      ? ((await (
+          await env.MAIL.get(row.content_key)
+        )
+          ?.json()
+          .catch(() => null)) as SentContent | null | undefined)
       : null
     return sent
       ? { to: listOf(sent.to), cc: listOf(sent.cc) }
@@ -216,22 +222,63 @@ async function participantsOf(
   }
   try {
     const meta = JSON.parse(stored.meta ?? '') as { to?: unknown; cc?: unknown }
-    if (Array.isArray(meta.to)) return { to: listOf(meta.to), cc: listOf(meta.cc) }
+    if (Array.isArray(meta.to))
+      return { to: listOf(meta.to), cc: listOf(meta.cc) }
   } catch {}
   // Mail from before Powerbox kept metadata: read the original's headers.
   const object = await env.MAIL.get(row.raw_key)
-  const parsed = object ? await parse(await object.arrayBuffer()).catch(() => null) : null
+  const parsed = object
+    ? await parse(await object.arrayBuffer()).catch(() => null)
+    : null
   const addresses = (list?: { address?: string }[]) =>
-    (list ?? []).map((a) => a.address?.toLowerCase()).filter((a): a is string => !!a)
+    (list ?? [])
+      .map((a) => a.address?.toLowerCase())
+      .filter((a): a is string => !!a)
   return { to: addresses(parsed?.to), cc: addresses(parsed?.cc) }
 }
 
 /**
+ * When the original was sent, as Gmail writes it ("Sun, Nov 29, 2026 at
+ * 8:47 PM"), in the writer's time zone. Without a valid one it says UTC.
+ */
+export function quoteDate(at: number, timeZone?: string) {
+  let zone = 'UTC'
+  if (timeZone)
+    try {
+      zone = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions()
+        .timeZone
+    } catch {}
+  const day = new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: zone,
+  }).format(at)
+  const time = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: zone,
+  })
+    .format(at)
+    .replace(/[\u202f\u00a0]/g, ' ')
+  return `${day} at ${time}${zone === 'UTC' ? ' UTC' : ''}`
+}
+
+/*
+ * Quotes use Gmail's markup (gmail_quote, gmail_attr), which most mail apps
+ * recognise: they fold the quoted text away instead of showing it in full.
+ */
+const QUOTE_STYLE =
+  'margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex'
+
+/**
  * A new draft, with the sender's signature and, for a reply or forward, the
  * original. Reply goes to the sender (or, for mail you sent, to its
- * recipients); Reply all adds everyone else on it except you. A forward
- * brings the original's attachments and inline images along, as far as the
- * per-message limits allow, and says which it left out.
+ * recipients); Reply all adds everyone else on it except you. A reply brings
+ * the original's inline images along so the quote shows them; a forward also
+ * brings every attachment. Both stay within the per-message limits and say
+ * which files they left out.
  */
 export async function newDraft(
   env: Settings,
@@ -243,6 +290,8 @@ export async function newDraft(
     subject?: string
     parent?: string
     mode?: DraftMode
+    /** The writer's IANA time zone, for the quote's date. */
+    timeZone?: string
   },
 ) {
   const addresses = await db.all<{ address: string; signature: string | null }>(
@@ -258,7 +307,7 @@ export async function newDraft(
   let quote = ''
   let notice: string | undefined
   let link: { parent: string } | { forward: string } | {} = {}
-  let files: { id: string; part: Part; bytes: ArrayBuffer }[] = []
+  let files: Carried[] = []
   if (input.parent) {
     const mode = input.mode ?? 'reply'
     const row = await messageRow(db, input.parent)
@@ -281,38 +330,41 @@ export async function newDraft(
     from = meta.address
     const people = await participantsOf(env, row, meta)
     const mine = new Set(
-      (await db.all<{ address: string }>('SELECT address FROM addresses')).map((a) =>
-        a.address.toLowerCase(),
+      (await db.all<{ address: string }>('SELECT address FROM addresses')).map(
+        (a) => a.address.toLowerCase(),
       ),
     )
-    const content = await loadContent(env, row)
-    const when = new Date(meta.created_at).toLocaleString('en-US', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: 'UTC',
-    })
+    const forward = mode === 'forward'
+    const original = await quotedContent(
+      env,
+      await loadContent(env, row),
+      forward,
+    )
+    files = original.files
+    if (original.skipped.length)
+      notice = `Left out ${original.skipped.join(', ')}: a message can carry at most ${MAX_ATTACHMENTS} files and 18 MB.`
+    const when = quoteDate(meta.created_at, input.timeZone)
     const who = outgoing
       ? escapeHtml(meta.address)
       : meta.sender_name
         ? `${escapeHtml(meta.sender_name)} &lt;${escapeHtml(meta.sender)}&gt;`
         : escapeHtml(meta.sender)
-    if (mode === 'forward') {
+    if (forward) {
       link = { forward: row.id }
       subject =
         subject ||
         (/^fwd?:/i.test(meta.subject) ? meta.subject : 'Fwd: ' + meta.subject)
-      const forwarded = await forwardContent(content)
-      files = forwarded.files
-      if (forwarded.skipped.length)
-        notice = `Left out ${forwarded.skipped.join(', ')}: a message can carry at most ${MAX_ATTACHMENTS} files and 18 MB.`
       const lines = [
+        '---------- Forwarded message ---------',
         `From: ${who}`,
-        `Date: ${when} UTC`,
+        `Date: ${when}`,
         `Subject: ${escapeHtml(meta.subject)}`,
         `To: ${escapeHtml(people.to.join(', '))}`,
-        ...(people.cc.length ? [`Cc: ${escapeHtml(people.cc.join(', '))}`] : []),
+        ...(people.cc.length
+          ? [`Cc: ${escapeHtml(people.cc.join(', '))}`]
+          : []),
       ]
-      quote = `<div><br></div><div>---------- Forwarded message ---------<br>${lines.join('<br>')}</div><div><br></div>${forwarded.html}`
+      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">${lines.join('<br>')}<br></div><div><br></div>${original.html}</div>`
     } else {
       link = { parent: row.id }
       subject =
@@ -324,24 +376,22 @@ export async function newDraft(
           ? people.to
           : addressesIn(meta.recipient)
         : [(meta.reply_to || meta.sender).toLowerCase()]
-      const toList = [...new Set(others(primary).length ? others(primary) : primary)]
+      const toList = [
+        ...new Set(others(primary).length ? others(primary) : primary),
+      ]
       const ccList =
         mode === 'replyAll'
           ? [
               ...new Set(
-                others(outgoing ? people.cc : [...people.to, ...people.cc]).filter(
-                  (a) => !toList.includes(a),
-                ),
+                others(
+                  outgoing ? people.cc : [...people.to, ...people.cc],
+                ).filter((a) => !toList.includes(a)),
               ),
             ]
           : []
       to = to || toList.join(', ')
       cc = ccList.join(', ')
-      const original = await sanitizeHtml(
-        content.html ?? escapeHtml(content.text).replace(/\n/g, '<br>'),
-        { mode: 'display', remote: false },
-      )
-      quote = `<div><br></div><div>On ${when} UTC, ${who} wrote:</div><blockquote style="margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex">${original.html}</blockquote>`
+      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">On ${when}, ${who} wrote:<br></div><blockquote class="gmail_quote" style="${QUOTE_STYLE}">${original.html}</blockquote></div>`
     }
   }
   const signature = addresses.find((a) => a.address === from)?.signature ?? null
@@ -373,59 +423,79 @@ export async function newDraft(
       Date.now(),
     )
   }
-  return { ...(await getDraft(db, owner, draft.id)), ...(notice ? { notice } : {}) }
+  return {
+    ...(await getDraft(db, owner, draft.id)),
+    ...(notice ? { notice } : {}),
+  }
 }
 
 type Part = Awaited<ReturnType<typeof loadContent>>['parts'][number]
+type Carried = { id: string; part: Part; bytes: ArrayBuffer }
+
+/** A quote longer than this falls back to the original's text, so the draft still saves. */
+const MAX_QUOTE = MAX_HTML - 64 * 1024
 
 /**
- * The original's HTML for a forward, with its inline images pointing at
- * uploads for the new draft, and the files to copy. Attachments and images
- * beyond the per-message limits are left out (and named).
+ * The original's HTML to quote, and the files the new draft carries. Inline
+ * images become uploads of the draft, so the quote shows them and they're
+ * sent again; remote images show through the image proxy and go out with
+ * their original addresses. A forward also carries every other file. What
+ * doesn't fit the per-message limits is left out, and named. An original
+ * too long to quote whole is quoted as plain text.
  */
-async function forwardContent(content: Awaited<ReturnType<typeof loadContent>>) {
-  const parts = await Promise.all(
-    content.parts.map(async (part) => ({
-      id: crypto.randomUUID(),
-      part,
-      bytes: await part.load(),
-    })),
+async function quotedContent(
+  env: Settings,
+  content: Awaited<ReturnType<typeof loadContent>>,
+  forward: boolean,
+) {
+  const ids = new Map(content.parts.map((part) => [part, crypto.randomUUID()]))
+  const images = new Map(
+    content.parts
+      .filter((p) => p.contentId && p.type.toLowerCase().startsWith('image/'))
+      .map((p) => [p.contentId!, p]),
   )
-  const byCid = new Map(
-    parts.filter((p) => p.part.contentId).map((p) => [p.part.contentId!, p]),
-  )
-  const render = (allowed: Set<string> | null) => {
-    const used = new Set<string>()
-    return sanitizeHtml(
-      content.html ?? escapeHtml(content.text).replace(/\n/g, '<br>'),
-      {
-        mode: 'display',
-        remote: false,
-        cid: (cid) => {
-          const p = byCid.get(bare(cid))
-          if (!p || !p.part.type.startsWith('image/') || (allowed && !allowed.has(p.id)))
-            return null
-          used.add(p.id)
-          return '/api/upload?id=' + p.id
-        },
+  let source = content.html ?? textToHtml(content.text)
+  const render = async (allowed: Set<Part> | null) => {
+    const used = new Set<Part>()
+    const { html } = await sanitizeHtml(source, {
+      mode: 'display',
+      remote: true,
+      proxy: (url) => proxied(env, url),
+      cid: (cid) => {
+        const part = images.get(bare(cid))
+        if (!part || (allowed && !allowed.has(part))) return null
+        used.add(part)
+        return '/api/upload?id=' + ids.get(part)
       },
-    ).then((r) => ({ html: r.html, used }))
+    })
+    return { html, used }
   }
   let { html, used } = await render(null)
-  const wanted = parts.filter((p) => used.has(p.id) || !p.part.inline)
-  const files: typeof parts = []
+  if (html.length > MAX_QUOTE) {
+    source = textToHtml(content.text.slice(0, MAX_QUOTE / 6))
+    ;({ html, used } = await render(null))
+  }
+  const wanted = forward
+    ? content.parts
+    : content.parts.filter((p) => used.has(p))
+  const files: Carried[] = []
   const skipped: string[] = []
   let bytes = 0
-  for (const p of wanted) {
-    if (files.length >= MAX_ATTACHMENTS || bytes + p.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-      skipped.push(p.part.name)
+  for (const part of wanted) {
+    const data = await part.load().catch(() => null)
+    if (
+      !data ||
+      files.length >= MAX_ATTACHMENTS ||
+      bytes + data.byteLength > MAX_ATTACHMENT_BYTES
+    ) {
+      skipped.push(part.name)
       continue
     }
-    files.push(p)
-    bytes += p.bytes.byteLength
+    files.push({ id: ids.get(part)!, part, bytes: data })
+    bytes += data.byteLength
   }
   if (files.length < wanted.length)
-    ({ html } = await render(new Set(files.map((f) => f.id))))
+    ({ html } = await render(new Set(files.map((f) => f.part))))
   return { html, files, skipped }
 }
 
@@ -566,6 +636,15 @@ export function recipients(field: string) {
 
 const UPLOAD_SRC = /^\/api\/upload\?id=([0-9a-f-]{36})$/
 
+/** The original address of an image shown through the image proxy. */
+function unproxied(src: string) {
+  if (!src.startsWith('/api/image?')) return null
+  const url = new URLSearchParams(src.slice('/api/image?'.length)).get('u')
+  return url && /^https?:\/\/[^\s]+$/i.test(url) && URL.canParse(url)
+    ? url
+    : null
+}
+
 /**
  * Sends a stored draft. The HTML is cleaned for sending, images inserted in
  * the editor become inline attachments, and a plain-text part is generated.
@@ -594,6 +673,8 @@ export async function sendStoredDraft(
   const clean = await sanitizeHtml(draft.html, {
     mode: 'outgoing',
     upload: (src) => {
+      const original = unproxied(src)
+      if (original) return original
       const match = UPLOAD_SRC.exec(src)
       const file = match && files.get(match[1])
       if (!file || !file.type.startsWith('image/')) return null

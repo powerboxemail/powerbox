@@ -1028,6 +1028,7 @@ async function dispatch(
         subject: z.string().max(500).optional(),
         parent: z.string().max(512).optional(),
         mode: z.enum(['reply', 'replyAll', 'forward']).optional(),
+        timeZone: z.string().max(64).optional(),
       })
       .parse(await request.json())
     return Response.json(await newDraft(env, db, actor.email, input))

@@ -130,3 +130,30 @@ test('link addresses are normalized and unsafe ones refused', async () => {
   ])
     assert.equal(normalizeUrl(bad), null, `accepted ${bad}`)
 })
+
+test('reply quotes keep the markup mail apps fold and their proxied images', async () => {
+  const { window } = new JSDOM('<!doctype html><body></body>')
+  for (const name of ['DOMParser', 'Node'] as const)
+    Object.defineProperty(globalThis, name, {
+      value: window[name],
+      configurable: true,
+    })
+  const { cleanHtml } = await import('../src/ui/editor')
+  const quote =
+    '<div class="gmail_quote"><div class="gmail_attr">On Sun wrote:<br></div>' +
+    '<blockquote class="gmail_quote" style="margin:0 0 0 .8ex"><p class="MsoNormal x">hi</p>' +
+    '<img src="/api/image?u=https%3A%2F%2Fimages.example%2Fa.png%3Fa%3D1%26b%3D2&amp;s=abc_-1">' +
+    '<img src="/api/image?u=x&amp;s=abc&amp;evil=1"></blockquote></div>'
+  const loaded = new window.DOMParser().parseFromString(
+    cleanHtml(quote, false),
+    'text/html',
+  ).body
+  assert.equal(loaded.querySelectorAll('.gmail_quote').length, 2)
+  assert.equal(loaded.querySelectorAll('.gmail_attr').length, 1)
+  assert.equal(loaded.querySelector('p')!.getAttribute('class'), null)
+  const images = loaded.querySelectorAll('img')
+  assert.equal(images.length, 1, 'only well-formed proxy addresses stay')
+  assert.match(images[0].getAttribute('src')!, /^\/api\/image\?u=https%3A/)
+  // Pasted content never brings classes along.
+  assert.ok(!cleanHtml(quote, true).includes('class='))
+})
