@@ -93,19 +93,21 @@ function WorkspaceSettings({ overview }: { overview: AppsOverview }) {
         </Field>
         <details className="advanced">
           <summary>Workers AI models</summary>
-          {(
-            [
-              ['text', 'Writing and classifying'],
-              ['code', 'App builder'],
-              ['embedding', 'Knowledge search'],
-            ] as const
-          ).map(([key, label]) => (
-            <Field key={key}>
-              <FieldLabel>{label}</FieldLabel>
-              <Input value={models[key]} onValueChange={(v) => setModels({ ...models, [key]: v })} spellCheck={false} />
-              {models[key] !== c.defaults[key] && <FieldDescription>Default: {c.defaults[key]}</FieldDescription>}
-            </Field>
-          ))}
+          <div className="advancedFields">
+            {(
+              [
+                ['text', 'Writing and classifying'],
+                ['code', 'App builder'],
+                ['embedding', 'Knowledge search'],
+              ] as const
+            ).map(([key, label]) => (
+              <Field key={key}>
+                <FieldLabel>{label}</FieldLabel>
+                <Input value={models[key]} onValueChange={(v) => setModels({ ...models, [key]: v })} spellCheck={false} />
+                {models[key] !== c.defaults[key] && <FieldDescription>Default: {c.defaults[key]}</FieldDescription>}
+              </Field>
+            ))}
+          </div>
         </details>
         <div>
           <Button type="submit" className="primary" disabled={busy}>

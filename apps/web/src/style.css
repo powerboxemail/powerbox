@@ -3799,21 +3799,18 @@ kbd,
   flex-wrap: wrap;
   justify-self: start;
 }
-.advanced {
-  display: grid;
-  gap: 1rem;
-}
 .advanced summary {
   cursor: pointer;
   font-weight: 600;
   color: var(--text-2);
   font-size: 0.9rem;
+  width: fit-content;
 }
-.advanced[open] {
+/* <details> keeps its children in its own box, so its gap can't reach them. */
+.advancedFields {
+  display: grid;
   gap: 1rem;
-}
-.advanced[open] summary {
-  margin-bottom: 0.5rem;
+  margin-top: 1rem;
 }
 
 /* Checkboxes */
