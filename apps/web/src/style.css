@@ -2290,83 +2290,7 @@ select:focus {
 .login {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  padding: 1rem;
-  gap: 1rem;
-}
-.poster {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 2.5rem;
-  border-radius: 28px;
-  overflow: hidden;
-  color: #fff;
-  background:
-    radial-gradient(
-      circle at 75% 20%,
-      color-mix(in oklch, var(--logo) 60%, white) 0,
-      transparent 45%
-    ),
-    radial-gradient(
-      circle at 10% 90%,
-      color-mix(in oklch, var(--logo) 70%, black) 0,
-      transparent 55%
-    ),
-    var(--logo);
-}
-.poster .brand,
-.poster .wordmark {
-  color: #fff;
-}
-.poster .brand .logoMark rect:first-child,
-.poster .brand .logoMark circle:nth-of-type(1) {
-  fill: #fff;
-}
-.posterArt {
-  display: grid;
-  place-items: center;
-  flex: 1;
-}
-.posterArt .logoMark {
-  filter: drop-shadow(0 30px 60px rgb(0 0 0 / 0.35));
-  animation: float 6s ease-in-out infinite;
-}
-.posterArt .logoMark rect:first-child,
-.posterArt .logoMark circle:nth-of-type(1) {
-  fill: #fff;
-}
-@keyframes float {
-  50% {
-    transform: translateY(-12px) rotate(-2deg);
-  }
-}
-.posterCopy h2 {
-  font-size: clamp(1.6rem, 2.6vw, 2.3rem);
-  font-weight: 800;
-  line-height: 1.12;
-  max-width: 16ch;
-  margin-bottom: 1.25rem;
-}
-.posterCopy ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.posterCopy li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.8rem;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.14);
-  border: 1px solid rgb(255 255 255 / 0.2);
-  font-size: 0.88rem;
-  font-weight: 550;
+  grid-template-columns: minmax(0, 1fr);
 }
 .loginForm {
   display: flex;
@@ -2379,7 +2303,6 @@ select:focus {
   gap: 0.6rem;
 }
 .loginBrand {
-  display: none;
   margin-bottom: 2rem;
 }
 .loginForm h1 {
@@ -3434,16 +3357,6 @@ select:focus {
   .app[data-reading] [data-slot='toast-region'],
   .app[data-composing] [data-slot='toast-region'] {
     bottom: calc(1rem + var(--safe-b));
-  }
-  .login {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0;
-  }
-  .poster {
-    display: none;
-  }
-  .loginBrand {
-    display: block;
   }
   .loginForm {
     justify-content: flex-start;
