@@ -2,8 +2,8 @@
  * Folds the quoted history at the end of a reply behind a "•••" button, as
  * Gmail does. It works on the sanitized HTML before the reader's frame shows
  * it, and only marks nodes (nothing moves, so the mail's own CSS still
- * applies). The frame's stylesheet hides marked nodes until the body gets
- * `data-pb-open`.
+ * applies). The toggle is a <details>; the frame's stylesheet hides marked
+ * nodes while it's closed.
  *
  * It folds only what is safely history: a quote at the very end, after text
  * of the message's own. Answers written between or below quoted parts stay
@@ -12,10 +12,8 @@
 
 /** Marks a folded node. */
 export const FOLDED = 'data-pb-folded'
-/** Marks the toggle's bar; the button inside has `data-pb-fold`. */
+/** Marks the toggle, a <details>; its <summary> has `data-pb-fold`. */
 export const FOLD_BAR = 'data-pb-fold-bar'
-/** Set on <body> while the quote is shown. */
-export const OPEN = 'data-pb-open'
 
 /** Containers mail apps put a reply's quoted original in. */
 const QUOTE =
@@ -141,25 +139,27 @@ export function foldQuote(html: string, subject = ''): string | null {
       span.appendChild(node)
     }
   }
-  const bar = doc.createElement('div')
+  // A native <details>: it opens and closes without scripts, which the
+  // reader's frame doesn't run (and Safari won't run the app's for it).
+  const bar = doc.createElement('details')
   bar.setAttribute(FOLD_BAR, '')
-  const button = doc.createElement('button')
-  button.type = 'button'
-  button.setAttribute('data-pb-fold', '')
-  button.setAttribute('aria-expanded', 'false')
-  button.setAttribute('aria-label', 'Show quoted text')
-  button.title = 'Show quoted text'
-  button.textContent = '•••'
-  bar.appendChild(button)
+  const summary = doc.createElement('summary')
+  summary.setAttribute('data-pb-fold', '')
+  summary.setAttribute('aria-label', 'Quoted text')
+  summary.title = 'Show or hide quoted text'
+  summary.textContent = '•••'
+  bar.appendChild(summary)
   parent.insertBefore(bar, start)
   return body.innerHTML
 }
 
 /** The frame's rules for folded quotes and the toggle, in the reader's colours. */
 export const foldStyles = (p: { muted: string; rule: string }) => `
-body:not([${OPEN}]) [${FOLDED}]{display:none!important}
+body:has([${FOLD_BAR}]:not([open])) [${FOLDED}]{display:none!important}
 [${FOLD_BAR}]{display:block!important;margin:10px 0 4px!important;padding:0!important;border:0!important}
 [data-pb-fold]{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:16px;min-width:28px;padding:0 6px 3px;border-radius:8px;background:${p.rule};color:${p.muted};font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:1px;cursor:pointer}
+[data-pb-fold]::-webkit-details-marker{display:none}
+[data-pb-fold]::marker{content:''}
 [data-pb-fold]:hover{filter:brightness(0.92)}
 [data-pb-fold]:focus-visible{outline:2px solid ${p.muted};outline-offset:2px}
 `

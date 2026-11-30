@@ -21,7 +21,7 @@ async function fold(html: string, subject = 'Re: Plans') {
   const hidden = [...body.querySelectorAll('[data-pb-folded]')]
   const bar = body.querySelector('[data-pb-fold-bar]')!
   assert.ok(bar, 'a toggle is added')
-  assert.equal(bar.querySelector('button')!.textContent, '•••')
+  assert.equal(bar.querySelector('summary')!.textContent, '•••')
   assert.equal(
     bar.nextElementSibling,
     hidden[0],
