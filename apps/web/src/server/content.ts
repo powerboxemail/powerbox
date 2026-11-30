@@ -282,16 +282,19 @@ export async function renderMessage(
   const cids = new Set(
     content.parts.filter((p) => p.contentId).map((p) => p.contentId),
   )
-  const result = await sanitizeHtml(content.html ?? textToHtml(content.text), {
-    mode: 'display',
-    remote,
-    proxy: (url) => proxied(env, url),
-    cid: (cid) =>
-      cids.has(bareCid(cid))
-        ? '/api/inline?' +
-          new URLSearchParams({ id: row.id, cid: bareCid(cid) })
-        : null,
-  })
+  const result = await sanitizeHtml(
+    content.html ?? textToHtml(content.text, { quotes: true }),
+    {
+      mode: 'display',
+      remote,
+      proxy: (url) => proxied(env, url),
+      cid: (cid) =>
+        cids.has(bareCid(cid))
+          ? '/api/inline?' +
+            new URLSearchParams({ id: row.id, cid: bareCid(cid) })
+          : null,
+    },
+  )
   await env.MAIL.put(key, JSON.stringify(result), {
     httpMetadata: { contentType: 'application/json' },
   })

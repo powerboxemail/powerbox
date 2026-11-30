@@ -18,7 +18,7 @@
  */
 
 /** Bump when the rules change, so cached output is rebuilt. */
-export const SANITIZER_VERSION = 3
+export const SANITIZER_VERSION = 4
 
 export type SanitizeOptions = {
   /** display: received or stored mail shown to the owner. outgoing: mail being sent. */
@@ -303,6 +303,14 @@ function hidden(style: string) {
   )
 }
 
+/**
+ * HTMLRewriter hands over attribute values as written (`&amp;` and all) and
+ * writes them back escaping only quotes. URLs are checked and proxied
+ * decoded, then escaped again.
+ */
+const fromAttribute = (value: string) => decodeEntities(value)
+const toAttribute = (value: string) => value.replace(/&/g, '&amp;')
+
 /** HTMLRewriter's attribute list (its Element type clashes with the DOM's). */
 const attributesOf = (el: { attributes: unknown }) => [
   ...(el.attributes as Iterable<[string, string]>),
@@ -349,16 +357,22 @@ export async function sanitizeHtml(
             el.remove()
             return
           }
-          const clean = src ? await cleanUrl(src, o, stats) : null
-          if (clean) el.setAttribute('src', clean)
+          const clean = src
+            ? await cleanUrl(fromAttribute(src), o, stats)
+            : null
+          if (clean) el.setAttribute('src', toAttribute(clean))
           else {
             el.removeAttribute('src')
             if (remote) el.setAttribute('data-blocked', '')
           }
         } else if (el.hasAttribute('src')) el.removeAttribute('src')
         if (el.hasAttribute('background')) {
-          const clean = await cleanUrl(el.getAttribute('background')!, o, stats)
-          if (clean) el.setAttribute('background', clean)
+          const clean = await cleanUrl(
+            fromAttribute(el.getAttribute('background')!),
+            o,
+            stats,
+          )
+          if (clean) el.setAttribute('background', toAttribute(clean))
           else el.removeAttribute('background')
         }
         if (style !== null) {
@@ -420,13 +434,38 @@ const entities: Record<string, string> = {
 export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => entities[c])
 
-/** Plain text as HTML, with links made clickable. */
-export function textToHtml(text: string) {
-  const linked = escapeHtml(text).replace(
-    /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g,
-    (url) => `<a href="${url}">${url}</a>`,
+const TEXT_BLOCK = 'white-space:pre-wrap;word-wrap:break-word'
+const QUOTED_LINE = /^\s*>/
+const WROTE_LINE = /(?:wrote|writes)\s*:\s*$/i
+
+/**
+ * Plain text as HTML, with links made clickable. With `quotes`, quoted lines
+ * ("> …") that end the message, and the "On …, X wrote:" line above them, go
+ * in a block of their own the reader can fold away.
+ */
+export function textToHtml(text: string, options: { quotes?: boolean } = {}) {
+  const html = (part: string) =>
+    escapeHtml(part).replace(
+      /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g,
+      (url) => `<a href="${url}">${url}</a>`,
+    )
+  const whole = `<div style="${TEXT_BLOCK}">${html(text)}</div>`
+  if (!options.quotes) return whole
+  const lines = text.split(/\r?\n/)
+  let i = lines.length
+  while (i > 0 && (QUOTED_LINE.test(lines[i - 1]) || !lines[i - 1].trim())) i--
+  if (!lines.slice(i).some((l) => QUOTED_LINE.test(l))) return whole
+  // The attribution can wrap onto a second line ("On …, Name <\na@b.c> wrote:").
+  if (i > 0 && WROTE_LINE.test(lines[i - 1])) {
+    i--
+    if (i > 0 && /^On\s/.test(lines[i - 1]) && !/^On\s/.test(lines[i])) i--
+  }
+  const own = lines.slice(0, i).join('\n').replace(/\s+$/, '')
+  if (!own.trim()) return whole
+  return (
+    `<div style="${TEXT_BLOCK}">${html(own)}</div>` +
+    `<div class="pb_text_quote" style="${TEXT_BLOCK}">${html(lines.slice(i).join('\n'))}</div>`
   )
-  return `<div style="white-space:pre-wrap;word-wrap:break-word">${linked}</div>`
 }
 
 const named: Record<string, string> = {
@@ -457,11 +496,35 @@ function decodeEntities(text: string) {
   })
 }
 
-/** A readable plain-text version of (sanitized) HTML, for multipart mail. */
+/** The innermost blockquotes: no other blockquote opens inside them. */
+const INNERMOST_QUOTE =
+  /<blockquote\b[^>]*>((?:(?!<blockquote\b)[\s\S])*?)<\/blockquote>/gi
+
+/**
+ * A readable plain-text version of (sanitized) HTML, for multipart mail.
+ * Quoted text gets the usual "> " prefix, once per level.
+ */
 export function htmlToText(html: string) {
+  let s = html.replace(/<style[\s\S]*?<\/style>/gi, '')
+  for (let depth = 0; depth < 64 && /<blockquote\b/i.test(s); depth++) {
+    const next = s.replace(INNERMOST_QUOTE, (_, inner: string) => {
+      const quoted = plainText(inner)
+        .split('\n')
+        .map((line) => (line ? '> ' + line : '>'))
+        .join('\n')
+      return `<div>${escapeHtml(quoted).replace(/\n/g, '<br>')}</div>`
+    })
+    if (next === s) break
+    s = next
+  }
+  return plainText(s)
+}
+
+function plainText(html: string) {
   return decodeEntities(
     html
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
+      // A line break that ends a block adds no line of its own.
+      .replace(/<br\s*\/?>\s*(?=<\/(?:p|div|li|h[1-6]|blockquote)>)/gi, '')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<li[^>]*>/gi, '\n• ')
       .replace(/<\/(?:p|div|h[1-6]|li|tr|blockquote|pre|table|ul|ol)>/gi, '\n')
