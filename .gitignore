@@ -9,5 +9,6 @@ dist/
 !/apps/web/.env.example
 !/apps/web/.env.cloudflare.example
 !/apps/web/.env.secrets.example
+!/apps/marketing/.env.cloudflare.example
 !/apps/relay/.env.example
 .tanstack/

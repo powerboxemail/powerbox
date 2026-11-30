@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 4174 --strictPort",
-    "dev:api": "wrangler d1 migrations apply powerbox-waitlist --local && wrangler dev --port 8788",
+    "dev:api": "node scripts/wrangler.mjs d1 migrations apply powerbox-waitlist --local && node scripts/wrangler.mjs dev --port 8788",
     "check": "tsc --noEmit && tsc --noEmit -p worker",
     "build": "tsc --noEmit && vite build && vite build --ssr src/prerender.tsx --outDir .prerender --emptyOutDir && node scripts/prerender.mjs",
     "preview": "vite preview --port 4174",
     "test": "tsx --test tests/*.test.tsx tests/*.test.ts",
-    "deploy": "npm run build && wrangler deploy && wrangler d1 migrations apply powerbox-waitlist --remote"
+    "deploy": "npm run build && node scripts/wrangler.mjs deploy && node scripts/wrangler.mjs d1 migrations apply powerbox-waitlist --remote",
+    "wrangler": "node scripts/wrangler.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
