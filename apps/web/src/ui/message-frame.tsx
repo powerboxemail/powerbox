@@ -1,9 +1,10 @@
 import { Button } from '@ui-sdk/react/button'
 import { EyeOff, ImageIcon, ShieldCheck } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Mail, RenderedMail } from '../model'
 import { api } from '../mail-api'
 import { toast } from './toast'
+import { FOLD_BAR, OPEN, foldQuote, foldStyles } from './quote-fold'
 
 /**
  * Shows a message's sanitized HTML in a sandboxed iframe. The sandbox has no
@@ -85,6 +86,7 @@ const frameDocument = (
   body: string,
   p: Palette,
   inset: boolean,
+  open: boolean,
 ) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
 <meta name="referrer" content="no-referrer">
@@ -100,7 +102,8 @@ pre{white-space:pre-wrap}
 blockquote{margin:.4em 0 0 .2em;border-left:2px solid ${p.rule};padding-left:1ex;color:${p.muted}}
 a{color:${p.link}}
 ::selection{background:${p.link};color:${p.bg}}
-</style></head><body>${body}</body></html>`
+${foldStyles(p)}
+</style></head><body${open ? ` ${OPEN}` : ''}>${body}</body></html>`
 
 /**
  * Rendered mail, kept for as long as the page is open: a message's HTML never
@@ -142,6 +145,17 @@ export function MessageFrame({
   const themeVersion = useThemeVersion()
   const [palette, setPalette] = useState<Palette | null>(null)
   const adaptive = !paper && !!data?.adaptive
+  // The quoted history at the end of a reply starts folded (not in print).
+  const body = useMemo(() => {
+    if (!data) return ''
+    if (paper) return data.html
+    try {
+      return foldQuote(data.html, message.subject) ?? data.html
+    } catch {
+      return data.html
+    }
+  }, [data, paper, message.subject])
+  const quoteOpen = useRef(false)
   useLayoutEffect(() => {
     if (host.current) setPalette(adaptive ? themePalette(host.current) : PAPER)
   }, [adaptive, themeVersion, data])
@@ -206,14 +220,39 @@ export function MessageFrame({
       el.dispatchEvent(copy)
       if (copy.defaultPrevented) e.preventDefault()
     }
-    const fit = () => {
+    // The frame runs no scripts, so the app works the quote's ••• button.
+    const showQuote = (open: boolean) => {
+      const doc = el.contentDocument
+      if (!doc?.body) return
+      quoteOpen.current = open
+      doc.body.toggleAttribute(OPEN, open)
+      const label = open ? 'Hide quoted text' : 'Show quoted text'
+      doc.querySelectorAll(`[${FOLD_BAR}] button`).forEach((button) => {
+        button.setAttribute('aria-expanded', String(open))
+        button.setAttribute('aria-label', label)
+        button.setAttribute('title', label)
+      })
+    }
+    const toggle = (e: MouseEvent) => {
+      const target = e.target as Element | null
+      if (!target?.closest?.(`[${FOLD_BAR}] button`)) return
+      e.preventDefault()
+      showQuote(!el.contentDocument?.body.hasAttribute(OPEN))
+    }
+    const detach = () => {
       frameDoc?.removeEventListener('keydown', forward)
       frameDoc?.removeEventListener('keyup', forward)
+      frameDoc?.removeEventListener('click', toggle)
+    }
+    const fit = () => {
+      detach()
       frameDoc = el.contentDocument
       frameDoc?.addEventListener('keydown', forward)
       frameDoc?.addEventListener('keyup', forward)
+      frameDoc?.addEventListener('click', toggle)
       const body = el.contentDocument?.body
       if (!body) return
+      showQuote(quoteOpen.current)
       const size = () => {
         const height = Math.min(
           Math.ceil(body.getBoundingClientRect().height),
@@ -233,11 +272,10 @@ export function MessageFrame({
     if (el.contentDocument?.readyState === 'complete') fit()
     return () => {
       el.removeEventListener('load', fit)
-      frameDoc?.removeEventListener('keydown', forward)
-      frameDoc?.removeEventListener('keyup', forward)
+      detach()
       observer?.disconnect()
     }
-  }, [data, palette])
+  }, [data, palette, body])
 
   const trust = async (trusted: boolean) => {
     try {
@@ -317,7 +355,7 @@ export function MessageFrame({
             sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="no-referrer"
             style={{ height: rendered.get(key)?.height }}
-            srcDoc={frameDocument(data.html, palette, !adaptive)}
+            srcDoc={frameDocument(body, palette, !adaptive, quoteOpen.current)}
           />
         ) : (
           <div className="framePlaceholder">
