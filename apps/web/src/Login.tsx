@@ -2,47 +2,20 @@ import { Input } from '@ui-sdk/react/input'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Password } from './ui/password'
 import { useEffect, useState, type ReactNode } from 'react'
-import {
-  ArrowLeft,
-  ArrowRight,
-  CircleCheck,
-  KeyRound,
-  ShieldCheck,
-  Zap,
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, CircleCheck } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { api, ApiError } from './mail-api'
-import { Brand, LogoMark } from './ui/brand'
+import { Brand } from './ui/brand'
 
 /**
  * Signing in, first-time setup and password recovery. Each is its own page
- * (/login, /setup, /reset-password) on the same poster layout. Links are
+ * (/login, /setup, /reset-password) on the same centered layout. Links are
  * plain anchors so these forms work before the app has loaded a session.
  */
 
 function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <main className="login">
-      <section className="poster" aria-hidden="true">
-        <Brand size={30} />
-        <div className="posterArt">
-          <LogoMark size={190} />
-        </div>
-        <div className="posterCopy">
-          <h2>Email that lives on your own infrastructure.</h2>
-          <ul>
-            <li>
-              <ShieldCheck size={18} /> Private by design
-            </li>
-            <li>
-              <Zap size={18} /> Runs on Cloudflare
-            </li>
-            <li>
-              <KeyRound size={18} /> Your domains, your keys
-            </li>
-          </ul>
-        </div>
-      </section>
       <section className="loginForm">
         <div className="loginBrand">
           <Brand size={30} />

@@ -21,7 +21,7 @@ if (siteUrl && !/^https?:\/\/[^/]+$/.test(siteUrl)) {
   throw new Error(`SITE_URL should be an origin like https://powerbox.example, not "${siteUrl}"`)
 }
 
-const { renderIslands, faqStructuredData } = await import(
+const { renderIslands } = await import(
   pathToFileURL(path.join(server, 'prerender.js')).href
 )
 
@@ -48,12 +48,7 @@ const app = {
   sameAs: ['https://github.com/abura1han/powerbox'],
   ...(siteUrl ? { url: siteUrl + '/', image: siteUrl + '/og.jpg' } : {}),
 }
-const jsonLd = [app, faqStructuredData()]
-  .map(
-    (data) =>
-      `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`,
-  )
-  .join('\n    ')
+const jsonLd = `<script type="application/ld+json">${JSON.stringify(app).replace(/</g, '\\u003c')}</script>`
 html = html.replace('</head>', () => `  ${jsonLd}\n  </head>`)
 
 await writeFile(path.join(dist, 'index.html'), html)

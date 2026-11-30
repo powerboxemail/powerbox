@@ -1,11 +1,23 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  // Static-assets-only Worker: serves the Vite build in ./dist.
+  // Serves the Vite build in ./dist. The Worker in ./worker runs first only
+  // for /api/*, which is where the waitlist form posts.
   "name": "powerbox-marketing",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-27",
   "observability": { "enabled": true },
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  // Wrangler creates the database on the first deploy if it doesn't exist.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "powerbox-waitlist",
+      "migrations_dir": "migrations"
+    }
+  ]
 }
