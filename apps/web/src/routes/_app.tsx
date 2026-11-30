@@ -27,6 +27,7 @@ import { DomainIcon } from '../ui/domain-icon'
 import { folders, groupByDomain, initials, loadSession } from '../ui/data'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { toast, Toasts } from '../ui/toast'
+import { useUpdateCheck } from '../ui/update'
 import { ComposeDock } from '../Compose'
 import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
@@ -214,6 +215,7 @@ function Shell() {
   const navigate = useNavigate()
   useCountSync()
   useLiveRefresh()
+  useUpdateCheck()
   const sidebar = useSidebar()
   const keys = useAppHotkeys()
   const sidebarKey = keys['app.sidebar'].hotkey

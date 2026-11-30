@@ -6,13 +6,20 @@ import { mailHousekeeping } from './server/actions'
 import type { Job } from './server/apps/runner'
 import { appsRuntime } from './server/apps/runtime'
 import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
+import { BUILD } from './build'
 
 export { AppEgress, AppHost } from './server/apps/entrypoints'
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    if (new URL(request.url).pathname.startsWith('/api/'))
-      return api(request, env, ctx)
+    const { pathname } = new URL(request.url)
+    // Open tabs poll this to learn a newer deploy is live.
+    if (pathname === '/api/version')
+      return Response.json(
+        { build: BUILD },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    if (pathname.startsWith('/api/')) return api(request, env, ctx)
     const nonce = newNonce()
     const response = await withNonce(nonce, () => start.fetch(request))
     const result = new Response(response.body, response)
