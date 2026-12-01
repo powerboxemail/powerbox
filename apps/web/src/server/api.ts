@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { d1Store } from '@powerbox/storage'
 import edition from '#edition'
 import { Problem, type Settings } from './access'
+import { checkRole } from './roles'
 import {
   attachment,
   inlineImage,
@@ -168,7 +169,7 @@ async function dispatch(
   if (path === '/api/app/source/upload' && !get) {
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    await edition.identity(request, env)
+    checkRole(await edition.identity(request, env), request)
     return uploadSource(appsRuntime(env, ctx), request)
   }
   if (!get) {
@@ -204,6 +205,7 @@ async function dispatch(
   }
   if (path.startsWith('/api/auth/')) return edition.auth(request, env)
   const actor = await edition.identity(request, env)
+  checkRole(actor, request)
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
   await seedDomains(db, env)
