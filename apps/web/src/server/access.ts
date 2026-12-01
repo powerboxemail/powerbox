@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth/minimal'
 import { drizzleAdapter } from '@better-auth/drizzle-adapter'
 import { drizzle } from 'drizzle-orm/d1'
 import * as schema from './schema'
+import type { Actor } from './edition'
 
 export type Settings = Env &
   Partial<
@@ -14,7 +15,8 @@ export type Settings = Env &
       | 'CF_API_TOKEN'
       | 'CF_ACCOUNT_ID'
       | 'VAULT_KEY'
-      | 'WORKER_NAME',
+      | 'WORKER_NAME'
+      | 'WORKSPACE_ID',
       string
     >
   >
@@ -52,7 +54,10 @@ export function auth(env: Settings) {
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
   })
 }
-export async function identity(request: Request, env: Settings) {
+export async function identity(
+  request: Request,
+  env: Settings,
+): Promise<Actor> {
   const result = await auth(env).api.getSession({ headers: request.headers })
   if (!result) throw new Problem(401, 'Sign in to open your inbox.')
   if (result.user.email.toLowerCase() !== env.OWNER_EMAIL?.toLowerCase())

@@ -26,6 +26,8 @@ Browser ◄──────►│ Worker.fetch ──► /api/* (auth, mail, d
 | Path                                | Responsibility                                                   |
 | ----------------------------------- | ---------------------------------------------------------------- |
 | `apps/web/src/worker.ts`            | Worker entry: routes API and app requests, adds security headers |
+| `apps/web/src/server/edition.ts`    | The `Edition` contract: how a deployment finds workspaces and signs people in |
+| `apps/web/src/self-hosted.ts`       | The self-hosted edition, which core code imports as `#edition`   |
 | `apps/web/src/server/api.ts`        | API dispatcher: validation, origin and size checks, endpoints    |
 | `apps/web/src/server/access.ts`     | Better Auth setup, owner-only sessions, setup-key sign-up        |
 | `apps/web/src/server/mail.ts`       | Receiving (parse, store, thread) and idempotent sending          |
@@ -104,6 +106,22 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 - **Scoped tokens.** `CF_API_TOKEN` is optional, and DNS changes never overwrite existing records.
 - **Apps.** Each app runs in its own Dynamic Worker. Its only binding is `AppHost`, whose props name the app, and it can only reach the hosts it declared, through `AppEgress`. Every capability call and effect is checked against the permissions and addresses the owner granted. See [Powerapps](powerapps.md#safety-rules).
 - **Relays.** Relay traffic is signed both ways with HMAC-SHA256 and replay-limited by timestamp. Extra accounts' credentials are encrypted at rest. See [Multiple Cloudflare accounts](multiple-accounts.md#security).
+
+## Editions
+
+Core code doesn't decide how many workspaces a deployment hosts or how people sign in. It asks the edition, which it imports as `#edition`. In this repository that's the self-hosted edition in `apps/web/src/self-hosted.ts`: one owner, and one workspace that is the Worker itself, with its own bindings and secrets.
+
+Every entry point asks the edition for the workspace it serves, then runs with that workspace's settings:
+
+| Entry point             | How it finds the workspace                                 |
+| ----------------------- | ---------------------------------------------------------- |
+| `fetch` for `/api/*`    | From the request (`edition.workspace({ request })`)        |
+| `email`                 | From the envelope sender and recipient                     |
+| `queue`                 | From the `workspace` ID each queued job is tagged with     |
+| `scheduled`             | Runs housekeeping in every workspace (`edition.workspaces`) |
+| `AppHost`               | From the `workspace` ID in the props the app was loaded with |
+
+Signing in (`/api/auth/*`) and checking who's signed in also go through the edition. Another build can map `#edition` to its own module, for example with a Vite alias, without changing core code. It must give each workspace bindings that see only that workspace's data, and set `WORKSPACE_ID` when the Worker hosts more than one.
 
 ## Adapters
 

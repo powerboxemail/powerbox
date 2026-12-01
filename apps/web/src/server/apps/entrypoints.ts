@@ -1,11 +1,12 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
+import edition from '#edition'
 import { d1Store } from '@powerbox/storage'
 import type { AiRequest } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
 import { HostApi } from './host'
 import { appRow, hostAllowed, specOf, type AppSpec } from './store'
 
-type HostProps = { app?: string; preview?: AppSpec }
+type HostProps = { workspace?: string; app?: string; preview?: AppSpec }
 
 /**
  * `env.POWERBOX` inside every app Worker. Powerbox sets the props when it
@@ -13,13 +14,15 @@ type HostProps = { app?: string; preview?: AppSpec }
  */
 export class AppHost extends WorkerEntrypoint<Settings, HostProps> {
   async #api() {
-    const db = d1Store(this.env.DB)
     const props = this.ctx.props
-    if (props.preview) return new HostApi(this.env, db, props.preview)
+    const env = await edition.workspace({ id: props.workspace }, this.env)
+    if (!env) throw new Problem(403, 'Unknown workspace.')
+    const db = d1Store(env.DB)
+    if (props.preview) return new HostApi(env, db, props.preview)
     if (!props.app) throw new Problem(403, 'Unknown app.')
-    const spec = await specOf(this.env, await appRow(db, props.app))
+    const spec = await specOf(env, await appRow(db, props.app))
     if (spec.mode === 'off') throw new Problem(403, 'This app is switched off.')
-    return new HostApi(this.env, db, spec)
+    return new HostApi(env, db, spec)
   }
   async ai(request: AiRequest) {
     return (await this.#api()).ai(request)
@@ -61,7 +64,7 @@ export class AppHost extends WorkerEntrypoint<Settings, HostProps> {
  * app didn't declare (or the owner didn't allow) are refused. Redirects come
  * back to the app, so each hop is checked again.
  */
-export class AppEgress extends WorkerEntrypoint<Settings, { app: string; hosts: string[] }> {
+export class AppEgress extends WorkerEntrypoint<Settings, { workspace?: string; app: string; hosts: string[] }> {
   async fetch(request: Request) {
     const url = new URL(request.url)
     if (url.protocol !== 'https:' || !hostAllowed(this.ctx.props.hosts, url.hostname))

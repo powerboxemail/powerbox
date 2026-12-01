@@ -1,9 +1,10 @@
 import start from '@tanstack/react-start/server-entry'
+import edition from '#edition'
 import { api } from './server/api'
 import { newNonce, pagePolicy, withNonce } from './server/csp'
 import { receive } from './server/mail'
 import { mailHousekeeping } from './server/actions'
-import type { Job } from './server/apps/runner'
+import type { Queued } from './server/apps/runner'
 import { appsRuntime } from './server/apps/runtime'
 import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
 import { BUILD } from './build'
@@ -19,7 +20,17 @@ export default {
         { build: BUILD },
         { headers: { 'Cache-Control': 'no-store' } },
       )
-    if (pathname.startsWith('/api/')) return api(request, env, ctx)
+    const own = await edition.route?.(request, env, ctx)
+    if (own) return own
+    if (pathname.startsWith('/api/')) {
+      const workspace = await edition.workspace({ request }, env)
+      if (!workspace)
+        return Response.json(
+          { error: 'There’s no workspace here.' },
+          { status: 404, headers: { 'Cache-Control': 'no-store' } },
+        )
+      return api(request, workspace, ctx)
+    }
     const nonce = newNonce()
     const response = await withNonce(nonce, () => start.fetch(request))
     const result = new Response(response.body, response)
@@ -35,13 +46,25 @@ export default {
     )
     return result
   },
-  email: receive,
+  async email(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext) {
+    const workspace = await edition.workspace(
+      { email: { from: message.from, to: message.to } },
+      env,
+    )
+    if (!workspace) return message.setReject('Unknown recipient')
+    return receive(message, workspace, ctx)
+  },
   /** App work that shouldn't hold up mail: async apps, knowledge, learning. */
-  async queue(batch: MessageBatch<Job>, env: Env, ctx: ExecutionContext) {
-    const rt = appsRuntime(env, ctx)
+  async queue(batch: MessageBatch<Queued>, env: Env, ctx: ExecutionContext) {
     for (const message of batch.messages) {
       try {
-        await runJob(rt, message.body)
+        const workspace = await edition.workspace({ id: message.body.workspace }, env)
+        // The workspace is gone, so its work is too.
+        if (!workspace) {
+          message.ack()
+          continue
+        }
+        await runJob(appsRuntime(workspace, ctx), message.body)
         message.ack()
       } catch {
         console.error('Powerbox app job failed', message.body.type)
@@ -50,16 +73,18 @@ export default {
     }
   },
   /**
-   * Every 5 minutes: snoozed mail that's due, old Trash, due app schedules.
-   * Hourly: app housekeeping.
+   * Every 5 minutes, in each workspace: snoozed mail that's due, old Trash,
+   * due app schedules. Hourly: app housekeeping.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    const rt = appsRuntime(env, ctx)
-    await mailHousekeeping(env, rt.db, controller.scheduledTime).catch(() =>
-      console.error('Powerbox mail housekeeping failed'),
-    )
-    await dueSchedules(rt, controller.scheduledTime)
-    if (new Date(controller.scheduledTime).getUTCMinutes() < 5)
-      await housekeeping(rt, controller.scheduledTime)
+    for await (const workspace of edition.workspaces(env)) {
+      const rt = appsRuntime(workspace, ctx)
+      await mailHousekeeping(workspace, rt.db, controller.scheduledTime).catch(() =>
+        console.error('Powerbox mail housekeeping failed'),
+      )
+      await dueSchedules(rt, controller.scheduledTime)
+      if (new Date(controller.scheduledTime).getUTCMinutes() < 5)
+        await housekeeping(rt, controller.scheduledTime)
+    }
   },
-} satisfies ExportedHandler<Env, Job>
+} satisfies ExportedHandler<Env, Queued>
