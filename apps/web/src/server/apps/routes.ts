@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { PERMISSIONS, MODES, type ChatMessage, type Manifest, type Permission } from '@powerbox/powerapps'
 import { templates } from '@powerbox/powerapps/bundle'
 import { Problem } from '../access'
+import { checkLimit } from '../limits'
 import { codeHash, buildTurn, inspectCode, previewSpec, replay, MAX_CODE } from './builder'
 import { config, setConfig, DEFAULTS } from './config'
 import { undoActivity } from './effects'
@@ -282,6 +283,7 @@ export async function appsApi(
     } else throw new Problem(400, 'Choose a built-in app or provide code.')
     const [exists] = await db.all('SELECT 1 FROM apps WHERE id=?', manifest.id)
     if (exists) throw new Problem(409, `An app with the id ${manifest.id} is already installed. Update it instead.`)
+    await checkLimit(env, db, 'apps')
     const settings = await normalizeSettings(env, manifest.id, manifest.settings ?? [], input.settings, {})
     for (const f of manifest.settings ?? [])
       if (f.required && (settings[f.key] === null || settings[f.key] === '' || (Array.isArray(settings[f.key]) && !(settings[f.key] as unknown[]).length)))

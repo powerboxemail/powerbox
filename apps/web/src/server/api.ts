@@ -3,6 +3,7 @@ import { d1Store } from '@powerbox/storage'
 import edition from '#edition'
 import { Problem, type Settings } from './access'
 import { checkRole } from './roles'
+import { checkLimit } from './limits'
 import {
   attachment,
   inlineImage,
@@ -347,6 +348,7 @@ async function dispatch(
     const owner = await accountOf(accountId || HOME)
     const [exists] = await db.all('SELECT 1 FROM domains WHERE name=?', name)
     if (exists) throw new Problem(409, name + ' is already connected.')
+    await checkLimit(env, db, 'domains')
     const zone = owner.token
       ? await findZone(name, owner.token, owner.cloudflareAccount)
       : null
@@ -448,6 +450,11 @@ async function dispatch(
       })
       .parse(await request.json())
     const row = await domainRow(address.split('@')[1])
+    const [added] = await db.all(
+      "SELECT 1 FROM addresses WHERE address=? AND source='manual'",
+      address,
+    )
+    if (!added) await checkLimit(env, db, 'addresses')
     await changeConfiguration(db, 'address:' + address, async () => {
       await db.run(
         `INSERT INTO addresses(address,created_by,created_at,display_name,source,active) VALUES (?,?,?,?,'manual',1)
