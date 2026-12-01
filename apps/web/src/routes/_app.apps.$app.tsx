@@ -800,54 +800,65 @@ function AppPage() {
       </header>
       <div className="settingsBody">
         {app.description && <p className="lead">{app.description}</p>}
+        {!session.admin && (
+          <p className="hint">You can see what this app did and undo it. Only admins of this workspace can change the app.</p>
+        )}
         <Tabs
-          value={tab ?? 'overview'}
+          value={session.admin ? (tab ?? 'overview') : 'activity'}
           onValueChange={(value) => void navigate({ search: { tab: value === 'overview' ? undefined : (value as Tab) }, replace: true })}
           className="appTabs"
         >
           <TabsList aria-label={app.name}>
-            <TabsTab value="overview">Overview</TabsTab>
-            <TabsTab value="settings">Settings</TabsTab>
-            {app.requested.includes('knowledge') && <TabsTab value="knowledge">Knowledge</TabsTab>}
-            <TabsTab value="memory">Memory</TabsTab>
+            {session.admin && <TabsTab value="overview">Overview</TabsTab>}
+            {session.admin && <TabsTab value="settings">Settings</TabsTab>}
+            {session.admin && app.requested.includes('knowledge') && <TabsTab value="knowledge">Knowledge</TabsTab>}
+            {session.admin && <TabsTab value="memory">Memory</TabsTab>}
             <TabsTab value="activity">Activity</TabsTab>
-            <TabsTab value="code">Code</TabsTab>
+            {session.admin && <TabsTab value="code">Code</TabsTab>}
           </TabsList>
-          <TabsPanel value="overview">
-            <Overview app={app} apply={apply} />
-          </TabsPanel>
-          <TabsPanel value="settings">
-            <SettingsTab app={app} apply={apply} session={session} />
-          </TabsPanel>
-          {app.requested.includes('knowledge') && (
-            <TabsPanel value="knowledge">
-              <KnowledgeTab app={app} apply={apply} />
-            </TabsPanel>
+          {session.admin && (
+            <>
+              <TabsPanel value="overview">
+                <Overview app={app} apply={apply} />
+              </TabsPanel>
+              <TabsPanel value="settings">
+                <SettingsTab app={app} apply={apply} session={session} />
+              </TabsPanel>
+              {app.requested.includes('knowledge') && (
+                <TabsPanel value="knowledge">
+                  <KnowledgeTab app={app} apply={apply} />
+                </TabsPanel>
+              )}
+              <TabsPanel value="memory">
+                <MemoryTab app={app} apply={apply} />
+              </TabsPanel>
+            </>
           )}
-          <TabsPanel value="memory">
-            <MemoryTab app={app} apply={apply} />
-          </TabsPanel>
           <TabsPanel value="activity">
             <ActivityTab app={app} />
           </TabsPanel>
-          <TabsPanel value="code">
-            <CodeTab app={app} apply={apply} />
-          </TabsPanel>
+          {session.admin && (
+            <TabsPanel value="code">
+              <CodeTab app={app} apply={apply} />
+            </TabsPanel>
+          )}
         </Tabs>
-        <div className="dangerZone">
-          <Remove
-            app={app}
-            onDone={async () => {
-              try {
-                await api('app/remove', { id: app.id })
-                toast(`${app.name} removed`)
-                await navigate({ to: '/apps' })
-              } catch (e) {
-                toast((e as Error).message, { type: 'error' })
-              }
-            }}
-          />
-        </div>
+        {session.admin && (
+          <div className="dangerZone">
+            <Remove
+              app={app}
+              onDone={async () => {
+                try {
+                  await api('app/remove', { id: app.id })
+                  toast(`${app.name} removed`)
+                  await navigate({ to: '/apps' })
+                } catch (e) {
+                  toast((e as Error).message, { type: 'error' })
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
     </div>
   )

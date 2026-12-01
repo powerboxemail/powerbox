@@ -1125,16 +1125,21 @@ function MailList() {
                   ? 'Try fewer words, or check the spelling.'
                   : 'Try fewer words, or search all folders.'
                 : folder === 'inbox' && !session.domains.length
-                  ? 'Connect a domain to start receiving mail.'
+                  ? session.admin
+                    ? 'Connect a domain to start receiving mail.'
+                    : 'Mail shows up here once an admin connects a domain.'
                   : folder === 'inbox' && !session.addresses.length
-                    ? 'Create your first address to start receiving mail.'
+                    ? session.admin
+                      ? 'Create your first address to start receiving mail.'
+                      : 'Mail shows up here once an admin creates an address.'
                     : folder === 'snoozed'
                       ? 'Snooze a conversation to have it come back when you need it.'
                       : folder === 'trash'
                         ? 'Deleted conversations stay here for 30 days.'
                         : 'New messages will show up here.'}
             </p>
-            {folder === 'inbox' && !session.domains.length ? (
+            {!session.admin ? null : folder === 'inbox' &&
+              !session.domains.length ? (
               <Link to="/settings/domains/new" className="button primary">
                 Connect a domain <ChevronRight size={16} />
               </Link>

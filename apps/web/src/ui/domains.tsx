@@ -141,10 +141,12 @@ export function DomainList({ session }: { session: Session }) {
             many addresses.
           </p>
         </div>
-        <Link to="/settings/domains/new" className="button primary">
-          <Plus size={16} />
-          <span>Connect</span>
-        </Link>
+        {session.admin && (
+          <Link to="/settings/domains/new" className="button primary">
+            <Plus size={16} />
+            <span>Connect</span>
+          </Link>
+        )}
       </div>
       {session.domains.length ? (
         <ul className="domainList">
@@ -191,11 +193,15 @@ export function DomainList({ session }: { session: Session }) {
             <Globe size={26} />
           </span>
           <h2>No domains yet</h2>
-          <p>
-            Connect a domain from any of your Cloudflare accounts to get
-            started. Domains on another account?{' '}
-            <Link to="/settings/accounts/new">Add that account</Link> first.
-          </p>
+          {session.admin ? (
+            <p>
+              Connect a domain from any of your Cloudflare accounts to get
+              started. Domains on another account?{' '}
+              <Link to="/settings/accounts/new">Add that account</Link> first.
+            </p>
+          ) : (
+            <p>An admin of this workspace connects its domains.</p>
+          )}
         </div>
       )}
     </section>

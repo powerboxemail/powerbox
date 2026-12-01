@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound } from '@tanstack/react-router'
+import { createFileRoute, Link, notFound, redirect } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { ArrowLeft, Globe, KeyRound, Mail, Settings2, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
@@ -9,6 +9,10 @@ import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
 
 export const Route = createFileRoute('/_app/apps/install/$template')({
+  // Only admins change the workspace's setup; the server refuses others too.
+  beforeLoad: ({ context }) => {
+    if (!context.session.admin) throw redirect({ to: '/apps' })
+  },
   loader: async ({ params }) => {
     const overview = await api<AppsOverview>('apps')
     const template = overview.templates.find((t) => t.id === params.template)

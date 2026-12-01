@@ -374,10 +374,12 @@ function Shell() {
                 </div>
               )
             })}
-            <Link to="/settings/domains/new" className="navItem muted">
-              <Plus size={18} />
-              <span>Connect domain</span>
-            </Link>
+            {session.admin && (
+              <Link to="/settings/domains/new" className="navItem muted">
+                <Plus size={18} />
+                <span>Connect domain</span>
+              </Link>
+            )}
           </nav>
         </div>
         <div className="sidebarFoot">

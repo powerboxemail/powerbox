@@ -85,11 +85,15 @@ export function ScopeMenu({
             </div>
           ))}
         </MenuRadioGroup>
-        <MenuSeparator />
-        <MenuItem render={<Link to="/settings/domains/new" />}>
-          <Plus size={15} />
-          <span className="menuText">Connect a domain</span>
-        </MenuItem>
+        {session.admin && (
+          <>
+            <MenuSeparator />
+            <MenuItem render={<Link to="/settings/domains/new" />}>
+              <Plus size={15} />
+              <span className="menuText">Connect a domain</span>
+            </MenuItem>
+          </>
+        )}
       </MenuContent>
     </Menu>
   )
