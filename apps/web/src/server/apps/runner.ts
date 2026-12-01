@@ -19,6 +19,9 @@ export type Job =
   | { type: 'knowledge'; sourceId: string }
   | { type: 'learn'; draftId: string; sent: string }
 
+/** A job on the queue, tagged with its workspace when the Worker hosts many. */
+export type Queued = Job & { workspace?: string }
+
 /** Everything app dispatch needs for one request, queue batch or cron run. */
 export type AppsRuntime = {
   env: Settings
@@ -61,18 +64,25 @@ export function loaderRunner(env: Settings, ctx: ExecutionContext): Runner {
       compatibilityDate: COMPATIBILITY_DATE,
       mainModule: 'main.js',
       modules: { 'main.js': runtime['main.js'], 'core.js': runtime['core.js'], 'app.js': spec.code },
-      env: { POWERBOX: exports.AppHost({ props: spec.preview ? { preview: spec } : { app: spec.id } }) },
+      env: {
+        POWERBOX: exports.AppHost({
+          props: { workspace: env.WORKSPACE_ID, ...(spec.preview ? { preview: spec } : { app: spec.id }) },
+        }),
+      },
       // Previews and tests never reach the network, so they can't leak
       // mail or set off real alerts.
       globalOutbound:
         spec.network.length && !spec.preview
-          ? exports.AppEgress({ props: { app: spec.id, hosts: spec.network } })
+          ? exports.AppEgress({ props: { workspace: env.WORKSPACE_ID, app: spec.id, hosts: spec.network } })
           : null,
     }
     // Previews change with every edit, so they load fresh instead of by ID.
+    // The ID names the workspace too: a loaded Worker keeps the props it was
+    // loaded with, and another workspace may have an app with the same ID.
+    const id = `${spec.id}:${spec.hash}:${await hashOf(spec.network.join(','))}`
     const worker = spec.preview
       ? env.LOADER.load(code)
-      : env.LOADER.get(`${spec.id}:${spec.hash}:${await hashOf(spec.network.join(','))}`, () => code)
+      : env.LOADER.get(env.WORKSPACE_ID ? `${env.WORKSPACE_ID}:${id}` : id, () => code)
     const response = await worker
       .getEntrypoint(undefined, { limits: { cpuMs: 5_000, subRequests: 200 } })
       .fetch('https://powerapp.internal/event', {

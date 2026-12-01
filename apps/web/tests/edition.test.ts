@@ -1,0 +1,60 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { appsRuntime } from '../src/server/apps/runtime'
+import { loaderRunner, type Queued } from '../src/server/apps/runner'
+import type { AppSpec } from '../src/server/apps/store'
+import type { Settings } from '../src/server/access'
+import selfHosted from '../src/self-hosted'
+
+const ctx = (exports: object = {}) =>
+  ({ waitUntil() {}, passThroughOnException() {}, props: {}, exports }) as unknown as ExecutionContext
+
+test('the self-hosted edition is the Worker itself, as its one workspace', async () => {
+  const env = { OWNER_EMAIL: 'owner@example.com' } as unknown as Env
+  const request = new Request('https://powerbox.example/api/messages')
+  assert.equal(await selfHosted.workspace({ request }, env), env)
+  assert.equal(await selfHosted.workspace({ email: { from: 'a@b.example', to: 'me@example.com' } }, env), env)
+  assert.equal(await selfHosted.workspace({ id: undefined }, env), env)
+  const all = []
+  for await (const workspace of selfHosted.workspaces(env)) all.push(workspace)
+  assert.deepEqual(all, [env])
+})
+
+test('queued jobs carry the workspace they came from, and only when it has an ID', async () => {
+  const sent: Queued[] = []
+  const queue = { send: async (job: Queued) => void sent.push(job) }
+  const job = { type: 'knowledge', sourceId: 's1' } as const
+  await appsRuntime({ APP_EVENTS: queue } as unknown as Settings, ctx()).enqueue(job)
+  await appsRuntime({ APP_EVENTS: queue, WORKSPACE_ID: 'acme' } as unknown as Settings, ctx()).enqueue(job)
+  assert.deepEqual(sent, [job, { ...job, workspace: 'acme' }])
+})
+
+test('app Workers are loaded per workspace and told which workspace loaded them', async () => {
+  const loaded: { id: string; props: object; egress: object }[] = []
+  const exports = {
+    AppHost: ({ props }: { props: object }) => ({ host: props }),
+    AppEgress: ({ props }: { props: object }) => ({ egress: props }),
+  }
+  const loader = {
+    get(id: string, code: () => { env: { POWERBOX: { host: object } }; globalOutbound: { egress: object } }) {
+      const { env, globalOutbound } = code()
+      loaded.push({ id, props: env.POWERBOX.host, egress: globalOutbound.egress })
+      return {
+        getEntrypoint: () => ({
+          fetch: async () => Response.json({ effects: [], logs: [] }),
+        }),
+      }
+    },
+  }
+  const spec = { id: 'scam-shield', hash: 'h1', code: '', network: ['api.example.com'], preview: false } as unknown as AppSpec
+  const event = { type: 'command' } as never
+  for (const workspace of ['acme', 'globex', undefined])
+    await loaderRunner({ LOADER: loader, WORKSPACE_ID: workspace } as unknown as Settings, ctx(exports))(spec, event)
+  const [acme, globex, single] = loaded
+  assert.match(acme.id, /^acme:scam-shield:h1:/)
+  assert.match(globex.id, /^globex:scam-shield:h1:/)
+  assert.match(single.id, /^scam-shield:h1:/)
+  assert.deepEqual(acme.props, { workspace: 'acme', app: 'scam-shield' })
+  assert.deepEqual(globex.egress, { workspace: 'globex', app: 'scam-shield', hosts: ['api.example.com'] })
+  assert.deepEqual(single.props, { workspace: undefined, app: 'scam-shield' })
+})

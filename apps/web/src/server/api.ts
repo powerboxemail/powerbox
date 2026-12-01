@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { d1Store } from '@powerbox/storage'
-import { identity, handleAuth, Problem, type Settings } from './access'
+import edition from '#edition'
+import { Problem, type Settings } from './access'
 import {
   attachment,
   inlineImage,
@@ -148,7 +149,7 @@ async function dispatch(
     // Attachments stream straight to R2, so this skips JSON buffering.
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    const actor = await identity(request, env)
+    const actor = await edition.identity(request, env)
     const name = decodeURIComponent(request.headers.get('x-file-name') || '')
     const upload = await saveUpload(
       env,
@@ -167,7 +168,7 @@ async function dispatch(
   if (path === '/api/app/source/upload' && !get) {
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    await identity(request, env)
+    await edition.identity(request, env)
     return uploadSource(appsRuntime(env, ctx), request)
   }
   if (!get) {
@@ -201,8 +202,8 @@ async function dispatch(
       body: bytes,
     })
   }
-  if (path.startsWith('/api/auth/')) return handleAuth(request, env)
-  const actor = await identity(request, env)
+  if (path.startsWith('/api/auth/')) return edition.auth(request, env)
+  const actor = await edition.identity(request, env)
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
   await seedDomains(db, env)

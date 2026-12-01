@@ -15,7 +15,7 @@ export function appsRuntime(env: Settings, ctx: ExecutionContext, run: Runner = 
     db,
     run: (spec, event) => slot(() => run(spec, event)),
     enqueue: async (job) => {
-      if (env.APP_EVENTS) await env.APP_EVENTS.send(job)
+      if (env.APP_EVENTS) await env.APP_EVENTS.send(env.WORKSPACE_ID ? { ...job, workspace: env.WORKSPACE_ID } : job)
       else ctx.waitUntil(runJob(appsRuntime(env, ctx, run), job).catch(() => console.error('Powerbox app job failed', job.type)))
     },
   }
