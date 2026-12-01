@@ -25,6 +25,7 @@ import { useEffect, useState } from 'react'
 import type { DomainDetail, Identity, Readiness } from '../model'
 import { api } from '../mail-api'
 import { ago, loadSession } from '../ui/data'
+import { useAdmin } from '../ui/admin'
 import { CheckRow, RecordsTable, StatusPill, Step } from '../ui/domains'
 import { toast } from '../ui/toast'
 
@@ -45,9 +46,11 @@ type Action =
 
 function AddressRow({
   identity,
+  readOnly,
   onChange,
 }: {
   identity: Identity
+  readOnly: boolean
   onChange: (patch: { name?: string | null; active?: boolean }) => Promise<void>
 }) {
   const [name, setName] = useState(identity.display_name ?? '')
@@ -67,6 +70,7 @@ function AddressRow({
           placeholder="Sender name (optional)"
           value={name}
           maxLength={120}
+          readOnly={readOnly}
           onValueChange={setName}
           onBlur={() => {
             if (name !== (identity.display_name ?? ''))
@@ -77,6 +81,7 @@ function AddressRow({
       <label className="switchLabel">
         <Switch
           checked={!!identity.active}
+          disabled={readOnly}
           onCheckedChange={(active) => void onChange({ active })}
         >
           <SwitchThumb />
@@ -99,6 +104,7 @@ function DomainPage() {
   const [displayName, setDisplayName] = useState('')
   useEffect(() => setDetail(loaded), [loaded])
   const d = detail
+  const admin = useAdmin()
   const manual = !d.automated && !d.simulated
 
   const refreshSession = async () => {
@@ -250,6 +256,7 @@ function DomainPage() {
             </p>
           )}
           {d.receiving !== 'ready' &&
+            admin &&
             d.automated &&
             (d.apex ? (
               <Button
@@ -292,7 +299,7 @@ function DomainPage() {
               </span>
               <Switch
                 checked={d.catchAll}
-                disabled={!!busy || manual}
+                disabled={!!busy || manual || !admin}
                 onCheckedChange={(on) =>
                   act(
                     on ? 'catch-all-on' : 'catch-all-off',
@@ -310,6 +317,7 @@ function DomainPage() {
                 <AddressRow
                   key={identity.address}
                   identity={identity}
+                  readOnly={!admin}
                   onChange={(patch) =>
                     run(
                       'address',
@@ -331,49 +339,51 @@ function DomainPage() {
               ))}
             </ul>
           )}
-          <form
-            className="newAddress"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const address = local.trim().toLowerCase() + '@' + d.name
-              void run(
-                'create',
-                async () => {
-                  await api('address', {
-                    address,
-                    name: displayName.trim() || undefined,
-                  })
-                  setLocal('')
-                  setDisplayName('')
-                  await reload()
-                },
-                address + ' created',
-              )
-            }}
-          >
-            <label className="addressInput">
-              <span className="visuallyHidden">New address</span>
+          {admin && (
+            <form
+              className="newAddress"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const address = local.trim().toLowerCase() + '@' + d.name
+                void run(
+                  'create',
+                  async () => {
+                    await api('address', {
+                      address,
+                      name: displayName.trim() || undefined,
+                    })
+                    setLocal('')
+                    setDisplayName('')
+                    await reload()
+                  },
+                  address + ' created',
+                )
+              }}
+            >
+              <label className="addressInput">
+                <span className="visuallyHidden">New address</span>
+                <Input
+                  value={local}
+                  onValueChange={setLocal}
+                  required
+                  pattern="[a-zA-Z0-9._+\-]+"
+                  placeholder="hello"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <span className="suffix">@{d.name}</span>
+              </label>
               <Input
-                value={local}
-                onValueChange={setLocal}
-                required
-                pattern="[a-zA-Z0-9._+\-]+"
-                placeholder="hello"
-                autoCapitalize="none"
-                spellCheck={false}
+                aria-label="Sender name"
+                placeholder="Sender name (optional)"
+                value={displayName}
+                onValueChange={setDisplayName}
               />
-              <span className="suffix">@{d.name}</span>
-            </label>
-            <Input
-              aria-label="Sender name"
-              placeholder="Sender name (optional)"
-              value={displayName}
-              onValueChange={setDisplayName}
-            />
-            <Button type="submit" className="primary" disabled={!!busy}>
-              {busy === 'create' ? 'Adding…' : 'Add address'}
-            </Button>
-          </form>
+              <Button type="submit" className="primary" disabled={!!busy}>
+                {busy === 'create' ? 'Adding…' : 'Add address'}
+              </Button>
+            </form>
+          )}
           {manual && !d.catchAll && (
             <p className="notice">
               In Cloudflare → Email Routing → Routing rules, send each address
@@ -392,7 +402,7 @@ function DomainPage() {
             <CheckRow label="Bounce records" check={d.checks.bounce} />
             <CheckRow label="DKIM signature" check={d.checks.dkim} />
           </ul>
-          {d.sending !== 'ready' && d.automated && (
+          {d.sending !== 'ready' && admin && d.automated && (
             <Button
               className="primary"
               disabled={!!busy}
@@ -417,7 +427,7 @@ function DomainPage() {
             <CheckRow label="DMARC policy" check={d.checks.dmarc} />
             <CheckRow label="TLS reporting" check={d.checks.tlsrpt} />
           </ul>
-          {d.automated && (
+          {admin && d.automated && (
             <div className="cardActions">
               {!d.checks.dmarc?.ok && (
                 <Button
@@ -442,60 +452,65 @@ function DomainPage() {
           {manual && <RecordsTable records={records('security')} />}
         </Step>
 
-        <section className="card danger">
-          <div className="cardHead">
-            <div>
-              <h2>Disconnect {d.name}</h2>
-              <p className="hint">
-                Stops receiving and sending for its addresses. Existing mail
-                stays. Cloudflare settings and DNS are left unchanged.
-              </p>
+        {admin && (
+          <section className="card danger">
+            <div className="cardHead">
+              <div>
+                <h2>Disconnect {d.name}</h2>
+                <p className="hint">
+                  Stops receiving and sending for its addresses. Existing mail
+                  stays. Cloudflare settings and DNS are left unchanged.
+                </p>
+              </div>
+              <AlertDialog
+                onOpenChange={(open, details) => {
+                  if (!open && details.returnValue === 'confirm')
+                    void run(
+                      'disconnect',
+                      async () => {
+                        await api('domain/action', {
+                          name: d.name,
+                          action: 'disconnect',
+                        })
+                        await refreshSession()
+                        await navigate({
+                          to: '/settings/$section',
+                          params: { section: 'domains' },
+                        })
+                      },
+                      d.name + ' disconnected',
+                    )
+                }}
+              >
+                <AlertDialogTrigger className="ghost danger">
+                  <Unplug size={16} />
+                  Disconnect
+                </AlertDialogTrigger>
+                <AlertDialogBackdrop className="backdrop" />
+                <AlertDialogContent className="dialog">
+                  <AlertDialogTitle>Disconnect {d.name}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Its {d.addresses.length} addresses stop receiving and
+                    sending mail in Powerbox. You can connect the domain again
+                    later.
+                  </AlertDialogDescription>
+                  <div className="dialogActions">
+                    <AlertDialogClose className="ghost">
+                      Cancel
+                    </AlertDialogClose>
+                    <AlertDialogClose
+                      value="confirm"
+                      className="primary dangerFill"
+                      data-agent-confirm="Disconnects the domain from Powerbox"
+                    >
+                      Disconnect
+                    </AlertDialogClose>
+                  </div>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
-            <AlertDialog
-              onOpenChange={(open, details) => {
-                if (!open && details.returnValue === 'confirm')
-                  void run(
-                    'disconnect',
-                    async () => {
-                      await api('domain/action', {
-                        name: d.name,
-                        action: 'disconnect',
-                      })
-                      await refreshSession()
-                      await navigate({
-                        to: '/settings/$section',
-                        params: { section: 'domains' },
-                      })
-                    },
-                    d.name + ' disconnected',
-                  )
-              }}
-            >
-              <AlertDialogTrigger className="ghost danger">
-                <Unplug size={16} />
-                Disconnect
-              </AlertDialogTrigger>
-              <AlertDialogBackdrop className="backdrop" />
-              <AlertDialogContent className="dialog">
-                <AlertDialogTitle>Disconnect {d.name}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Its {d.addresses.length} addresses stop receiving and sending
-                  mail in Powerbox. You can connect the domain again later.
-                </AlertDialogDescription>
-                <div className="dialogActions">
-                  <AlertDialogClose className="ghost">Cancel</AlertDialogClose>
-                  <AlertDialogClose
-                    value="confirm"
-                    className="primary dangerFill"
-                    data-agent-confirm="Disconnects the domain from Powerbox"
-                  >
-                    Disconnect
-                  </AlertDialogClose>
-                </div>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
     </div>
   )

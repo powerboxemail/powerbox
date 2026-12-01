@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Link,
+  useRouter,
+  redirect,
+} from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
@@ -19,6 +24,14 @@ import { loadSession } from '../ui/data'
 import { toast } from '../ui/toast'
 
 export const Route = createFileRoute('/_app/settings/accounts/new')({
+  // Only admins change the workspace's setup; the server refuses others too.
+  beforeLoad: ({ context }) => {
+    if (!context.session.admin)
+      throw redirect({
+        to: '/settings/$section',
+        params: { section: 'domains' },
+      })
+  },
   component: AddAccount,
 })
 

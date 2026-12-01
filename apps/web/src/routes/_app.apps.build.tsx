@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import {
@@ -27,6 +27,10 @@ import { toast } from '../ui/toast'
 type Search = { id?: string; app?: string }
 
 export const Route = createFileRoute('/_app/apps/build')({
+  // Only admins change the workspace's setup; the server refuses others too.
+  beforeLoad: ({ context }) => {
+    if (!context.session.admin) throw redirect({ to: '/apps' })
+  },
   validateSearch: (search: Record<string, unknown>): Search => ({
     id: typeof search.id === 'string' ? search.id : undefined,
     app: typeof search.app === 'string' ? search.app : undefined,

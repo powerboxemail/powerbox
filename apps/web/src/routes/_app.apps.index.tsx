@@ -131,6 +131,8 @@ function traits(t: TemplateSummary) {
 
 function AppsPage() {
   const overview = Route.useLoaderData()
+  const { session } = Route.useRouteContext()
+  const admin = session.admin
   const router = useRouter()
   const [paused, setPaused] = useState(overview.config.paused)
   useEffect(() => setPaused(overview.config.paused), [overview])
@@ -142,9 +144,11 @@ function AppsPage() {
       <header className="paneHeader">
         <div className="paneTitle">
           <h1>Apps</h1>
-          <Link to="/apps/build" search={{}} className="button primary appsBuild">
-            <Sparkles size={16} /> <span>Build an app</span>
-          </Link>
+          {admin && (
+            <Link to="/apps/build" search={{}} className="button primary appsBuild">
+              <Sparkles size={16} /> <span>Build an app</span>
+            </Link>
+          )}
         </div>
       </header>
       <div className="settingsBody appsBody">
@@ -157,7 +161,7 @@ function AppsPage() {
                 Each runs in its own sandboxed Worker on your Cloudflare account, and only does what you allow.
               </p>
             </div>
-            {overview.apps.length > 0 && (
+            {admin && overview.apps.length > 0 && (
               <Field className="settingRow pauseSwitch">
                 <FieldLabel>{paused ? 'All paused' : 'Running'}</FieldLabel>
                 <Switch
@@ -213,12 +217,16 @@ function AppsPage() {
                 <Blocks size={24} />
               </span>
               <b>No apps yet</b>
-              <p className="hint">Add one below, or describe what you want and the builder writes it.</p>
+              <p className="hint">
+                {admin
+                  ? 'Add one below, or describe what you want and the builder writes it.'
+                  : 'An admin of this workspace adds apps.'}
+              </p>
             </div>
           )}
         </section>
 
-        {overview.builds.length > 0 && (
+        {admin && overview.builds.length > 0 && (
           <section className="card">
             <div>
               <h2>In the builder</h2>
@@ -262,6 +270,7 @@ function AppsPage() {
           </section>
         )}
 
+        {admin && (
         <section className="appsDiscover">
           <div>
             <h2>Add an app</h2>
@@ -310,8 +319,9 @@ function AppsPage() {
             </li>
           </ul>
         </section>
+        )}
 
-        <WorkspaceSettings overview={overview} />
+        {admin && <WorkspaceSettings overview={overview} />}
       </div>
     </div>
   )

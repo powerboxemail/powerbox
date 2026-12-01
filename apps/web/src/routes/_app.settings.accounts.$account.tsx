@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Link,
+  useRouter,
+  redirect,
+} from '@tanstack/react-router'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -35,6 +40,14 @@ import { CheckRow, CopyValue, StatusPill, Step } from '../ui/domains'
 import { toast } from '../ui/toast'
 
 export const Route = createFileRoute('/_app/settings/accounts/$account')({
+  // Only admins change the workspace's setup; the server refuses others too.
+  beforeLoad: ({ context }) => {
+    if (!context.session.admin)
+      throw redirect({
+        to: '/settings/$section',
+        params: { section: 'domains' },
+      })
+  },
   loader: ({ params }) =>
     api<AccountDetail>(
       'account?' + new URLSearchParams({ id: params.account }),

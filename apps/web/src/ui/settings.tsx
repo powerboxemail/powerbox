@@ -104,11 +104,11 @@ export function SettingsSection({ id }: { id: SectionId }) {
         ) : id === 'domains' ? (
           <>
             <DomainList session={session} />
-            <AccountList session={session} />
+            {session.admin && <AccountList session={session} />}
           </>
         ) : id === 'mail' ? (
           <>
-            <Signatures session={session} />
+            {session.admin && <Signatures session={session} />}
             <BlockedSenders />
           </>
         ) : (
