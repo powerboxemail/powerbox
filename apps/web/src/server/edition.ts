@@ -3,6 +3,16 @@ import type { Settings } from './access'
 /** Who is making a request, and what they may do. */
 export type Actor = { email: string; admin: boolean; send: boolean }
 
+/** What an edition can limit in a workspace. */
+export type Limited = 'domains' | 'addresses' | 'apps'
+
+/**
+ * The most of each thing a workspace may have. A missing number means no
+ * limit. `hint` follows the message when a limit is reached, such as where
+ * to upgrade.
+ */
+export type Limits = Partial<Record<Limited, number>> & { hint?: string }
+
 /** What Powerbox knows when it looks for the workspace some work belongs to. */
 export type Scope =
   /** A browser or relay request. */
@@ -43,4 +53,9 @@ export interface Edition {
   auth(request: Request, env: Settings): Promise<Response>
   /** Who's signed in to a workspace. Throws a `Problem` (401 or 403) otherwise. */
   identity(request: Request, env: Settings): Promise<Actor>
+  /**
+   * How many domains, addresses (added by people, not catch-all) and apps a
+   * workspace may have, checked each time one is added. Omit for no limits.
+   */
+  limits?(env: Settings): Promise<Limits>
 }

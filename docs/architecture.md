@@ -121,7 +121,7 @@ Every entry point asks the edition for the workspace it serves, then runs with t
 | `scheduled`             | Runs housekeeping in every workspace (`edition.workspaces`) |
 | `AppHost`               | From the `workspace` ID in the props the app was loaded with |
 
-Signing in (`/api/auth/*`) and checking who's signed in also go through the edition. The edition says whether the person is an admin. Only admins can change the workspace's domains, addresses, Cloudflare accounts and apps (see `apps/web/src/server/roles.ts`). In the self-hosted edition the owner is the only person, and an admin. Another build can map `#edition` to its own module, for example with a Vite alias, without changing core code. It must give each workspace bindings that see only that workspace's data, and set `WORKSPACE_ID` when the Worker hosts more than one.
+Signing in (`/api/auth/*`) and checking who's signed in also go through the edition. The edition says whether the person is an admin. Only admins can change the workspace's domains, addresses, Cloudflare accounts and apps (see `apps/web/src/server/roles.ts`). In the self-hosted edition the owner is the only person, and an admin. An edition can also limit how many domains, addresses and apps a workspace has (`edition.limits`). The self-hosted edition sets no limits. Another build can map `#edition` to its own module, for example with a Vite alias, without changing core code. It must give each workspace bindings that see only that workspace's data, and set `WORKSPACE_ID` when the Worker hosts more than one.
 
 ## Adapters
 
