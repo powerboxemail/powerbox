@@ -60,6 +60,8 @@ test('production Worker sessions protect address, mail, draft and attachment ope
     const db = await mf.getD1Database('DB')
     await migrate(db)
     assert.equal((await req('messages')).status, 401)
+    // An edition's endpoints need a session too; this edition has none.
+    assert.equal((await req('edition/screens')).status, 401)
 
     // App pages: every script carries this response's nonce, and the policy
     // allows nothing else to run. Each response gets a fresh nonce.
@@ -114,6 +116,12 @@ test('production Worker sessions protect address, mail, draft and attachment ope
       .join('; ')
     assert.ok(cookie)
     assert.equal((await req('session')).status, 200)
+    assert.equal((await req('edition/screens')).status, 404)
+    assert.equal(
+      (await req('edition/screens', {}, { origin: 'https://evil.example' }))
+        .status,
+      403,
+    )
 
     // Setup closes once the owner exists, even with the right key.
     assert.equal(await status(), true)

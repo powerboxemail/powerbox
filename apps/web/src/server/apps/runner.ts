@@ -3,6 +3,7 @@ import type { AppEvent, AppResult, EventName } from '@powerbox/powerapps'
 import { runtime } from '@powerbox/powerapps/bundle'
 import { Problem, type Settings } from '../access'
 import { countUsage } from './config'
+import { editionRuntime } from './extensions'
 import { contextOf, type AppSpec } from './store'
 
 /** Shown wherever an app would run on an account without the Worker Loader. */
@@ -32,7 +33,7 @@ export type AppsRuntime = {
 
 export const COMPATIBILITY_DATE = '2026-11-27'
 
-const WALL_MS: Record<EventName | 'inspect', number> = {
+const WALL_MS: Record<EventName | 'inspect' | 'edition', number> = {
   'mail.received': 25_000,
   'mail.beforeSend': 6_000,
   'mail.sent': 25_000,
@@ -40,6 +41,8 @@ const WALL_MS: Record<EventName | 'inspect', number> = {
   command: 25_000,
   panel: 8_000,
   inspect: 5_000,
+  // Someone is waiting on screen for these.
+  edition: 10_000,
 }
 export const GATE_MS = 4_000
 const AUTO_PAUSE_AFTER = 20
@@ -63,7 +66,12 @@ export function loaderRunner(env: Settings, ctx: ExecutionContext): Runner {
     const code = {
       compatibilityDate: COMPATIBILITY_DATE,
       mainModule: 'main.js',
-      modules: { 'main.js': runtime['main.js'], 'core.js': runtime['core.js'], 'app.js': spec.code },
+      modules: {
+        'main.js': runtime['main.js'],
+        'core.js': runtime['core.js'],
+        'edition.js': editionRuntime(),
+        'app.js': spec.code,
+      },
       env: {
         POWERBOX: exports.AppHost({
           props: { workspace: env.WORKSPACE_ID, ...(spec.preview ? { preview: spec } : { app: spec.id }) },
@@ -167,7 +175,7 @@ export async function invoke(
     'INSERT INTO app_runs(app_id,at,event,message_id,duration_ms,effects,error,logs) VALUES (?,?,?,?,?,?,?,?)',
     spec.id,
     start,
-    event.type,
+    event.type === 'edition' ? event.name.slice(0, 40) : event.type,
     options.messageId ?? null,
     durationMs,
     result.effects.length,

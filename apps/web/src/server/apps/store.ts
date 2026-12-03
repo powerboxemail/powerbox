@@ -1,19 +1,19 @@
 import { z } from 'zod'
 import type { Store } from '@powerbox/storage'
+import edition from '#edition'
 import {
   EVENTS,
   ICONS,
   MODES,
-  PERMISSIONS,
   type AppContext,
   type Manifest,
   type Mode,
   type Permission,
   type SettingField,
 } from '@powerbox/powerapps'
-import { runtimeHash, templates } from '@powerbox/powerapps/bundle'
 import { Problem, type Settings } from '../access'
 import { open, seal } from '../vault'
+import { allTemplates, permissionList, runtimeTag } from './extensions'
 
 export type AppRow = {
   id: string
@@ -98,9 +98,10 @@ export const manifestSchema = z
     // A wrong icon name shouldn't fail an app; it falls back to the default.
     icon: z.enum(ICONS).optional().catch(undefined),
     version: z.string().max(20).default('1.0.0'),
-    events: z.array(z.enum(EVENTS)).min(1).max(EVENTS.length),
+    // Empty only for apps that just contribute to Powerbox's screens (see parseManifest).
+    events: z.array(z.enum(EVENTS)).max(EVENTS.length).default([]),
     gate: z.boolean().optional(),
-    permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length),
+    permissions: permissionList(),
     network: z
       .array(z.string().toLowerCase().regex(host, 'Network entries are hostnames, like api.example.com.'))
       .max(20)
@@ -117,6 +118,7 @@ export const manifestSchema = z
       .max(20)
       .optional(),
     settings: z.array(field).max(40).optional(),
+    contributes: z.unknown().optional(),
   })
   .superRefine((m, ctx) => {
     if (['build', 'install', 'preview', 'inspect', 'builder'].includes(m.id) || m.id.startsWith('preview-'))
@@ -147,10 +149,18 @@ export function parseManifest(value: unknown): Manifest {
           .map((i) => (i.path.length ? i.path.join('.') + ': ' : '') + i.message)
           .join('; '),
     )
-  return result.data as Manifest
+  const manifest = result.data as Manifest
+  if (manifest.contributes !== undefined) {
+    if (!edition.apps?.contributes)
+      throw new Problem(400, 'This app adds to Powerbox’s screens, which this edition of Powerbox doesn’t support.')
+    manifest.contributes = edition.apps.contributes(manifest.contributes, manifest)
+  }
+  if (!manifest.events.length && manifest.contributes === undefined)
+    throw new Problem(400, 'The app’s manifest is invalid: events: list at least one event.')
+  return manifest
 }
 
-export const template = (id: string) => templates.find((t) => t.id === id)
+export const template = (id: string) => allTemplates().find((t) => t.id === id)
 
 const json = <T>(text: string, fallback: T): T => {
   try {
@@ -254,7 +264,7 @@ export async function specOf(env: Settings, row: AppRow): Promise<AppSpec> {
     name: row.name,
     manifest,
     code,
-    hash: hash.slice(0, 24) + '-' + runtimeHash.slice(0, 12),
+    hash: hash.slice(0, 24) + '-' + runtimeTag(),
     mode: row.mode,
     granted: json<Permission[]>(row.granted, []).filter((p) => manifest.permissions.includes(p)),
     addresses: json<string[]>(row.addresses, ['*']),

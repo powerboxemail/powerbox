@@ -72,6 +72,10 @@ const ICONS: Record<Icon, LucideIcon> = {
   zap: Zap,
 }
 
+/** The glyph for an app icon name, as a Lucide icon. */
+export const appGlyph = (icon: Icon | null | undefined, gate = false) =>
+  (icon && ICONS[icon]) || (gate ? Shield : Blocks)
+
 /**
  * An app's icon on a tile tinted from its id, so every app keeps its own
  * colour. Apps that name no icon get one from what they do.
@@ -83,7 +87,7 @@ export function AppIcon({
   app: { id: string; icon: Icon | null; gate?: boolean }
   size?: 'small' | 'medium' | 'large'
 }) {
-  const Glyph = (app.icon && ICONS[app.icon]) || (app.gate ? Shield : Blocks)
+  const Glyph = appGlyph(app.icon, app.gate)
   return (
     <span
       className="appIcon"

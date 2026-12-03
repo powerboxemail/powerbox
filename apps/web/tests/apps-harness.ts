@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { sqliteStore } from '@powerbox/storage/sqlite'
 import { handle } from '@powerbox/powerapps/runtime'
-import type { AppEvent, AppResult } from '@powerbox/powerapps'
+import type { AppEvent, AppResult, RuntimeExtension } from '@powerbox/powerapps'
 import { HostApi } from '../src/server/apps/host'
 import type { AppsRuntime, Job, Runner } from '../src/server/apps/runner'
 import { limiter } from '../src/server/apps/runner'
@@ -78,7 +78,7 @@ export function fakeAi(answer: (model: string, prompt: string, system: string) =
  * Runs apps in this process instead of a Dynamic Worker, through the same
  * runtime core and host API, with values cloned as RPC would.
  */
-export function localRunner(env: Settings, db: ReturnType<typeof sqliteStore>): Runner {
+export function localRunner(env: Settings, db: ReturnType<typeof sqliteStore>, extension?: RuntimeExtension): Runner {
   const modules = new Map<string, Promise<{ default: Record<string, unknown> }>>()
   return async (spec, event: AppEvent): Promise<AppResult> => {
     let module = modules.get(spec.code)
@@ -97,11 +97,11 @@ export function localRunner(env: Settings, db: ReturnType<typeof sqliteStore>): 
           : value
       },
     })
-    return clone(await handle(app, clone(event), rpc as never))
+    return clone(await handle(app, clone(event), rpc as never, extension))
   }
 }
 
-export function setup(options: { ai?: ReturnType<typeof fakeAi>; loader?: boolean } = {}) {
+export function setup(options: { ai?: ReturnType<typeof fakeAi>; loader?: boolean; extension?: RuntimeExtension } = {}) {
   const file = new DatabaseSync(':memory:')
   for (const name of readdirSync('migrations').sort()) file.exec(readFileSync('migrations/' + name, 'utf8'))
   const db = sqliteStore(file)
@@ -124,7 +124,7 @@ export function setup(options: { ai?: ReturnType<typeof fakeAi>; loader?: boolea
   } as unknown as Settings
   const jobs: Job[] = []
   const slot = limiter(4)
-  const run = localRunner(env, db)
+  const run = localRunner(env, db, options.extension)
   const rt: AppsRuntime = {
     env,
     db,

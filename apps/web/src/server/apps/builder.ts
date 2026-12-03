@@ -1,5 +1,6 @@
 import type { ChatMessage, Manifest, Permission } from '@powerbox/powerapps'
-import { guide, runtimeHash, templates } from '@powerbox/powerapps/bundle'
+import edition from '#edition'
+import { guide } from '@powerbox/powerapps/bundle'
 import { Problem } from '../access'
 import { chat } from './ai'
 import { config, countUsage } from './config'
@@ -7,6 +8,7 @@ import { applyEffects } from './effects'
 import { loadMailEvents } from './events'
 import { forApp, summarize } from './dispatch'
 import { invoke, type AppsRuntime } from './runner'
+import { allTemplates, runtimeTag } from './extensions'
 import { normalizeSettings, openSettings, parseManifest, scopeSql, type AppSpec, type Autopilot } from './store'
 
 export const MAX_CODE = 200_000
@@ -37,7 +39,7 @@ export async function previewSpec(
     name: input.manifest.name,
     manifest: input.manifest,
     code: input.code,
-    hash: (await codeHash(input.code)).slice(0, 24) + '-' + runtimeHash.slice(0, 12),
+    hash: (await codeHash(input.code)).slice(0, 24) + '-' + runtimeTag(),
     mode: 'autopilot',
     granted: input.granted ?? input.manifest.permissions,
     addresses: input.addresses?.length ? input.addresses : ['*'],
@@ -143,7 +145,7 @@ export async function replay(rt: AppsRuntime, spec: AppSpec, limit: number): Pro
 const EXAMPLES = ['business-autoreply', 'follow-up', 'sign-in-codes']
 
 function systemPrompt(owner: { addresses: string[]; domains: string[] }) {
-  const examples = templates
+  const examples = allTemplates()
     .filter((t) => EXAMPLES.includes(t.id))
     .map((t) => `### ${t.manifest.name} (${t.id}.js)\n\n\`\`\`js\n${t.code}\n\`\`\``)
     .join('\n\n')
@@ -164,7 +166,7 @@ When you change an existing app, always return the whole module, not a diff. Bum
 
 # Reference
 
-${guide}
+${guide}${edition.apps?.guide ? '\n\n' + edition.apps.guide : ''}
 
 # Examples
 

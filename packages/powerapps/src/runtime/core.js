@@ -9,6 +9,7 @@
 /** @typedef {import('../types').AiRequest} AiRequest */
 /** @typedef {import('../types').Card} Card */
 /** @typedef {import('../types').Tone} Tone */
+/** @typedef {import('../types').RuntimeExtension} RuntimeExtension */
 
 /** @type {Record<string, string>} */
 const HANDLERS = {
@@ -208,29 +209,45 @@ function effectsOf(value) {
 }
 
 /**
- * Runs one event against an app module.
+ * Runs one event against an app module. `extension` is the edition's runtime
+ * extension: it handles `edition` events and can add to `pb`.
  * @param {Record<string, unknown>} app
  * @param {AppEvent} event
  * @param {Host} host
+ * @param {RuntimeExtension} [extension]
  * @returns {Promise<AppResult>}
  */
-export async function handle(app, event, host) {
+export async function handle(app, event, host, extension = {}) {
   /** @type {string[]} */
   const logs = []
   const module = /** @type {Record<string, unknown>} */ (app ?? {})
+  const own = (/** @type {Record<string, string> | undefined} */ names) =>
+    names ? Object.values(names).filter((name) => typeof module[name] === 'function') : []
   if (event.type === 'inspect')
     return {
       effects: [],
       logs,
-      handlers: Object.values(HANDLERS).filter(
-        (name) => typeof module[name] === 'function',
-      ),
+      handlers: [...new Set([...own(HANDLERS), ...own(extension.handlers)])],
       manifest: JSON.parse(JSON.stringify(module.manifest ?? null)),
     }
-  const handler = module[HANDLERS[event.type]]
+  const name =
+    event.type === 'edition'
+      ? Object.hasOwn(extension.handlers ?? {}, event.name)
+        ? extension.handlers?.[event.name]
+        : undefined
+      : HANDLERS[event.type]
+  const handler = name ? module[name] : undefined
   if (typeof handler !== 'function') return { effects: [], logs }
   const pb = createPb(host, event, logs)
   try {
+    extension.extend?.(pb, event)
+    if (event.type === 'edition') {
+      const value = await handler.call(module, event.input, pb)
+      const { effects, output } = extension.result
+        ? extension.result(value, event)
+        : { effects: value, output: undefined }
+      return { effects: effectsOf(effects), output, logs }
+    }
     const subject =
       event.type === 'mail.received' ||
       event.type === 'mail.sent' ||

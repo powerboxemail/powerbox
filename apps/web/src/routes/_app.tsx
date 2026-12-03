@@ -20,6 +20,7 @@ import {
   Settings2,
 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import clientEdition from '#edition/client'
 import { api } from '../mail-api'
 import { Brand, LogoMark } from '../ui/brand'
 import { DomainIcon } from '../ui/domain-icon'
@@ -257,16 +258,15 @@ function Shell() {
       data-composing={composing || undefined}
       data-reading={reading || undefined}
       data-settings={
-        path.startsWith('/settings') || path.startsWith('/apps') || undefined
+        path.startsWith('/settings') ||
+        path.startsWith('/apps') ||
+        path.startsWith('/x/') ||
+        undefined
       }
     >
       <aside className="sidebar">
         <div className="sidebarHead">
-          <Link
-            to="/mail/$folder"
-            params={{ folder: 'inbox' }}
-            className="home"
-          >
+          <Link to="/" className="home" aria-label="Home">
             <Brand size={26} />
           </Link>
           {!sidebar.tablet && (
@@ -375,6 +375,9 @@ function Shell() {
               </Link>
             )}
           </nav>
+          {clientEdition.Sidebar && (
+            <clientEdition.Sidebar rail={sidebar.rail} />
+          )}
         </div>
         <div className="sidebarFoot">
           <Link to="/apps" className="navItem" title="Apps">
@@ -425,6 +428,7 @@ function Shell() {
               <span>{name}</span>
             </Link>
           ))}
+        {clientEdition.Tab && <clientEdition.Tab />}
         <Link to="/settings" className="tab">
           <span className="tabIcon">
             <Settings2 size={21} />

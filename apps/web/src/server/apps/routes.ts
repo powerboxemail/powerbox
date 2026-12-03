@@ -1,11 +1,11 @@
 import { z } from 'zod'
-import { PERMISSIONS, MODES, type ChatMessage, type Manifest, type Permission } from '@powerbox/powerapps'
-import { templates } from '@powerbox/powerapps/bundle'
+import { MODES, type ChatMessage, type Manifest, type Permission } from '@powerbox/powerapps'
 import { Problem } from '../access'
 import { checkLimit } from '../limits'
 import { codeHash, buildTurn, inspectCode, previewSpec, replay, MAX_CODE } from './builder'
 import { config, setConfig, DEFAULTS } from './config'
 import { undoActivity } from './effects'
+import { allTemplates, permissionList } from './extensions'
 import { panelCards, runCommand } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
 import { NEEDS_PAID, type AppsRuntime } from './runner'
@@ -35,7 +35,7 @@ const hostList = z
   .array(z.string().trim().toLowerCase().regex(/^(\*\.)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Use a hostname, like api.example.com.'))
   .max(20)
 const emails = z.array(z.email().toLowerCase().max(254)).max(20)
-const permissions = z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length)
+const permissions = permissionList()
 const autopilot = z.object({
   minConfidence: z.number().min(0).max(1),
   intents: z.array(z.string().trim().max(60)).max(50),
@@ -75,7 +75,7 @@ function summary(row: AppRow, stats?: { events: number; ai_calls: number; applie
   }
 }
 
-const templateSummary = (t: (typeof templates)[number]) => ({
+const templateSummary = (t: ReturnType<typeof allTemplates>[number]) => ({
   id: t.id,
   name: t.manifest.name,
   description: t.manifest.description,
@@ -198,7 +198,7 @@ export async function appsApi(
           applied: applied.find((a) => a.app_id === r.id)?.n ?? 0,
         }),
       ),
-      templates: templates.map(templateSummary),
+      templates: allTemplates().map(templateSummary),
       config: {
         paused: settings.paused === '1',
         timezone: settings.timezone,

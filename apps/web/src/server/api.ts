@@ -210,6 +210,11 @@ async function dispatch(
   checkRole(actor, request)
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
+  if (path.startsWith('/api/edition/')) {
+    const handled = await edition.api?.(request, { env, actor, apps })
+    if (handled) return handled
+    throw new Problem(404, 'Unknown action.')
+  }
   await seedDomains(db, env)
   const accountRows = new Map<string, AccountRow>()
   const accounts = new Map<string, Promise<Account>>()

@@ -11,9 +11,13 @@ const out = join(root, 'dist')
 mkdirSync(out, { recursive: true })
 
 const read = (path) => readFileSync(join(src, path), 'utf8')
-const runtime = { 'main.js': read('runtime/main.js'), 'core.js': read('runtime/core.js') }
+const runtime = {
+  'main.js': read('runtime/main.js'),
+  'core.js': read('runtime/core.js'),
+  'edition.js': read('runtime/edition.js'),
+}
 const runtimeHash = createHash('sha256')
-  .update(runtime['main.js'] + '\0' + runtime['core.js'])
+  .update(Object.values(runtime).join('\0'))
   .digest('hex')
 
 const apps = []
@@ -45,8 +49,8 @@ writeFileSync(
   join(out, 'bundle.d.mts'),
   [
     "import type { Manifest } from '../src/types'",
-    '/** The modules every app Worker runs: main.js imports ./app.js and ./core.js. */',
-    'export declare const runtime: { "main.js": string; "core.js": string }',
+    '/** The modules every app Worker runs: main.js imports ./app.js, ./core.js and ./edition.js. */',
+    'export declare const runtime: { "main.js": string; "core.js": string; "edition.js": string }',
     'export declare const runtimeHash: string',
     '/** The built-in apps, as source. */',
     'export declare const templates: { id: string; manifest: Manifest; code: string; hash: string }[]',

@@ -6,6 +6,7 @@ import {
   useRouter,
 } from '@tanstack/react-router'
 import { Preferences } from '@ui-sdk/react/preferences'
+import clientEdition from '#edition/client'
 import css from '../style.css?url'
 import { colorScheme, theme } from '../ui/preferences'
 
@@ -38,6 +39,10 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: 'stylesheet', href: css },
+      ...(clientEdition.styles ?? []).map((href) => ({
+        rel: 'stylesheet',
+        href,
+      })),
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
       { rel: 'apple-touch-icon', href: '/favicon.svg' },
       { rel: 'manifest', href: '/manifest.webmanifest' },

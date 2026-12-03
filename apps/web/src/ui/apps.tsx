@@ -49,7 +49,7 @@ import { api } from '../mail-api'
 import type { Session } from '../model'
 import {
   MODE_TEXT,
-  PERMISSION_TEXT,
+  permissionText,
   type Card,
   type Mode,
   type Note,
@@ -116,7 +116,7 @@ export function PermissionPicker({
   return (
     <ul className="grantList">
       {requested.map((p) => (
-        <li key={p} data-risky={PERMISSION_TEXT[p].risky || undefined}>
+        <li key={p} data-risky={permissionText(p).risky || undefined}>
           <label>
             <Checkbox
               checked={granted.includes(p)}
@@ -134,9 +134,9 @@ export function PermissionPicker({
                 <Check size={13} strokeWidth={3} />
               </CheckboxIndicator>
             </Checkbox>
-            <b>{PERMISSION_TEXT[p].label}</b>
+            <b>{permissionText(p).label}</b>
           </label>
-          <small id={id + p}>{PERMISSION_TEXT[p].detail}</small>
+          <small id={id + p}>{permissionText(p).detail}</small>
         </li>
       ))}
     </ul>
