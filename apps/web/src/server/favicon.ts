@@ -8,6 +8,12 @@ const HEADERS = {
 
 type Candidate = { href: string; rank: number }
 
+/** A public hostname: no IPs, ports or single-label names like localhost. */
+export const publicHost = (domain: string) =>
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+    domain,
+  ) && !/\.(?:local|internal|localhost)$/.test(domain)
+
 /** Lower is better: crisp vector icons first, the classic .ico last. */
 function rank(rel: string, sizes: string, type: string) {
   if (/mask-icon/.test(rel)) return Infinity

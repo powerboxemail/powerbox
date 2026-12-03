@@ -390,6 +390,24 @@ select:focus {
   font-size: 0.88rem;
   letter-spacing: 0;
 }
+/* A sender's picture covers their initials once it has loaded. */
+.avatar:has(> img) {
+  position: relative;
+  overflow: hidden;
+}
+.avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.avatar > img[data-loaded] {
+  opacity: 1;
+}
 
 /* Splash */
 .splash {

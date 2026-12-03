@@ -60,14 +60,13 @@ import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/apps'
 import {
   attachmentsOf,
   fileSize,
-  hue,
-  initials,
   loadThread,
   longDate,
   relativeTime,
   shortDate,
   threadSubject,
 } from '../ui/data'
+import { SenderAvatar } from '../ui/sender-avatar'
 import { toast } from '../ui/toast'
 import { api } from '../mail-api'
 import { openDraft, useInlineDraft } from '../ui/compose-store'
@@ -713,12 +712,11 @@ function Reader() {
           const open = expanded.has(m.id)
           const head = (
             <>
-              <span
-                className="avatar"
-                style={{ '--h': hue(m.sender) } as React.CSSProperties}
-              >
-                {initials(outgoing ? m.address : name)}
-              </span>
+              <SenderAvatar
+                name={outgoing ? m.address : name}
+                email={outgoing ? undefined : m.sender}
+                color={m.sender}
+              />
               <div className="messageWho">
                 <b>
                   <span className="messageName">{name}</span>

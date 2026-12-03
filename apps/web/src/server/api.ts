@@ -64,7 +64,8 @@ import {
   type AccountRow,
 } from './accounts'
 import { relayEndpoint } from './relay'
-import { favicon } from './favicon'
+import { avatar } from './avatar'
+import { favicon, publicHost } from './favicon'
 import { cloud, listAccounts, subdomainPattern } from './cloudflare'
 import {
   changeConfiguration,
@@ -320,15 +321,20 @@ async function dispatch(
   }
   if (path === '/api/favicon' && get) {
     const domain = (url.searchParams.get('domain') || '').toLowerCase()
-    // Hostnames only: no IPs, ports or single-label names like localhost.
-    if (
-      !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
-        domain,
-      ) ||
-      /\.(?:local|internal|localhost)$/.test(domain)
-    )
-      throw new Problem(400, 'Invalid domain.')
+    if (!publicHost(domain)) throw new Problem(400, 'Invalid domain.')
     return favicon(domain)
+  }
+  if (path === '/api/avatar' && get) {
+    const email = (url.searchParams.get('email') || '').trim()
+    const [local, domain, extra] = email.toLowerCase().split('@')
+    if (
+      !local ||
+      extra !== undefined ||
+      email.length > 254 ||
+      !publicHost(domain ?? '')
+    )
+      throw new Problem(400, 'Invalid address.')
+    return avatar(db, email)
   }
   if (path === '/api/domain' && get) {
     let row = await domainRow(url.searchParams.get('name') || '')

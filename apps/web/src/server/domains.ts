@@ -89,7 +89,7 @@ export async function findZone(
   return null
 }
 
-async function lookup(name: string, type: 'MX' | 'TXT') {
+export async function lookup(name: string, type: 'MX' | 'TXT') {
   try {
     const res = await fetch(
       'https://cloudflare-dns.com/dns-query?' +
