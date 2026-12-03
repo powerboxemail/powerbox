@@ -52,13 +52,12 @@ import {
   counterpart,
   domainOf,
   folders,
-  hue,
-  initials,
   isFolder,
   loadDrafts,
   loadMessages,
   shortDate,
 } from '../ui/data'
+import { SenderAvatar } from '../ui/sender-avatar'
 import {
   askDelete,
   askSnooze,
@@ -967,12 +966,7 @@ function MailList() {
                     data-unread={m.unread ? '' : undefined}
                     data-selected={thread === m.thread_id ? '' : undefined}
                   >
-                    <span
-                      className="avatar"
-                      style={{ '--h': hue(who.email) } as React.CSSProperties}
-                    >
-                      {initials(who.name)}
-                    </span>
+                    <SenderAvatar name={who.name} email={who.email} />
                     <span className="rowMain">
                       <span className="rowTop">
                         <b className="who">

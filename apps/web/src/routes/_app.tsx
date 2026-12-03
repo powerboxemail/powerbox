@@ -12,7 +12,6 @@ import { Button } from '@ui-sdk/react/button'
 import {
   Blocks,
   Inbox as Inboxes,
-  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -33,6 +32,7 @@ import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { AppHotkeys } from '../ui/hotkeys'
 import { Notifications } from '../ui/apps'
+import { SignOut } from '../ui/sign-out'
 import { MailDialogs } from '../ui/mail-actions'
 import {
   searchField,
@@ -212,7 +212,6 @@ function useSidebar() {
 
 function Shell() {
   const { session } = Route.useRouteContext()
-  const navigate = useNavigate()
   useCountSync()
   useLiveRefresh()
   useUpdateCheck()
@@ -240,11 +239,6 @@ function Shell() {
       toast((e as Error).message, { type: 'error' }),
     )
   useGlobalShortcuts(startCompose, scope)
-  const signOut = async () => {
-    await api('auth/sign-out', {}).catch(() => {})
-    await loadSession(true)
-    await navigate({ to: '/login' })
-  }
   const badge = (key: string) =>
     key === 'inbox'
       ? unreadIn(counts, scope)
@@ -395,13 +389,7 @@ function Shell() {
             <span className="avatar">{initials(session.email)}</span>
             <span className="accountEmail">{session.email}</span>
             <Notifications />
-            <Button
-              aria-label="Sign out"
-              className="ghost icon"
-              onClick={signOut}
-            >
-              <LogOut size={17} />
-            </Button>
+            <SignOut className="ghost icon" />
           </div>
         </div>
       </aside>

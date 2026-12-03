@@ -1,8 +1,9 @@
-import { Link, useNavigate, useRouteContext } from '@tanstack/react-router'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Password } from './password'
+import { SignOut } from './sign-out'
 import { usePreference } from '@ui-sdk/react/preferences'
 import { Radio, RadioGroup } from '@ui-sdk/react/radio'
 import {
@@ -16,7 +17,6 @@ import {
   Globe,
   Keyboard,
   KeyRound,
-  LogOut,
   Mail,
   Monitor,
   Moon,
@@ -27,7 +27,7 @@ import type { Session } from '../model'
 import { api } from '../mail-api'
 import { AccountList } from './accounts'
 import { BlockedSenders } from './blocked'
-import { initials, loadSession } from './data'
+import { initials } from './data'
 import { DomainList } from './domains'
 import { colorScheme, theme, themes, type Theme } from './preferences'
 import { ShortcutSettings } from './shortcuts'
@@ -179,7 +179,6 @@ function Appearance() {
 }
 
 function Account({ session }: { session: Session }) {
-  const navigate = useNavigate()
   return (
     <section className="card">
       <h2>Account</h2>
@@ -189,17 +188,7 @@ function Account({ session }: { session: Session }) {
           <b>Owner</b>
           {session.email}
         </span>
-        <Button
-          className="ghost"
-          onClick={async () => {
-            await api('auth/sign-out', {}).catch(() => {})
-            await loadSession(true)
-            await navigate({ to: '/login' })
-          }}
-        >
-          <LogOut size={16} />
-          Sign out
-        </Button>
+        <SignOut className="ghost" label="Sign out" />
       </div>
       <ChangePassword email={session.email} />
     </section>

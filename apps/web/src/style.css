@@ -200,8 +200,10 @@ svg {
   display: block;
 }
 
-/* Buttons */
+/* Buttons. A dialog's close parts are buttons too. */
 [data-slot='button'],
+[data-slot='dialog-close'],
+[data-slot='alert-dialog-close'],
 .button {
   display: inline-flex;
   align-items: center;
@@ -226,11 +228,15 @@ svg {
   user-select: none;
 }
 [data-slot='button']:hover,
+[data-slot='dialog-close']:hover,
+[data-slot='alert-dialog-close']:hover,
 .button:hover {
   background: color-mix(in oklch, var(--surface) 100%, var(--text) 4%);
   border-color: var(--border-strong);
 }
 [data-slot='button']:active,
+[data-slot='dialog-close']:active,
+[data-slot='alert-dialog-close']:active,
 .button:active {
   transform: scale(0.98);
 }
@@ -383,6 +389,24 @@ select:focus {
   font-weight: 700;
   font-size: 0.88rem;
   letter-spacing: 0;
+}
+/* A sender's picture covers their initials once it has loaded. */
+.avatar:has(> img) {
+  position: relative;
+  overflow: hidden;
+}
+.avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.avatar > img[data-loaded] {
+  opacity: 1;
 }
 
 /* Splash */
@@ -3676,7 +3700,8 @@ kbd,
 }
 
 /* Powerapps ------------------------------------------------------------- */
-[data-slot='button'].small {
+[data-slot='button'].small,
+[data-slot='dialog-close'].small {
   min-height: 32px;
   padding: 0 0.7rem;
   font-size: 0.82rem;
@@ -4777,13 +4802,13 @@ kbd,
   transition: opacity 0.12s;
 }
 .rowItem:hover .rowCheck,
-.rowItem:focus-within .rowCheck,
+.rowItem:has(:focus-visible) .rowCheck,
 .rowItem[data-checked] .rowCheck,
 [data-selecting] .rowCheck {
   opacity: 1;
 }
 .rowItem:hover .row .avatar,
-.rowItem:focus-within .row .avatar,
+.rowItem:has(:focus-visible) .row .avatar,
 .rowItem[data-checked] .row .avatar,
 [data-selecting] .row .avatar {
   visibility: hidden;
@@ -4844,13 +4869,15 @@ kbd,
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
+/* Shown on hover, and to keyboard users as they tab through a row; a click
+   leaves focus behind, which shouldn't keep them up after the pointer moves on. */
 @media (hover: hover) {
   .rowItem:hover .rowActions,
-  .rowItem:focus-within .rowActions {
+  .rowItem:has(:focus-visible) .rowActions {
     display: flex;
   }
   .rowItem:hover .row time,
-  .rowItem:focus-within .row time {
+  .rowItem:has(:focus-visible) .row time {
     visibility: hidden;
   }
 }
