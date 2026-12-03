@@ -213,12 +213,19 @@ function Reader() {
   for (const m of messages)
     if (m.sender_name) names.set(m.sender.toLowerCase(), m.sender_name)
 
-  // Opening a conversation reads it, and new mail arriving while it's open.
-  // Not after you mark it unread: that leaves for the list instead.
-  const holdUnread = useRef(false)
+  // Opening a conversation reads it, and so does new mail arriving while it's
+  // open. A message already shown stays as you left it: marked unread, from
+  // here or from its row in the list, it isn't read again behind your back.
+  const shown = useRef({ thread, ids: new Set<string>() })
   useEffect(() => {
-    const unread = first.items.filter((m) => m.unread).map((m) => m.id)
-    if (!unread.length || holdUnread.current) return
+    if (shown.current.thread !== thread)
+      shown.current = { thread, ids: new Set() }
+    const seen = shown.current.ids
+    const unread = first.items
+      .filter((m) => m.unread && !seen.has(m.id))
+      .map((m) => m.id)
+    for (const m of first.items) seen.add(m.id)
+    if (!unread.length) return
     void actions.perform(
       { action: 'read', ids: unread },
       messageSubject(first.items[0], thread, muted),
@@ -275,9 +282,7 @@ function Reader() {
   /** Runs a menu value; returns to the list when the conversation moved away. */
   const perform = (value: string, subject: MailSubject) =>
     run(async () => {
-      if (value === 'unread') holdUnread.current = true
       const done = await actions.run(value, subject)
-      if (value === 'unread' && !done) holdUnread.current = false
       if (
         done &&
         (done.action === 'unread' ||
