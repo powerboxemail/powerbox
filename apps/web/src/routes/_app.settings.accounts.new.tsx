@@ -107,7 +107,7 @@ function AddAccount() {
               <Terminal size={18} /> Deploy the relay yourself
             </h2>
             <p className="hint">
-              Powerbox stores no API token for this account. You deploy the
+              powerbox stores no API token for this account. You deploy the
               relay with Wrangler and paste its URL, and add DNS records by
               hand.
             </p>
@@ -168,7 +168,7 @@ function AddAccount() {
                 <KeyRound size={18} /> 1. Paste an API token
               </h2>
               <p className="hint">
-                Powerbox uses it to deploy a small relay Worker to the account
+                powerbox uses it to deploy a small relay Worker to the account
                 and to set up its domains. It is checked, encrypted and never
                 shown again.
               </p>
@@ -271,7 +271,7 @@ function AddAccount() {
                             <b>{c.name}</b>
                             <small>
                               {c.id.slice(0, 8)}…
-                              {c.host && ' · Powerbox runs here'}
+                              {c.host && ' · powerbox runs here'}
                             </small>
                           </span>
                           {c.connected && (
@@ -299,8 +299,8 @@ function AddAccount() {
                 </h2>
                 <p className="hint">
                   {picked.host
-                    ? 'Powerbox runs on this account, so its domains deliver straight to Powerbox. The token is added to the main account and no relay is needed.'
-                    : `Powerbox deploys the relay to ${picked.name}, connects it with a new secret and checks mail can flow both ways. This takes a few seconds.`}
+                    ? 'powerbox runs on this account, so its domains deliver straight to powerbox. The token is added to the main account and no relay is needed.'
+                    : `powerbox deploys the relay to ${picked.name}, connects it with a new secret and checks mail can flow both ways. This takes a few seconds.`}
                 </p>
                 <form
                   className="connectForm"
@@ -373,7 +373,7 @@ function AddAccount() {
                             spellCheck={false}
                           />
                           <FieldDescription>
-                            If Powerbox can’t take a message, the relay forwards
+                            If powerbox can’t take a message, the relay forwards
                             it here. It must be a verified destination address
                             in this account’s Email Routing.
                           </FieldDescription>

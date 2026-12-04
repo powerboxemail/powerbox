@@ -18,7 +18,7 @@ export function LogoMark({ size = 32 }: { size?: number }) {
 
 export function Brand({ size = 28 }: { size?: number }) {
   return (
-    <span className="brand" aria-label="Powerbox">
+    <span className="brand" aria-label="powerbox">
       <LogoMark size={size} />
       <span className="wordmark" aria-hidden="true">
         powerbox

@@ -1,9 +1,9 @@
 /**
- * The Powerapps contract, shared by Powerbox (the host) and the apps it runs.
+ * The Powerapps contract, shared by powerbox (the host) and the apps it runs.
  *
- * An app is an ES module that Powerbox loads into its own Dynamic Worker. It
- * exports handlers; Powerbox calls one per event and the handler returns
- * effects. Powerbox checks every effect against the permissions the owner
+ * An app is an ES module that powerbox loads into its own Dynamic Worker. It
+ * exports handlers; powerbox calls one per event and the handler returns
+ * effects. powerbox checks every effect against the permissions the owner
  * granted, applies it, logs it, and keeps what it needs to undo it.
  */
 
@@ -46,7 +46,7 @@ export const HANDLERS: Record<EventName, string> = {
 export const MODES = ['off', 'dry-run', 'draft', 'autopilot'] as const
 export type Mode = (typeof MODES)[number]
 
-/** Icons an app can show beside its name in Powerbox. */
+/** Icons an app can show beside its name in powerbox. */
 export const ICONS = [
   'archive',
   'at-sign',
@@ -110,7 +110,7 @@ export type Command = {
 }
 
 export type Manifest = {
-  /** Lowercase slug, unique per Powerbox. */
+  /** Lowercase slug, unique per powerbox. */
   id: string
   name: string
   description: string
@@ -120,7 +120,7 @@ export type Manifest = {
   events: EventName[]
   /**
    * Run `onMail` before a message reaches the inbox. Gate apps must be quick:
-   * Powerbox gives each a few seconds, then delivers the message anyway.
+   * powerbox gives each a few seconds, then delivers the message anyway.
    */
   gate?: boolean
   permissions: Permission[]
@@ -131,7 +131,7 @@ export type Manifest = {
   commands?: Command[]
   settings?: SettingField[]
   /**
-   * What the app adds to Powerbox's own screens, in editions that support
+   * What the app adds to powerbox's own screens, in editions that support
    * it. The edition checks and reads it; core keeps it as it is.
    */
   contributes?: unknown
@@ -139,7 +139,7 @@ export type Manifest = {
 
 export type AuthResult = 'pass' | 'fail' | 'none'
 
-/** What Powerbox noticed about a message before any app saw it. */
+/** What powerbox noticed about a message before any app saw it. */
 export type Signals = {
   spf: AuthResult
   dkim: AuthResult
@@ -153,16 +153,16 @@ export type Signals = {
   noReply: boolean
   /** Reply-To points at a different domain than From. */
   replyToMismatch: boolean
-  /** The sender is one of this Powerbox's own addresses. */
+  /** The sender is one of this powerbox's own addresses. */
   ownAddress: boolean
-  /** A Powerbox app sent this message. */
+  /** A powerbox app sent this message. */
   fromApp: boolean
 }
 
 export type MailEvent = {
   id: string
   threadId: string
-  /** The Powerbox address that received (or sent) it. */
+  /** The powerbox address that received (or sent) it. */
   address: string
   /** `manual` or `catch-all`. */
   addressSource: string
@@ -296,7 +296,7 @@ export type AppResult = {
 }
 
 /**
- * What an edition adds to the app runtime. Powerbox loads it into every app
+ * What an edition adds to the app runtime. powerbox loads it into every app
  * Worker as edition.js, next to core.js. The default adds nothing.
  */
 export type RuntimeExtension = {
@@ -321,7 +321,7 @@ export type AiRequest = {
 
 export type KnowledgeHit = { text: string; source: string; score: number }
 
-/** The capability object Powerbox binds into every app as `env.POWERBOX`. */
+/** The capability object powerbox binds into every app as `env.POWERBOX`. */
 export interface Host {
   ai(request: AiRequest): Promise<{ text: string }>
   knowledge(query: string, limit: number): Promise<KnowledgeHit[]>

@@ -137,7 +137,7 @@ test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety 
     await drain(h)
     assert.equal(h.sent.length, 1)
     assert.equal(h.sent[0].headers?.['Auto-Submitted'], 'auto-replied')
-    assert.equal(h.sent[0].headers?.['X-Powerbox-App'], 'business-autoreply')
+    assert.equal(h.sent[0].headers?.['X-powerbox-App'], 'business-autoreply')
     assert.match(h.sent[0].text, /ship worldwide/)
     const lesson = ai.calls.filter((c) => c.prompt.includes('Knowledge excerpts')).at(-1)!
     assert.match(lesson.system, /30-day return window/, 'learned lessons reach the next prompt')

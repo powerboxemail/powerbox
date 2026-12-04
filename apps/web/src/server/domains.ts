@@ -266,7 +266,7 @@ export async function checkDomain(
           )
         checks.catchAll = {
           ok: ours,
-          detail: ours ? 'Delivers to Powerbox' : 'Off',
+          detail: ours ? 'Delivers to powerbox' : 'Off',
         }
         if (!!row.catch_all !== ours)
           await db.run(
@@ -287,7 +287,7 @@ export async function checkDomain(
           d,
         )
       // Public resolvers cache "no such record" for up to the zone's negative
-      // TTL (often 30 minutes), so a record Powerbox just published can look
+      // TTL (often 30 minutes), so a record powerbox just published can look
       // missing. Cloudflare's DNS API is authoritative; trust it for these.
       const published = async (name: string, prefix: string) =>
         (
@@ -475,7 +475,7 @@ export async function setCatchAll(
   await cloud(`zones/${row.zone_id}/email/routing/rules/catch_all`, apiToken, {
     method: 'PUT',
     body: {
-      name: 'Powerbox catch-all',
+      name: 'powerbox catch-all',
       enabled,
       matchers: [{ type: 'all' }],
       actions: enabled
@@ -552,7 +552,7 @@ export async function provisionRoute(
   return (
     await cloud<Rule>(path, apiToken, {
       body: {
-        name: 'Powerbox ' + address,
+        name: 'powerbox ' + address,
         enabled: true,
         matchers: [{ type: 'literal', field: 'to', value: address }],
         actions: [{ type: 'worker', value: [name] }],

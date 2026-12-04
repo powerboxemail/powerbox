@@ -5,7 +5,7 @@ import { toast } from './toast'
 const EVERY = 5 * 60_000
 
 /**
- * Tells a tab that was open across a deploy that a newer Powerbox is live.
+ * Tells a tab that was open across a deploy that a newer powerbox is live.
  * A tab opened after the deploy already runs that build, so it never asks.
  */
 export function useUpdateCheck() {
@@ -17,7 +17,7 @@ export function useUpdateCheck() {
     const offer = () =>
       toast({
         id: 'update',
-        title: 'Powerbox has been updated',
+        title: 'powerbox has been updated',
         description: 'Refresh to use the latest version.',
         duration: Infinity,
         action: { label: 'Refresh', onAction: () => location.reload() },

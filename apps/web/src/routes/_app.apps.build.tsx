@@ -218,7 +218,7 @@ function BuilderPage() {
           </Link>
           <div className="domainTitle">
             <h1>{app ? `Change ${app.name}` : 'Build an app'}</h1>
-            <small>Describe what you want. Powerbox writes, checks and tests the app with Workers AI.</small>
+            <small>Describe what you want. powerbox writes, checks and tests the app with Workers AI.</small>
           </div>
         </div>
       </header>

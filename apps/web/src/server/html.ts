@@ -11,7 +11,7 @@
  * - Links may only be http, https, mailto or tel, and open in a new tab
  *   without a referrer.
  * - Remote images, CSS backgrounds and fonts are removed unless the viewer
- *   allows them, and then only through Powerbox's signed image proxy.
+ *   allows them, and then only through powerbox's signed image proxy.
  *   Tracking pixels (tiny or hidden remote images) are always removed.
  * - CSS is decoded before checking (so escapes can't hide url() or
  *   expression()), and dangerous constructs are stripped.

@@ -1,6 +1,6 @@
 # Getting started
 
-This guide runs Powerbox on your machine. Wrangler simulates the D1 database, the R2 bucket and the mail bindings, so you don't need a Cloudflare account yet.
+This guide runs powerbox on your machine. Wrangler simulates the D1 database, the R2 bucket and the mail bindings, so you don't need a Cloudflare account yet.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ To simulate more domains, list them separated by commas and restart the dev serv
 MAIL_DOMAINS=powerbox.test=local,acme.test=local
 ```
 
-You can also connect a real public domain from **Settings → Domains → Connect**. Without a Cloudflare API token, Powerbox checks its public DNS and shows the records to add. See [Domains](domains.md).
+You can also connect a real public domain from **Settings → Domains → Connect**. Without a Cloudflare API token, powerbox checks its public DNS and shows the records to add. See [Domains](domains.md).
 
 ## Send yourself a test message
 

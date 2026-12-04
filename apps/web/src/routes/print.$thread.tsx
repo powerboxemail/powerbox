@@ -39,7 +39,7 @@ function PrintView() {
   const printed = useRef(false)
   const subject = messages.at(-1)?.subject || '(No subject)'
   useEffect(() => {
-    document.title = subject + ' – Powerbox'
+    document.title = subject + ' – powerbox'
   }, [subject])
   useEffect(() => {
     if (printed.current || !messages.length || ready < messages.length) return

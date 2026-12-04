@@ -6,7 +6,7 @@ import { StatusPill } from './domains'
 
 export function accountNote(a: AccountSummary) {
   const parts = [
-    a.home ? 'Powerbox runs here' : 'Relay ' + a.worker,
+    a.home ? 'powerbox runs here' : 'Relay ' + a.worker,
     a.domains + (a.domains === 1 ? ' domain' : ' domains'),
     a.automated ? 'automatic setup' : 'manual setup',
   ]
@@ -22,7 +22,7 @@ export function AccountList({ session }: { session: Session }) {
           <p className="hint">
             Use domains from more than one Cloudflare account. Each extra
             account runs a small relay Worker that passes mail to and from
-            Powerbox.
+            powerbox.
           </p>
         </div>
         <Link to="/settings/accounts/new" className="button">

@@ -530,7 +530,7 @@ function MemoryTab({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => vo
       <section className="card">
         <h2>Lessons</h2>
         <p className="hint">
-          The app follows these. When you edit a draft it wrote and send it, Powerbox compares the two and adds what it learns here.
+          The app follows these. When you edit a draft it wrote and send it, powerbox compares the two and adds what it learns here.
         </p>
         <form
           className="inlineForm"
@@ -724,7 +724,7 @@ function CodeTab({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => void
             <h2>Code</h2>
             <p className="hint">
               {app.template
-                ? 'A built-in app. It updates with Powerbox. Change it in the builder to make your own version.'
+                ? 'A built-in app. It updates with powerbox. Change it in the builder to make your own version.'
                 : `Version ${app.version} · manifest version ${app.appVersion}`}
             </p>
           </div>

@@ -131,9 +131,9 @@ export type AccountDetail = AccountSummary & {
 export type CloudflareAccountChoice = {
   id: string
   name: string
-  /** Powerbox account already using it, if any. */
+  /** powerbox account already using it, if any. */
   connected: string | null
-  /** Powerbox itself runs here, so it joins the main account. */
+  /** powerbox itself runs here, so it joins the main account. */
   host: boolean
 }
 export type Session = {

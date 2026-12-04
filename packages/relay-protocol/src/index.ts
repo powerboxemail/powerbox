@@ -1,14 +1,14 @@
 /**
- * Signed HTTP protocol between Powerbox and its relay Workers.
+ * Signed HTTP protocol between powerbox and its relay Workers.
  *
  * Every request carries the relay ID, a timestamp, a random nonce and an
  * HMAC-SHA256 signature over the method, path, those values, the mail envelope
  * and a SHA-256 of the body. Responses from a relay are signed too, bound to
- * the request's nonce, so Powerbox only trusts answers from the real relay.
+ * the request's nonce, so powerbox only trusts answers from the real relay.
  */
 
 export const PROTOCOL_VERSION = 1
-/** Largest raw message either side accepts. Matches Powerbox's mailbox limit. */
+/** Largest raw message either side accepts. Matches powerbox's mailbox limit. */
 export const MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 /** How far a signed timestamp may drift from the receiver's clock. */
 export const MAX_SKEW_MS = 5 * 60 * 1000
@@ -24,13 +24,13 @@ export const HEADERS = {
 } as const
 
 export const PATHS = {
-  /** Relay → Powerbox: deliver one received message. */
+  /** Relay → powerbox: deliver one received message. */
   inbound: '/api/relay/inbound',
-  /** Relay → Powerbox: prove the relay can reach Powerbox. */
+  /** Relay → powerbox: prove the relay can reach powerbox. */
   ping: '/api/relay/ping',
-  /** Powerbox → relay: report configuration and test the path back. */
+  /** powerbox → relay: report configuration and test the path back. */
   health: '/v1/health',
-  /** Powerbox → relay: send one message through Email Sending. */
+  /** powerbox → relay: send one message through Email Sending. */
   send: '/v1/send',
 } as const
 

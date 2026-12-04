@@ -107,7 +107,7 @@ type Page = { url: string; title: string; text: string; links: string[] }
 
 async function fetchPage(env: Settings, url: string): Promise<Page | null> {
   const response = await fetch(url, {
-    headers: { 'User-Agent': 'Powerbox knowledge reader', Accept: 'text/html,text/plain,application/pdf;q=0.9,*/*;q=0.5' },
+    headers: { 'User-Agent': 'powerbox knowledge reader', Accept: 'text/html,text/plain,application/pdf;q=0.9,*/*;q=0.5' },
     redirect: 'follow',
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
@@ -228,7 +228,7 @@ export async function indexSource(env: Settings, db: Store, id: string) {
             )
         }
       } catch {
-        console.error('Powerbox knowledge vectors failed; keyword search still works', source.id)
+        console.error('powerbox knowledge vectors failed; keyword search still works', source.id)
       }
     await db.run(
       "UPDATE app_sources SET status='ready', error=NULL, chunks=?, refreshed_at=? WHERE id=?",
@@ -287,7 +287,7 @@ export async function searchKnowledge(env: Settings, db: Store, app: string, que
         add(found.matches.map((m) => m.id))
       }
     } catch {
-      console.error('Powerbox knowledge vector search failed', app)
+      console.error('powerbox knowledge vector search failed', app)
     }
   }
   const ids = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, k)

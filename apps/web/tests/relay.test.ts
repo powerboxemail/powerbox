@@ -93,8 +93,8 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
     owner = 'owner@example.com',
     setup = crypto.randomUUID() + crypto.randomUUID()
 
-  // The relay runs here in Node. Powerbox reaches it through Miniflare's
-  // outbound service, and it reaches Powerbox through a patched fetch.
+  // The relay runs here in Node. powerbox reaches it through Miniflare's
+  // outbound service, and it reaches powerbox through a patched fetch.
   const sent: unknown[] = []
   let sendMode: 'ok' | 'throw' | 'refuse' = 'ok'
   const relayEnv: RelayEnv = {}
@@ -120,7 +120,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
       headers: new Headers([...req.headers]),
       body: req.method === 'GET' ? undefined : await req.arrayBuffer(),
     })
-  // The deployed relay is the real bundle Powerbox uploads, loaded as a module.
+  // The deployed relay is the real bundle powerbox uploads, loaded as a module.
   const managedRelay = (
     (await import(
       'data:text/javascript;base64,' +
@@ -413,7 +413,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
       ['home'],
     )
 
-    // Add the account and read the relay settings Powerbox generated.
+    // Add the account and read the relay settings powerbox generated.
     const acme = await json<Detail>('account', { label: 'Acme Corp' })
     assert.equal(acme.setup.name, 'acme-corp')
     assert.equal(acme.setup.command, 'npm run relay:deploy -- acme-corp')
@@ -721,7 +721,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
       'expired secret is erased',
     )
 
-    // Managed relay: paste a token, pick the account, Powerbox deploys it.
+    // Managed relay: paste a token, pick the account, powerbox deploys it.
     type Choice = {
       id: string
       name: string
@@ -824,7 +824,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
         })
       ).status,
       409,
-      'one Powerbox account per Cloudflare account',
+      'one powerbox account per Cloudflare account',
     )
 
     // Mail flows through the managed relay.
@@ -954,7 +954,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
       true,
     )
 
-    // A Worker with the relay's name that Powerbox didn't deploy is never replaced.
+    // A Worker with the relay's name that powerbox didn't deploy is never replaced.
     scripts.get('powerbox-relay')!.tags = ['someone-else']
     const clash = await req('account/action', {
       id: client.id,
@@ -1005,7 +1005,7 @@ test('extra Cloudflare accounts receive and send through a signed relay', async 
     await json('account/action', { id: acme.id, action: 'remove' })
     assert.equal(
       await deliver('hi@acme.example').catch((e: Error) => e.message),
-      'Powerbox answered 401: Unknown relay.',
+      'powerbox answered 401: Unknown relay.',
     )
   } finally {
     globalThis.fetch = realFetch

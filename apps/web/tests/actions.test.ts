@@ -375,7 +375,7 @@ test('a reply carries the whole References chain so other mail apps thread it', 
     )
     const [sent] = await h.db.all<{ internet_id: string }>("SELECT internet_id FROM messages WHERE folder='sent'")
     assert.deepEqual(await referencesOf(h.db, latest.id), ['<a1@client.example>', sent.internet_id, '<a2@client.example>'])
-    // Without a stored References header, Powerbox follows In-Reply-To.
+    // Without a stored References header, powerbox follows In-Reply-To.
     await h.db.run("UPDATE messages SET meta=NULL WHERE id=?", latest.id)
     assert.deepEqual(await referencesOf(h.db, latest.id), ['<a1@client.example>', sent.internet_id, '<a2@client.example>'])
     const before = h.sent.length

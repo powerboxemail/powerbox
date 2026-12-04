@@ -2,7 +2,7 @@
 
 ## Environment files
 
-Powerbox's environment files live in `apps/web/`; relay files live in `apps/relay/`. Each committed `.example` file is a template. The real files are git-ignored.
+powerbox's environment files live in `apps/web/`; relay files live in `apps/relay/`. Each committed `.example` file is a template. The real files are git-ignored.
 
 | File                     | Used by                          | Contains                                     |
 | ------------------------ | -------------------------------- | -------------------------------------------- |
@@ -25,8 +25,8 @@ Set public values as `vars` in `apps/web/wrangler.jsonc`, and secrets with `npm 
 | `MAIL_DOMAINS`       | var    | no        | Domains to connect at startup, as `domain=zone` pairs. Use `local` as the zone to simulate a domain. Domains are normally added in Settings.                             |
 | `BETTER_AUTH_SECRET` | secret | yes       | Session signing key, at least 32 characters. Keep it stable.                                                                                                             |
 | `SETUP_KEY`          | secret | first run | Claims the workspace at `/setup` and resets a forgotten password. At least 32 characters.                                                                                |
-| `CF_API_TOKEN`       | secret | no        | Lets Powerbox configure Email Routing, Email Sending and DNS for the main account. You can instead paste a token in Settings. See [Domains](domains.md#automatic-setup). |
-| `CF_ACCOUNT_ID`      | var    | no        | The main account's ID. Limits its zone lookups, and identifies the account Powerbox runs on so it never gets a relay. Otherwise Powerbox works this out from its URL.    |
+| `CF_API_TOKEN`       | secret | no        | Lets powerbox configure Email Routing, Email Sending and DNS for the main account. You can instead paste a token in Settings. See [Domains](domains.md#automatic-setup). |
+| `CF_ACCOUNT_ID`      | var    | no        | The main account's ID. Limits its zone lookups, and identifies the account powerbox runs on so it never gets a relay. Otherwise powerbox works this out from its URL.    |
 | `VAULT_KEY`          | secret | no        | Key for encrypting extra accounts' relay secrets and API tokens in D1. Defaults to `BETTER_AUTH_SECRET`. Changing either key makes stored credentials unreadable.        |
 
 ## Wrangler credentials
@@ -71,14 +71,14 @@ Run these from the repository root.
 
 ## Relay settings
 
-Each extra Cloudflare account has one file, `apps/relay/.env.<name>`, copied from the account page in Powerbox. See [Multiple Cloudflare accounts](multiple-accounts.md).
+Each extra Cloudflare account has one file, `apps/relay/.env.<name>`, copied from the account page in powerbox. See [Multiple Cloudflare accounts](multiple-accounts.md).
 
 | Name                    | Description                                                               |
 | ----------------------- | ------------------------------------------------------------------------- |
 | `CLOUDFLARE_API_TOKEN`  | Wrangler token for that account (Workers Scripts edit)                    |
 | `CLOUDFLARE_ACCOUNT_ID` | That account's ID                                                         |
 | `RELAY_WORKER`          | Worker name on that account. Defaults to `powerbox-relay`                 |
-| `RELAY_ID`              | Relay ID from Powerbox. Uploaded as a secret                              |
-| `RELAY_SECRET`          | Relay secret from Powerbox. Uploaded as a secret                          |
-| `POWERBOX_URL`          | Your Powerbox origin, the same as `BETTER_AUTH_URL`. Uploaded as a secret |
-| `FALLBACK_FORWARD`      | Optional verified address for mail Powerbox can't take                    |
+| `RELAY_ID`              | Relay ID from powerbox. Uploaded as a secret                              |
+| `RELAY_SECRET`          | Relay secret from powerbox. Uploaded as a secret                          |
+| `POWERBOX_URL`          | Your powerbox origin, the same as `BETTER_AUTH_URL`. Uploaded as a secret |
+| `FALLBACK_FORWARD`      | Optional verified address for mail powerbox can't take                    |

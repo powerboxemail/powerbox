@@ -1,6 +1,6 @@
 # Writing a Powerapp
 
-A Powerapp is one JavaScript ES module. Powerbox runs it in its own sandboxed
+A Powerapp is one JavaScript ES module. powerbox runs it in its own sandboxed
 Dynamic Worker, calls a handler for each event, and applies the effects the
 handler returns. There is no build step and nothing to import: everything the
 app needs comes in through `pb`.
@@ -34,7 +34,7 @@ export default {
 | `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
 | `events`      | Any of `mail.received`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`. Export the matching handler for each. |
 | `gate`        | `true` runs `onMail` before the message reaches the inbox. Gate apps get about 4 seconds; keep them fast.                      |
-| `permissions` | What the app may do. Powerbox refuses everything else.                                                                         |
+| `permissions` | What the app may do. powerbox refuses everything else.                                                                         |
 | `network`     | Hostnames the app may `pb.fetch`, like `api.example.com` or `*.example.com`. Every other request fails.                         |
 | `schedule`    | `{ every: minutes }` (5 or more) for `onSchedule`.                                                                              |
 | `commands`    | `{ id, label, context: 'message' | 'global' }`. Message commands appear on an open conversation.                               |
@@ -58,7 +58,7 @@ Setting types: `text`, `textarea`, `number`, `boolean`, `select` (with `options:
 | `ai`            | `pb.ai.*` (Workers AI)                                                  |
 | `knowledge`     | `pb.knowledge.search` over the app's websites and documents            |
 | `storage`       | `pb.storage.*`, private to the app                                     |
-| `notify`        | `notify`: a Powerbox notification                                       |
+| `notify`        | `notify`: a powerbox notification                                       |
 
 Message metadata (sender, subject, addresses, signals, attachment names) is always available.
 
@@ -99,7 +99,7 @@ A handler returns one effect, an array of effects, or nothing. Thrown errors are
 - `pb.knowledge.search(query, limit = 5)` returns `[{ text, source, score }]`.
 - `pb.memory.list()` returns `[{ id, fact }]`: lessons the owner taught the app, including ones learned from their edits to its drafts. `pb.memory.add(fact)`.
 - `pb.storage.get(key)`, `put(key, value, { ttl? })`, `delete(key)`, `list(prefix, limit)` returning `[{ key, value }]`. Values are JSON.
-- `pb.mail.get(id)`, `pb.mail.thread(threadId)` (newest first), `pb.mail.search(query, limit)` with Powerbox search syntax (`from:`, `subject:`, `newer_than:7d`, `label:`, `in:`).
+- `pb.mail.get(id)`, `pb.mail.thread(threadId)` (newest first), `pb.mail.search(query, limit)` with powerbox search syntax (`from:`, `subject:`, `newer_than:7d`, `label:`, `in:`).
 - `pb.fetch(url, init)`: `fetch` limited to the manifest's `network` hosts.
 
 Effect builders (each returns an effect to put in the result):
@@ -109,18 +109,18 @@ Effect builders (each returns an effect to put in the result):
 - `pb.star(value = true, messageId?)`, `pb.markRead(value = true, messageId?)`
 - `pb.annotate('info' | 'success' | 'warning' | 'danger', title, body?, messageId?)`
 - `pb.draft(text, { html?, intent?, confidence?, messageId? })`
-- `pb.reply(text, { html?, intent?, confidence?, messageId? })`: sends in Autopilot; in Draft mode, or when a safety rule applies, Powerbox saves it as a draft instead
+- `pb.reply(text, { html?, intent?, confidence?, messageId? })`: sends in Autopilot; in Draft mode, or when a safety rule applies, powerbox saves it as a draft instead
 - `pb.forward(to, note?, messageId?)`
 - `pb.notify(title, body?, messageId?)`
 - `pb.post(subject, text, { html?, address? })`
 - `pb.warn(message)`: only in `onBeforeSend`
 - `pb.card({ title, body?, tone?, fields?: [{ label, value }], download?: { name, type, content } })`
 
-## Rules Powerbox enforces
+## Rules powerbox enforces
 
 - Modes: **Off**, **Dry run** (effects are logged, nothing changes), **Draft** (replies become drafts), **Autopilot**.
 - Replies only go to the message's sender, never to new recipients, and only once per sender every 4 hours per app.
-- No automatic replies to bulk mail, mailing lists, auto-replies, noreply senders, mail that failed DMARC, or Powerbox's own addresses.
+- No automatic replies to bulk mail, mailing lists, auto-replies, noreply senders, mail that failed DMARC, or powerbox's own addresses.
 - Sent replies carry `Auto-Submitted: auto-replied`.
 - Apps only see and change mail for the addresses the owner assigned them.
 - Tests on recent mail run without network access: `pb.fetch` fails, so handle that.

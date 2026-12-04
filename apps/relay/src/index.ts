@@ -1,15 +1,15 @@
 /**
- * Powerbox relay: runs on a second Cloudflare account so that account's
- * domains can receive and send through one Powerbox inbox.
+ * powerbox relay: runs on a second Cloudflare account so that account's
+ * domains can receive and send through one powerbox inbox.
  *
  * - email: Email Routing hands each message here. The relay forwards the raw
- *   MIME to Powerbox over HTTPS, signed with RELAY_SECRET.
- * - POST /v1/send: Powerbox asks the relay to send through this account's
+ *   MIME to powerbox over HTTPS, signed with RELAY_SECRET.
+ * - POST /v1/send: powerbox asks the relay to send through this account's
  *   Email Sending binding.
- * - POST /v1/health: Powerbox checks the relay's configuration and the signed
- *   path back to Powerbox.
+ * - POST /v1/health: powerbox checks the relay's configuration and the signed
+ *   path back to powerbox.
  *
- * The relay stores nothing. When Powerbox can't take a message, the relay
+ * The relay stores nothing. When powerbox can't take a message, the relay
  * forwards it to FALLBACK_FORWARD if set (a verified Email Routing
  * destination), and otherwise throws so Email Routing reports a failure.
  */
@@ -41,7 +41,7 @@ export interface RelayEnv {
   RELAY_ID?: string
   RELAY_SECRET?: string
   POWERBOX_URL?: string
-  /** Optional verified destination that receives mail Powerbox can't take. */
+  /** Optional verified destination that receives mail powerbox can't take. */
   FALLBACK_FORWARD?: string
   EMAIL?: SendEmail
 }
@@ -73,7 +73,7 @@ class Temporary extends Error {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** Posts to Powerbox, signed. Returns the parsed JSON reply and its status. */
+/** Posts to powerbox, signed. Returns the parsed JSON reply and its status. */
 async function call(
   cfg: Config,
   path: string,
@@ -105,8 +105,8 @@ async function call(
 }
 
 /**
- * Delivers one message to Powerbox, retrying transient failures. Returns a
- * permanent rejection reason, or nothing when Powerbox accepted the message.
+ * Delivers one message to powerbox, retrying transient failures. Returns a
+ * permanent rejection reason, or nothing when powerbox accepted the message.
  * Throws Temporary when delivery should be retried by the sending server.
  */
 async function deliver(
@@ -114,7 +114,7 @@ async function deliver(
   raw: Bytes,
   envelope: { from: string; to: string },
 ): Promise<string | undefined> {
-  let last = 'Powerbox did not answer.'
+  let last = 'powerbox did not answer.'
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (BACKOFF_MS[attempt]) await sleep(BACKOFF_MS[attempt])
     try {
@@ -126,10 +126,10 @@ async function deliver(
         'message/rfc822',
       )
       if (status === 200 && data?.ok) return undefined
-      // Powerbox looked at the message and refused it for good, for example
+      // powerbox looked at the message and refused it for good, for example
       // an unknown mailbox. Bounce it instead of retrying.
       if (status === 422 && data?.reject) return data.reject.slice(0, 200)
-      last = `Powerbox answered ${status}${data?.error ? ': ' + data.error : ''}`
+      last = `powerbox answered ${status}${data?.error ? ': ' + data.error : ''}`
       // A bad signature or unknown relay won't fix itself within seconds.
       // Fail temporarily so mail survives while the configuration is fixed.
       if (status === 401 || status === 403) break
@@ -137,8 +137,8 @@ async function deliver(
     } catch (error) {
       last =
         error instanceof Error && error.name === 'TimeoutError'
-          ? 'Powerbox timed out.'
-          : 'Powerbox is unreachable.'
+          ? 'powerbox timed out.'
+          : 'powerbox is unreachable.'
     }
   }
   throw new Temporary(last)
@@ -167,7 +167,7 @@ async function email(message: ForwardableEmailMessage, env: RelayEnv) {
         await message.forward(
           env.FALLBACK_FORWARD,
           new Headers({
-            'X-Powerbox-Relay': 'fallback; ' + reason.slice(0, 120),
+            'X-powerbox-Relay': 'fallback; ' + reason.slice(0, 120),
           }),
         )
         console.error('Relay forwarded a message to the fallback:', reason)
@@ -285,7 +285,7 @@ function toBinding(message: SendRequest) {
 async function fetchHandler(request: Request, env: RelayEnv) {
   const url = new URL(request.url)
   if (request.method === 'GET' && url.pathname === '/')
-    return text('Powerbox relay', 200)
+    return text('powerbox relay', 200)
   if (
     request.method !== 'POST' ||
     (url.pathname !== PATHS.health && url.pathname !== PATHS.send)
@@ -328,13 +328,13 @@ async function fetchHandler(request: Request, env: RelayEnv) {
       const { status, data } = await call(cfg, PATHS.ping, nonceBody)
       inbound =
         status === 200 && data?.ok
-          ? { ok: true, detail: 'Powerbox accepted a signed test delivery' }
+          ? { ok: true, detail: 'powerbox accepted a signed test delivery' }
           : {
               ok: false,
-              detail: `Powerbox answered ${status}${data?.error ? ': ' + data.error : ''}`,
+              detail: `powerbox answered ${status}${data?.error ? ': ' + data.error : ''}`,
             }
     } catch {
-      inbound = { ok: false, detail: 'Powerbox is unreachable from the relay' }
+      inbound = { ok: false, detail: 'powerbox is unreachable from the relay' }
     }
     const report: HealthReport = {
       protocol: PROTOCOL_VERSION,
@@ -392,7 +392,7 @@ async function fetchHandler(request: Request, env: RelayEnv) {
         } satisfies SendResult,
         422,
       )
-    // Otherwise it may have gone out. Powerbox keeps it in the Outbox.
+    // Otherwise it may have gone out. powerbox keeps it in the Outbox.
     return reply(
       {
         ok: false,

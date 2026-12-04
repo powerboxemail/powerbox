@@ -210,7 +210,7 @@ function DomainPage() {
             again.{' '}
             {d.homeAccount ? (
               <>
-                Set the <code>CF_API_TOKEN</code> Worker secret to let Powerbox
+                Set the <code>CF_API_TOKEN</code> Worker secret to let powerbox
                 do this for you.
               </>
             ) : (
@@ -222,7 +222,7 @@ function DomainPage() {
                 >
                   {d.accountLabel} account page
                 </Link>{' '}
-                to let Powerbox do this for you.
+                to let powerbox do this for you.
               </>
             )}
           </p>
@@ -235,7 +235,7 @@ function DomainPage() {
         >
           <p className="hint">
             Cloudflare Email Routing accepts mail for {d.name} and hands it to
-            Powerbox.
+            powerbox.
           </p>
           <ul className="checks">
             <CheckRow label="MX records" check={d.checks.mx} />
@@ -245,7 +245,7 @@ function DomainPage() {
           </ul>
           {d.checks.relay && !d.checks.relay.ok && (
             <p className="notice">
-              Mail for {d.name} reaches Powerbox through the relay on{' '}
+              Mail for {d.name} reaches powerbox through the relay on{' '}
               {d.accountLabel}.{' '}
               <Link
                 to="/settings/accounts/$account"
@@ -491,7 +491,7 @@ function DomainPage() {
                   <AlertDialogTitle>Disconnect {d.name}?</AlertDialogTitle>
                   <AlertDialogDescription>
                     Its {d.addresses.length} addresses stop receiving and
-                    sending mail in Powerbox. You can connect the domain again
+                    sending mail in powerbox. You can connect the domain again
                     later.
                   </AlertDialogDescription>
                   <div className="dialogActions">
@@ -501,7 +501,7 @@ function DomainPage() {
                     <AlertDialogClose
                       value="confirm"
                       className="primary dangerFill"
-                      data-agent-confirm="Disconnects the domain from Powerbox"
+                      data-agent-confirm="Disconnects the domain from powerbox"
                     >
                       Disconnect
                     </AlertDialogClose>

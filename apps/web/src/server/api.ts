@@ -617,14 +617,14 @@ async function dispatch(
     if (input.deploy && !token)
       throw new Problem(
         400,
-        'Paste an API token so Powerbox can deploy the relay.',
+        'Paste an API token so powerbox can deploy the relay.',
       )
     if (token) {
       const { cloudflareAccount } = await checkToken(
         token,
         input.cloudflareAccount || null,
       )
-      // Powerbox's own account delivers straight to it, without a relay.
+      // powerbox's own account delivers straight to it, without a relay.
       if (await isHost(env, token, cloudflareAccount)) {
         const home = await accountRow(db, HOME)
         await changeConfiguration(db, 'account:' + HOME, async () => {
@@ -640,7 +640,7 @@ async function dispatch(
         return Response.json(
           await accountDetail(
             HOME,
-            'Powerbox runs on this Cloudflare account, so its token was added to the main account. No relay is needed.',
+            'powerbox runs on this Cloudflare account, so its token was added to the main account. No relay is needed.',
           ),
         )
       }
@@ -1129,7 +1129,7 @@ async function dispatch(
     if (await wants(apps, 'mail.sent', input.id).catch(() => false))
       await apps
         .enqueue({ type: 'mail.sent', messageId: input.id, draftId: input.id })
-        .catch(() => console.error('Powerbox could not queue mail.sent'))
+        .catch(() => console.error('powerbox could not queue mail.sent'))
     return ok()
   }
   if (path === '/api/outbox' && !get) {
@@ -1222,7 +1222,7 @@ export async function api(
     const invalid = error instanceof z.ZodError || error instanceof SyntaxError
     if (!known && !invalid)
       console.error(
-        'Powerbox API operation failed',
+        'powerbox API operation failed',
         new URL(request.url).pathname,
       )
     response = Response.json(

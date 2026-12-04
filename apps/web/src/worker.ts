@@ -67,7 +67,7 @@ export default {
         await runJob(appsRuntime(workspace, ctx), message.body)
         message.ack()
       } catch {
-        console.error('Powerbox app job failed', message.body.type)
+        console.error('powerbox app job failed', message.body.type)
         message.retry({ delaySeconds: 30 })
       }
     }
@@ -80,7 +80,7 @@ export default {
     for await (const workspace of edition.workspaces(env)) {
       const rt = appsRuntime(workspace, ctx)
       await mailHousekeeping(workspace, rt.db, controller.scheduledTime).catch(() =>
-        console.error('Powerbox mail housekeeping failed'),
+        console.error('powerbox mail housekeeping failed'),
       )
       await dueSchedules(rt, controller.scheduledTime)
       if (new Date(controller.scheduledTime).getUTCMinutes() < 5)

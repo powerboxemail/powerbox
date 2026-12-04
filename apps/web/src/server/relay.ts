@@ -23,7 +23,7 @@ const reply = (data: object, status = 200) =>
 
 /**
  * Endpoints that relay Workers call. They don't use sessions: each request
- * must carry a valid signature from a relay Powerbox knows.
+ * must carry a valid signature from a relay powerbox knows.
  *
  * Status codes tell the relay what to do: 200 delivered, 422 bounce the
  * message for good, anything else fail temporarily so the sender retries.
@@ -103,7 +103,7 @@ export async function relayEndpoint(
       ? reply({ reject: result.reject }, 422)
       : reply({ ok: true })
   } catch {
-    console.error('Powerbox relay delivery failed', path)
+    console.error('powerbox relay delivery failed', path)
     return reply({ error: 'Temporary failure. Try again.' }, 503)
   }
 }

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Powerbox is a single Cloudflare Worker with these entry points:
+powerbox is a single Cloudflare Worker with these entry points:
 
 - **`fetch` for `/api/*`:** a JSON API for the app.
 - **`fetch` for everything else:** the TanStack Start web app.
@@ -38,8 +38,8 @@ Browser ◄──────►│ Worker.fetch ──► /api/* (auth, mail, d
 | `apps/web/src/server/accounts.ts`   | Cloudflare accounts, relay deploys, rotation, transport, checks  |
 | `apps/web/src/server/relay.ts`      | Signed endpoints that relays call to deliver mail                |
 | `apps/web/src/server/vault.ts`      | AES-GCM encryption for stored relay secrets and API tokens       |
-| `apps/relay`                        | Relay Worker. Its build bundles it so Powerbox can deploy it     |
-| `packages/relay-protocol`           | Request and response signing shared by Powerbox and the relay    |
+| `apps/relay`                        | Relay Worker. Its build bundles it so powerbox can deploy it     |
+| `packages/relay-protocol`           | Request and response signing shared by powerbox and the relay    |
 | `packages/storage`                  | Storage adapter for D1 and Node's SQLite (used in tests)         |
 | `packages/powerapps`                | Powerapps contract, the runtime loaded into each app, built-in apps |
 | `apps/web/src/server/apps`          | App dispatch, effects and undo, permissions, knowledge, builder  |
@@ -82,7 +82,7 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 ## Receiving
 
 1. Email Routing calls the Worker's `email` handler with the envelope recipient. For an extra account, the relay posts the raw message to `/api/relay/inbound` instead, signed. Either way, the domain must belong to the account the mail arrived through.
-2. If the address is unknown, Powerbox accepts it only when its domain has catch-all on, and then creates the address.
+2. If the address is unknown, powerbox accepts it only when its domain has catch-all on, and then creates the address.
 3. Messages over 8 MiB, or that can't be parsed, are rejected.
 4. The raw message goes to R2. Gate apps then see it and may send it to Quarantine or Archive; each gets four seconds and failures are ignored.
 5. The index goes to D1, in the folder the gate chose. Replies join their thread by `In-Reply-To`. Mail from a blocked sender goes to Trash instead, without running any app; a reply in a muted conversation goes to Archive; a reply in a snoozed conversation brings it back to the inbox. Other apps run afterwards, through the queue.
@@ -91,7 +91,7 @@ Every received message is stored whole in R2 under `mail/<address>/<sha256>`. D1
 ## Sending
 
 1. Compose saves the draft, then posts it to `/api/send`.
-2. Powerbox records an Outbox entry marked `submitting` before calling Email Sending. A second request with the same draft ID can't submit again.
+2. powerbox records an Outbox entry marked `submitting` before calling Email Sending. A second request with the same draft ID can't submit again.
 3. Domains on the main account send through the `EMAIL` binding. Domains on extra accounts send through their relay's signed `/v1/send` endpoint.
 4. On success the entry moves to Sent, with Cloudflare's message ID. If the relay proves nothing was sent, the entry is released so the draft can be sent again. If the result is unclear, it stays in Outbox as `unconfirmed`.
 
@@ -124,14 +124,14 @@ Every entry point asks the edition for the workspace it serves, then runs with t
 
 Signing in (`/api/auth/*`) and checking who's signed in also go through the edition. The edition says whether the person is an admin. Only admins can change the workspace's domains, addresses, Cloudflare accounts and apps (see `apps/web/src/server/roles.ts`). In the self-hosted edition the owner is the only person, and an admin. An edition can also limit how many domains, addresses and apps a workspace has (`edition.limits`). The self-hosted edition sets no limits. Another build can map `#edition` to its own module, for example with a Vite alias, without changing core code. It must give each workspace bindings that see only that workspace's data, and set `WORKSPACE_ID` when the Worker hosts more than one.
 
-An edition can also extend Powerbox. The self-hosted edition adds none of these:
+An edition can also extend powerbox. The self-hosted edition adds none of these:
 
 | Extension               | What it adds                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `edition.api`           | Endpoints under `/api/edition/`. Powerbox checks the session, and the origin and size of POSTs, first.        |
+| `edition.api`           | Endpoints under `/api/edition/`. powerbox checks the session, and the origin and size of POSTs, first.        |
 | `edition.apps`          | App permissions, built-in apps, builder guidance, and a check for what a manifest `contributes`.             |
 | `edition.apps.runtime`  | An `edition.js` module every app Worker loads. It can add to `pb` and handle `edition` events by name.       |
-| `#edition/client`       | Stylesheets, a sidebar section, a phone tab, pages under `/x/`, a conversation panel, and where Powerbox opens. |
+| `#edition/client`       | Stylesheets, a sidebar section, a phone tab, pages under `/x/`, a conversation panel, and where powerbox opens. |
 
 Editions run apps only through `apps/web/src/server/apps/public.ts`. Without an edition that supports it, an app whose manifest `contributes` anything is refused.
 

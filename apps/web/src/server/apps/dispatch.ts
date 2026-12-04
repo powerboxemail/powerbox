@@ -107,7 +107,7 @@ async function runEach(
         const mail = (event.mail as MailEvent | undefined) ?? null
         if (result.effects.length) await applyEffects(rt, spec, { type, mail }, result.effects)
       } catch {
-        console.error('Powerbox app run failed', spec.id, type)
+        console.error('powerbox app run failed', spec.id, type)
       }
     }),
   )
@@ -133,7 +133,7 @@ export async function runJob(rt: AppsRuntime, job: Job) {
         return mail ? { mail } : null
       }, settings.timezone)
       if (job.type === 'mail.sent')
-        await learnFromSend(rt, job.draftId, job.messageId).catch(() => console.error('Powerbox could not learn from a sent draft'))
+        await learnFromSend(rt, job.draftId, job.messageId).catch(() => console.error('powerbox could not learn from a sent draft'))
       return
     }
     case 'schedule': {

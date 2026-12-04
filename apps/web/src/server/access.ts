@@ -41,7 +41,7 @@ export function auth(env: Settings) {
     )
   }
   return betterAuth({
-    appName: 'Powerbox',
+    appName: 'powerbox',
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(drizzle(env.DB, { schema }), {
@@ -102,7 +102,7 @@ export async function handleAuth(request: Request, env: Settings) {
   if (path === '/api/auth/sign-up/email' && request.method === 'POST') {
     // One owner per installation: once it exists, setup is closed.
     if (await setupDone(env))
-      throw new Problem(409, 'Powerbox is already set up. Sign in instead.')
+      throw new Problem(409, 'powerbox is already set up. Sign in instead.')
     checkSetupKey(env, request.headers.get('x-powerbox-setup') || '')
     const data = (await request.clone().json()) as { email?: string }
     if (data.email?.toLowerCase() !== env.OWNER_EMAIL?.toLowerCase())
@@ -188,7 +188,7 @@ async function recover(
   const context = await service.$context
   const user = await context.internalAdapter.findUserByEmail(email)
   if (!user)
-    throw new Problem(404, 'There’s no account yet. Set up Powerbox first.')
+    throw new Problem(404, 'There’s no account yet. Set up powerbox first.')
   await context.internalAdapter.updatePassword(
     user.user.id,
     await context.password.hash(password),

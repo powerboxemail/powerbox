@@ -136,7 +136,7 @@ export async function ingest(
   let gate: GateDecision | null = null
   if (apps && !blocked)
     gate = await runGate(apps, event).catch(() => {
-      console.error('Powerbox gate apps failed; delivering normally')
+      console.error('powerbox gate apps failed; delivering normally')
       return null
     })
   const folder = blocked
@@ -177,13 +177,13 @@ export async function ingest(
       if (gate) await finishGate(apps, { ...event, folder }, gate)
       if (gate?.more) await apps.enqueue({ type: 'mail.received', messageId: id })
     } catch {
-      console.error('Powerbox could not hand a message to its apps', id)
+      console.error('powerbox could not hand a message to its apps', id)
     }
   }
   return {}
 }
 
-/** Email Routing handler for domains on the account Powerbox runs on. */
+/** Email Routing handler for domains on the account powerbox runs on. */
 export async function receive(
   event: ForwardableEmailMessage,
   env: Env,
@@ -205,7 +205,7 @@ const MAX_REFERENCES = 900
 
 /**
  * The References header for a reply to `id`: the parent's own References
- * (as received), or the chain Powerbox can follow through In-Reply-To, then
+ * (as received), or the chain powerbox can follow through In-Reply-To, then
  * the parent itself. Long chains keep the first and the most recent IDs, as
  * RFC 5322 suggests, so other mail apps still thread the reply.
  */
@@ -380,7 +380,7 @@ export async function sendDraft(
     messageId = result.messageId
   } catch (error) {
     if (error instanceof NotSent) {
-      // Nothing left Powerbox, so release the claim and keep the draft.
+      // Nothing left powerbox, so release the claim and keep the draft.
       await db.run(
         "DELETE FROM messages WHERE id=? AND folder='outbox' AND delivery='submitting'",
         draft.id,

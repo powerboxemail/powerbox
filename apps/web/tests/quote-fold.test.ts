@@ -36,7 +36,7 @@ async function fold(html: string, subject = 'Re: Plans') {
   }
 }
 
-test('Powerbox and Gmail replies fold their quoted history', async () => {
+test('powerbox and Gmail replies fold their quoted history', async () => {
   const powerbox =
     '<div>received!</div><div><br></div><div class="gmail_quote"><div class="gmail_attr">On Sun, Nov 29, 2026 at 8:39 PM, A wrote:<br></div>' +
     '<blockquote class="gmail_quote"><div>ok go</div></blockquote></div>'

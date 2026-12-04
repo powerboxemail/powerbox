@@ -149,7 +149,7 @@ function systemPrompt(owner: { addresses: string[]; domains: string[] }) {
     .filter((t) => EXAMPLES.includes(t.id))
     .map((t) => `### ${t.manifest.name} (${t.id}.js)\n\n\`\`\`js\n${t.code}\n\`\`\``)
     .join('\n\n')
-  return `You are the Powerbox app builder. You write Powerapps: small JavaScript modules that extend the owner's self-hosted email inbox. You talk with the owner, ask short clarifying questions when something important is unclear, and write complete, working apps.
+  return `You are the powerbox app builder. You write Powerapps: small JavaScript modules that extend the owner's self-hosted email inbox. You talk with the owner, ask short clarifying questions when something important is unclear, and write complete, working apps.
 
 Rules:
 - Write one self-contained ES module: \`export const manifest = {...}\` and \`export default { manifest, ...handlers }\`. No imports, no TypeScript, no Node APIs.

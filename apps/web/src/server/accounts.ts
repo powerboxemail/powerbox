@@ -30,10 +30,10 @@ import {
 } from './transport'
 import { open, seal } from './vault'
 
-/** The Cloudflare account Powerbox itself runs on. */
+/** The Cloudflare account powerbox itself runs on. */
 export const HOME = 'home'
 
-/** The relay build this Powerbox deploys. */
+/** The relay build this powerbox deploys. */
 export const RELEASE: RelayRelease = {
   version: bundle.version,
   hash: bundle.hash,
@@ -275,7 +275,7 @@ async function assertUnused(
     )
 }
 
-/** Whether this token's account is the one Powerbox runs on. */
+/** Whether this token's account is the one powerbox runs on. */
 export async function isHost(
   env: Settings,
   token: string,
@@ -371,7 +371,7 @@ export async function updateAccount(
   )
     throw new Problem(
       400,
-      'Powerbox manages this relay’s name and URL. Remove the account and add it again to change them.',
+      'powerbox manages this relay’s name and URL. Remove the account and add it again to change them.',
     )
   let cfAccount =
     input.cloudflareAccount !== undefined
@@ -392,7 +392,7 @@ export async function updateAccount(
   if (row.managed && input.token === null)
     throw new Problem(
       400,
-      'Powerbox needs the token to update and remove this relay. Replace it instead.',
+      'powerbox needs the token to update and remove this relay. Replace it instead.',
     )
   if (cfAccount && cfAccount !== row.cloudflare_account)
     await assertUnused(db, cfAccount, row.id)
@@ -459,7 +459,7 @@ export async function deployRelay(
   if (!a.token || !a.cloudflareAccount)
     throw new Problem(
       400,
-      'Add an API token for this account to let Powerbox deploy its relay.',
+      'Add an API token for this account to let powerbox deploy its relay.',
     )
   const origin = powerboxOrigin(env)
   if (!origin)
@@ -468,7 +468,7 @@ export async function deployRelay(
   if (await isHost(env, a.token, a.cloudflareAccount))
     throw new Problem(
       409,
-      'Powerbox runs on this Cloudflare account, so it doesn’t need a relay. Add its API token to the main account instead.',
+      'powerbox runs on this Cloudflare account, so it doesn’t need a relay. Add its API token to the main account instead.',
     )
   const secrets: Record<string, string> = {
     RELAY_ID: a.id,
@@ -516,7 +516,7 @@ export async function deployRelay(
 }
 
 /**
- * Replaces the relay secret without dropping mail: Powerbox accepts the old
+ * Replaces the relay secret without dropping mail: powerbox accepts the old
  * secret until the relay proves it has the new one, then for a short grace
  * period. Managed relays get the new secret right away.
  */
@@ -548,7 +548,7 @@ export async function rotateSecret(
 }
 
 /**
- * Forgets an account. A relay Powerbox deployed is deleted first; if that
+ * Forgets an account. A relay powerbox deployed is deleted first; if that
  * fails it is left inert, because its secret no longer matches anything.
  */
 export async function removeAccount(db: Store, a: Account, actor: string) {
@@ -762,14 +762,14 @@ function relayTransport(a: Account): MailTransport {
       if (reply.status === 401)
         throw new NotSent(
           a.row.managed
-            ? 'The relay rejected Powerbox’s signature. Update the relay from its account page.'
-            : 'The relay rejected Powerbox’s signature. Deploy the relay again with the current RELAY_SECRET.',
+            ? 'The relay rejected powerbox’s signature. Update the relay from its account page.'
+            : 'The relay rejected powerbox’s signature. Deploy the relay again with the current RELAY_SECRET.',
         )
       // Cloudflare refuses Worker-to-Worker calls within one account before
       // the relay runs, so nothing was sent.
       if (reply.status === 404 && reply.text.includes('1042'))
         throw new NotSent(
-          'This relay runs on the same Cloudflare account as Powerbox.',
+          'This relay runs on the same Cloudflare account as powerbox.',
         )
       throw new Error(
         result && 'error' in result && result.error
@@ -898,7 +898,7 @@ export async function checkAccount(db: Store, env: Settings, a: Account) {
     if (reply && !reply.verified) {
       const detail =
         reply.status === 404 && reply.text.includes('1042')
-          ? 'Cloudflare error 1042: this relay runs on the same Cloudflare account as Powerbox. Use the main account for this account’s domains.'
+          ? 'Cloudflare error 1042: this relay runs on the same Cloudflare account as powerbox. Use the main account for this account’s domains.'
           : reply.status === 401
             ? 'The relay rejected the signature. ' + redeploy
             : reply.status === 503

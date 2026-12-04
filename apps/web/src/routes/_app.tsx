@@ -54,7 +54,7 @@ export const Route = createFileRoute('/_app')({
   errorComponent: ({ error, reset }) => (
     <main className="splash">
       <LogoMark size={44} />
-      <h1>Powerbox didn’t open</h1>
+      <h1>powerbox didn’t open</h1>
       <p>
         {(error as Error).message || 'Check your connection, then try again.'}
       </p>

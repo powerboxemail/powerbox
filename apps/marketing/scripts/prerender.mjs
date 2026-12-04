@@ -38,7 +38,7 @@ html = html.replaceAll('__SITE_URL__', siteUrl)
 const app = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
-  name: 'Powerbox',
+  name: 'powerbox',
   description:
     'A free, open-source email inbox for the domains you own, running entirely on your own Cloudflare account.',
   applicationCategory: 'CommunicationApplication',

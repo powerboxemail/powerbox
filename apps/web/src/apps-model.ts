@@ -180,7 +180,7 @@ export const PERMISSION_TEXT: Record<Permission, { label: string; detail: string
   ai: { label: 'Use Workers AI', detail: 'Run models on your Cloudflare account.' },
   knowledge: { label: 'Use its knowledge', detail: 'Search the websites and documents you add.' },
   storage: { label: 'Keep data', detail: 'Its own private storage.' },
-  notify: { label: 'Notify you', detail: 'Powerbox notifications.' },
+  notify: { label: 'Notify you', detail: 'powerbox notifications.' },
 }
 
 /** How a permission reads, including ones an edition adds. */

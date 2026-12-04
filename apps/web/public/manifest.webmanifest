@@ -1,6 +1,6 @@
 {
-  "name": "Powerbox",
-  "short_name": "Powerbox",
+  "name": "powerbox",
+  "short_name": "powerbox",
   "start_url": "/mail/inbox",
   "display": "standalone",
   "background_color": "#f7f7fb",

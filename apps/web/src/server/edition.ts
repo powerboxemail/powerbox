@@ -15,7 +15,7 @@ export type Limited = 'domains' | 'addresses' | 'apps'
  */
 export type Limits = Partial<Record<Limited, number>> & { hint?: string }
 
-/** What Powerbox knows when it looks for the workspace some work belongs to. */
+/** What powerbox knows when it looks for the workspace some work belongs to. */
 export type Scope =
   /** A browser or relay request. */
   | { request: Request }
@@ -58,12 +58,12 @@ export type EditionRequest = {
 }
 
 /**
- * Decides how one deployment of Powerbox hosts workspaces and signs people
+ * Decides how one deployment of powerbox hosts workspaces and signs people
  * in. Core code imports the edition as `#edition`. This repository maps it to
  * the self-hosted edition (one owner, one workspace, the Worker's own
  * bindings), and another build can alias it to its own.
  *
- * A workspace is the `Settings` Powerbox runs with: the Worker's env with
+ * A workspace is the `Settings` powerbox runs with: the Worker's env with
  * bindings and variables for that workspace. Every binding in it must see
  * only that workspace's data, and `WORKSPACE_ID` must name it whenever the
  * Worker hosts more than one, so queued jobs and app Workers find their way
@@ -71,7 +71,7 @@ export type EditionRequest = {
  */
 export interface Edition {
   /**
-   * Requests the edition answers itself, before Powerbox picks a workspace:
+   * Requests the edition answers itself, before powerbox picks a workspace:
    * its own sign-up or billing endpoints, say. Return nothing to pass the
    * request on.
    */
@@ -95,7 +95,7 @@ export interface Edition {
   limits?(env: Settings): Promise<Limits>
   /**
    * The edition's own endpoints under `/api/edition/`, for people signed in
-   * to a workspace. Powerbox has already checked the session, the origin of
+   * to a workspace. powerbox has already checked the session, the origin of
    * POSTs and their size. Return nothing for paths it doesn't know (404).
    */
   api?(request: Request, context: EditionRequest): Promise<Response | undefined>

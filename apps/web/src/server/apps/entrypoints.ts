@@ -9,7 +9,7 @@ import { appRow, hostAllowed, specOf, type AppSpec } from './store'
 type HostProps = { workspace?: string; app?: string; preview?: AppSpec }
 
 /**
- * `env.POWERBOX` inside every app Worker. Powerbox sets the props when it
+ * `env.POWERBOX` inside every app Worker. powerbox sets the props when it
  * loads the app, so an app can't claim to be another one.
  */
 export class AppHost extends WorkerEntrypoint<Settings, HostProps> {
@@ -69,7 +69,7 @@ export class AppEgress extends WorkerEntrypoint<Settings, { workspace?: string; 
     const url = new URL(request.url)
     if (url.protocol !== 'https:' || !hostAllowed(this.ctx.props.hosts, url.hostname))
       return new Response(
-        `Powerbox blocked a request to ${url.hostname}. Allow it on the app’s Permissions tab, using https.`,
+        `powerbox blocked a request to ${url.hostname}. Allow it on the app’s Permissions tab, using https.`,
         { status: 403, headers: { 'Content-Type': 'text/plain' } },
       )
     return fetch(request, { redirect: 'manual' })
