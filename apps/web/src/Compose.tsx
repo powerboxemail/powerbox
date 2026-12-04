@@ -22,7 +22,9 @@ import {
   setMinimized,
   useOpenDrafts,
 } from './ui/compose-store'
-import { cleanHtml, RichEditor } from './ui/editor'
+import clientEdition from '#edition/client'
+import type { ComposeDraft } from './client-edition'
+import { cleanHtml, RichEditor, type EditorHandle } from './ui/editor'
 import { groupByDomain } from './ui/data'
 import { setCounts } from './ui/counts'
 import { toast } from './ui/toast'
@@ -206,6 +208,7 @@ function ComposeWindow({
   const [editorKey, setEditorKey] = useState(0)
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const html = useRef('')
+  const editor = useRef<EditorHandle>(null)
   const version = useRef(0)
   const inline = useRef(new Set<string>())
   const saving = useRef<Promise<boolean> | null>(null)
@@ -317,6 +320,18 @@ function ComposeWindow({
       html.current = swapSignature(html.current, signature)
       setEditorKey((k) => k + 1)
     }
+  }
+
+  // What an edition's tools see of this draft, and may change.
+  const tools: ComposeDraft = {
+    id,
+    ...fields,
+    parent: draft?.parent ?? draft?.forward ?? null,
+    save,
+    selection: () => editor.current?.selectedText() ?? '',
+    insert: (text) => editor.current?.insertText(text),
+    setSubject: (value) =>
+      set('subject', value.replace(/[\r\n]/g, ' ').slice(0, 500)),
   }
 
   const total = attachments.reduce((n, a) => n + a.size, 0)
@@ -683,6 +698,7 @@ function ComposeWindow({
             }}
             onFiles={(files) => void attach(files)}
             toolbarHost={narrow && !embedded ? toolbarHost : null}
+            handle={editor}
           />
           {(attachments.some((a) => !inline.current.has(a.id)) ||
             uploading.length > 0) && (
@@ -806,6 +822,9 @@ function ComposeWindow({
                   }}
                 />
               </label>
+              {clientEdition.ComposeTools && (
+                <clientEdition.ComposeTools draft={tools} />
+              )}
               <span className="grow" />
               {confirmDiscard ? (
                 <span className="confirmInline">

@@ -86,6 +86,7 @@ import {
 } from '../ui/mail-actions'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { useShortcutOn } from '../ui/shortcuts'
+import { setOpenConversation } from '../ui/open-conversation'
 
 const listRoute = getRouteApi('/_app/mail/$folder')
 
@@ -172,6 +173,22 @@ function Reader() {
   } | null>(null)
   const latestId = latest?.id
   const latestAddress = latest?.address
+  const latestSubject = latest?.subject ?? ''
+  // UI outside this page, like an edition's command bar, acts on what's open.
+  useEffect(() => {
+    setOpenConversation(
+      latestId
+        ? {
+            thread,
+            folder,
+            message: latestId,
+            address: latestAddress ?? null,
+            subject: latestSubject,
+          }
+        : null,
+    )
+  }, [thread, folder, latestId, latestAddress, latestSubject])
+  useEffect(() => () => setOpenConversation(null), [])
   // Apps whose cards the edition shows in its own way, for this message.
   const [hidden, setHidden] = useState<{
     message: string

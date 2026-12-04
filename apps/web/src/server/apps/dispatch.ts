@@ -1,7 +1,7 @@
 import type { Card, EventName, MailEvent, OutgoingDraft } from '@powerbox/powerapps'
 import { Problem } from '../access'
 import { purgeMessages } from '../actions'
-import { getDraft, recipients } from '../drafts'
+import { getDraft, recipients, type DraftRecord } from '../drafts'
 import { htmlToText } from '../html'
 import { countAiCall } from '../limits'
 import { chat } from './ai'
@@ -239,6 +239,52 @@ export async function learn(rt: AppsRuntime, draftId: string, sent: string) {
   }
 }
 
+/** Addresses in a field, leaving out ones still being typed. */
+const typedRecipients = (field: string) => [
+  ...new Set(
+    field.split(/[,;]/).flatMap((part) => {
+      try {
+        return recipients(part)
+      } catch {
+        return []
+      }
+    }),
+  ),
+]
+
+/**
+ * A draft as an app sees it: its text only with `mail.read`, and the message
+ * it answers only when that's in the app's addresses. `strict` refuses
+ * addresses that aren't valid, as sending does; otherwise they're left out.
+ */
+async function outgoingFor(
+  rt: AppsRuntime,
+  spec: AppSpec,
+  draft: DraftRecord,
+  draftId: string,
+  strict: boolean,
+): Promise<OutgoingDraft> {
+  const found = draft.parent ? await mailFor(rt, spec, draft.parent) : null
+  const parent = found && inScope(spec.addresses, found.address) ? found : null
+  const list = strict ? recipients : typedRecipients
+  return {
+    draftId,
+    from: draft.from,
+    to: list(draft.to),
+    cc: list(draft.cc),
+    bcc: list(draft.bcc),
+    subject: draft.subject,
+    text: has(spec, 'mail.read') ? htmlToText(draft.html).slice(0, 20_000) : '',
+    attachments: draft.attachments.map((a) => a.name),
+    parent: parent ? forApp(spec, parent) : null,
+  }
+}
+
+/** One of `owner`'s drafts as `spec` sees it, while it's still being written. */
+export async function appDraft(rt: AppsRuntime, spec: AppSpec, owner: string, draftId: string) {
+  return outgoingFor(rt, spec, await getDraft(rt.db, owner, draftId), draftId, false)
+}
+
 /** Runs beforeSend apps on a draft. Returns warnings that should stop the send. */
 export async function beforeSend(rt: AppsRuntime, owner: string, draftId: string) {
   const draft = await getDraft(rt.db, owner, draftId)
@@ -247,19 +293,7 @@ export async function beforeSend(rt: AppsRuntime, owner: string, draftId: string
   const warnings: { app: string; name: string; message: string }[] = []
   await Promise.all(
     apps.map(async (spec) => {
-      const found = draft.parent ? await mailFor(rt, spec, draft.parent) : null
-      const parent = found && inScope(spec.addresses, found.address) ? found : null
-      const outgoing: OutgoingDraft = {
-        draftId,
-        from: draft.from,
-        to: recipients(draft.to),
-        cc: recipients(draft.cc),
-        bcc: recipients(draft.bcc),
-        subject: draft.subject,
-        text: has(spec, 'mail.read') ? htmlToText(draft.html).slice(0, 20_000) : '',
-        attachments: draft.attachments.map((a) => a.name),
-        parent: parent ? forApp(spec, parent) : null,
-      }
+      const outgoing = await outgoingFor(rt, spec, draft, draftId, true)
       const result = await invoke(rt, spec, { type: 'mail.beforeSend', draft: outgoing }, { timezone: settings.timezone })
       const applied = await applyEffects(rt, spec, { type: 'mail.beforeSend' }, result.effects)
       for (const message of applied.warnings) warnings.push({ app: spec.id, name: spec.name, message })

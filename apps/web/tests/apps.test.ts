@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ingest } from '../src/server/mail'
-import { runJob, dueSchedules, beforeSend, changeRatio, housekeeping, runCommand, panelCards } from '../src/server/apps/dispatch'
+import { runJob, dueSchedules, beforeSend, appDraft, changeRatio, housekeeping, runCommand, panelCards } from '../src/server/apps/dispatch'
 import { applyEffects } from '../src/server/apps/effects'
 import { specOf, appRow, inScope, hostAllowed, parseManifest } from '../src/server/apps/store'
 import { searchKnowledge, chunk } from '../src/server/apps/knowledge'
@@ -206,6 +206,34 @@ export default { manifest, async onBeforeSend(draft, pb) { return /attached/i.te
     await saveDraft(h.db, 'owner@example.com', { id, from: 'hello@example.com', to: 'a@b.example', cc: '', bcc: '', subject: 'Report', html: '<p>Report attached.</p>' }, null)
     const warnings = await beforeSend(h.rt, 'owner@example.com', id)
     assert.deepEqual(warnings.map((w) => w.message), ['You mention an attachment but none is attached.'])
+  } finally {
+    h.file.close()
+  }
+})
+
+test('appDraft shows a draft being written as an app sees it', async () => {
+  const h = setup()
+  try {
+    await seedMailbox(h.db)
+    const manifest = parseManifest({ id: 'helper', name: 'Helper', version: '1.0.0', events: ['mail.beforeSend'], permissions: [] })
+    await h.db.run(
+      "INSERT INTO apps(id,name,manifest,code,code_hash,mode,granted,created_at,updated_at) VALUES ('helper','Helper',?,?,'h1','autopilot','[]',1,1)",
+      JSON.stringify(manifest),
+      'export default {}',
+    )
+    const { saveDraft } = await import('../src/server/drafts')
+    const id = crypto.randomUUID()
+    // Half-typed addresses are left out rather than refused: the draft isn't being sent.
+    await saveDraft(h.db, 'owner@example.com', { id, from: 'hello@example.com', to: 'Ann <ann@b.example>, bob@exa', cc: '', bcc: '', subject: 'Plans', html: '<p>See you soon.</p>' }, null)
+    const spec = await specOf(h.env, await appRow(h.db, 'helper'))
+    const draft = await appDraft(h.rt, spec, 'owner@example.com', id)
+    assert.deepEqual(draft.to, ['ann@b.example'])
+    assert.equal(draft.subject, 'Plans')
+    assert.equal(draft.text, '', 'no text without mail.read')
+    await assert.rejects(appDraft(h.rt, spec, 'someone@example.com', id), /no longer exists/)
+    await h.db.run("UPDATE apps SET granted='[\"mail.read\"]', manifest=? WHERE id='helper'", JSON.stringify({ ...manifest, permissions: ['mail.read'] }))
+    const reader = await specOf(h.env, await appRow(h.db, 'helper'))
+    assert.match((await appDraft(h.rt, reader, 'owner@example.com', id)).text, /See you soon/)
   } finally {
     h.file.close()
   }
