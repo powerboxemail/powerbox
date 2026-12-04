@@ -1,5 +1,32 @@
 import type { ComponentType } from 'react'
 
+/** The conversation on screen. `message` is its newest message's id. */
+export type OpenConversation = {
+  thread: string
+  folder: string
+  message: string
+  address: string | null
+  subject: string
+}
+
+/** A draft being written, as tools in its composer see and change it. */
+export type ComposeDraft = {
+  id: string
+  from: string
+  to: string
+  cc: string
+  subject: string
+  /** The message it replies to or forwards, by id. */
+  parent: string | null
+  /** Saves what's on screen, so the server reads the same. False when it couldn't. */
+  save(): Promise<boolean>
+  /** The text selected in the message, or ''. */
+  selection(): string
+  /** Puts plain text where the cursor was, in place of any selection. */
+  insert(text: string): void
+  setSubject(subject: string): void
+}
+
 /**
  * What an edition adds to powerbox's screens. Core imports it as
  * `#edition/client`. This repository maps it to an empty one; another build
@@ -35,4 +62,11 @@ export type ClientEdition = {
     message: string
     hide: (apps: readonly string[]) => void
   }>
+  /**
+   * Above every page of the inbox, for floating UI such as a command bar.
+   * `conversation` is the one on screen, or null.
+   */
+  Overlay?: ComponentType<{ conversation: OpenConversation | null }>
+  /** In a draft's footer, beside Attach: tools that help write it. */
+  ComposeTools?: ComponentType<{ draft: ComposeDraft }>
 }

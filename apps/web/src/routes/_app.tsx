@@ -35,6 +35,7 @@ import { AppHotkeys } from '../ui/hotkeys'
 import { Notifications } from '../ui/apps'
 import { SignOut } from '../ui/sign-out'
 import { MailDialogs } from '../ui/mail-actions'
+import { useOpenConversation } from '../ui/open-conversation'
 import {
   searchField,
   setHelpOpen,
@@ -226,6 +227,7 @@ function Shell() {
     (sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar') +
     ` (${[sidebarKey].flat().join(' then ')})`
   const counts = useCounts()
+  const conversation = useOpenConversation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const scope = useRouterState({
     select: (s) => (s.location.search as { in?: string }).in,
@@ -440,6 +442,9 @@ function Shell() {
         <Pencil size={22} />
       </Button>
       <ComposeDock session={session} />
+      {clientEdition.Overlay && (
+        <clientEdition.Overlay conversation={conversation} />
+      )}
       <ShortcutHelp />
       <MailDialogs />
       <Toasts />

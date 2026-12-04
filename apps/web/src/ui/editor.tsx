@@ -34,10 +34,12 @@ import {
 } from 'lucide-react'
 import {
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -393,6 +395,16 @@ type Props = {
    * button on a phone so it stays above the keyboard.
    */
   toolbarHost?: HTMLElement | null
+  /** For changing the text from outside, like a composer's tools. */
+  handle?: Ref<EditorHandle>
+}
+
+/** What the editor lets the page around it do to the text. */
+export type EditorHandle = {
+  /** Puts plain text where the cursor was, in place of any selection. */
+  insertText(text: string): void
+  /** The text selected in the editor, or ''. */
+  selectedText(): string
 }
 
 export function RichEditor({
@@ -404,6 +416,7 @@ export function RichEditor({
   label = 'Message',
   compact,
   toolbarHost,
+  handle,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const saved = useRef<Range | null>(null)
@@ -585,6 +598,18 @@ export function RichEditor({
     changed()
     readFormat()
   }
+  useImperativeHandle(handle, () => ({
+    insertText: (text) =>
+      insertHtml(
+        text.replace(/\r\n?/g, '\n').split('\n').map(escape).join('<br>'),
+      ),
+    selectedText: () => {
+      const range = saved.current
+      return range && ref.current?.contains(range.commonAncestorContainer)
+        ? range.toString()
+        : ''
+    },
+  }))
 
   const openLink = () => {
     restore()
