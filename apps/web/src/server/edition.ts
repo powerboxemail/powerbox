@@ -10,10 +10,14 @@ export type Limited = 'domains' | 'addresses' | 'apps'
 
 /**
  * The most of each thing a workspace may have. A missing number means no
- * limit. `hint` follows the message when a limit is reached, such as where
- * to upgrade.
+ * limit. `aiCallsPerDay` caps the AI chat calls its apps and the app
+ * builder make in a UTC day, all together. `hint` follows the message when
+ * a limit is reached, such as where to upgrade.
  */
-export type Limits = Partial<Record<Limited, number>> & { hint?: string }
+export type Limits = Partial<Record<Limited, number>> & {
+  aiCallsPerDay?: number
+  hint?: string
+}
 
 /** What powerbox knows when it looks for the workspace some work belongs to. */
 export type Scope =

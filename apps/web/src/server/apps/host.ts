@@ -3,7 +3,8 @@ import type { AiRequest, Host, KnowledgeHit, MailEvent, Permission } from '@powe
 import { Problem, type Settings } from '../access'
 import { parseQuery } from '../search'
 import { chat } from './ai'
-import { config, countUsage, today } from './config'
+import { countAiCall } from '../limits'
+import { config, countUsage } from './config'
 import { loadMailEvents } from './events'
 import { searchKnowledge } from './knowledge'
 import { has, scopeSql, type AppSpec } from './store'
@@ -36,17 +37,7 @@ export class HostApi implements Host {
 
   async ai(request: AiRequest) {
     this.need('ai')
-    // Count the call before making it, so parallel calls can't all pass.
-    await countUsage(this.db, this.spec.id, { ai_calls: 1 })
-    const [usage] = await this.db.all<{ ai_calls: number }>(
-      'SELECT ai_calls FROM app_usage WHERE app_id=? AND day=?',
-      this.spec.id,
-      today(),
-    )
-    if ((usage?.ai_calls ?? 0) > this.spec.aiDailyLimit) {
-      await countUsage(this.db, this.spec.id, { ai_calls: -1 })
-      throw new Problem(429, `This app reached its limit of ${this.spec.aiDailyLimit} AI calls today.`)
-    }
+    await countAiCall(this.env, this.db, this.spec.id, this.spec.aiDailyLimit)
     const { 'model.text': model } = await config(this.db)
     const result = await chat(this.env, model, {
       system: request.system,
