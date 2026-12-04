@@ -640,11 +640,16 @@ select:focus {
   flex-shrink: 0;
   color: var(--text-2);
 }
+/* Compose, and anything an edition adds under it: above the scrolling folders. */
+.sidebarActions {
+  display: grid;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+}
 .composeButton {
   min-height: 46px;
   justify-content: flex-start;
   padding: 0 1rem;
-  margin-bottom: 0.75rem;
   border-radius: 14px;
   font-size: 0.95rem;
 }
@@ -3066,6 +3071,9 @@ select:focus {
 }
 .app[data-rail] .home {
   padding: 0.35rem 0;
+}
+.app[data-rail] .sidebarActions {
+  justify-items: center;
 }
 .app[data-rail] .composeButton {
   width: 48px;
