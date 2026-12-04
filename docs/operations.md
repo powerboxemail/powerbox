@@ -50,7 +50,7 @@ Copy the R2 bucket with any S3-compatible tool, using R2 API credentials, or wit
 
 ## Monitoring
 
-- **Worker logs:** Workers & Pages → powerbox → Logs. Powerbox logs unexpected API errors without message content.
+- **Worker logs:** Workers & Pages → powerbox → Logs. powerbox logs unexpected API errors without message content.
 - **Email Routing:** each zone's Email → Email Routing → Activity shows deliveries to the Worker and any rejections.
 - **Email Sending:** Email → Email Sending → Activity shows outgoing deliveries and bounces.
 - **Relays:** each account page shows when the relay last delivered mail. Stream a relay's logs with `npm run relay -- <name> tail`.
@@ -61,7 +61,7 @@ Copy the R2 bucket with any S3-compatible tool, using R2 API credentials, or wit
 
 1. Open the domain in **Settings** and select the refresh button. Fix any **Receive mail** check that fails.
 2. Make sure the address exists and is on, or that catch-all is on.
-3. In Email Routing → Activity, look for a rejection. "Unknown mailbox" means the address isn't set up in Powerbox.
+3. In Email Routing → Activity, look for a rejection. "Unknown mailbox" means the address isn't set up in powerbox.
 4. Make sure the routing rule targets the Worker named in `WORKER_NAME`.
 
 ### Sending fails or messages stay in Outbox
@@ -72,19 +72,19 @@ Copy the R2 bucket with any S3-compatible tool, using R2 API credentials, or wit
 
 ### A relay check fails
 
-For a relay Powerbox deployed, select **Deploy again** on the account page first. That fixes most of these.
+For a relay powerbox deployed, select **Deploy again** on the account page first. That fixes most of these.
 
 | Check fails            | Fix                                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | API token              | The token expired, was revoked or lacks a permission named in the message. Paste a new one on the account page.     |
-| Relay: unreachable     | Check the relay URL. Open it in a browser: it should say `Powerbox relay`.                                          |
+| Relay: unreachable     | Check the relay URL. Open it in a browser: it should say `powerbox relay`.                                          |
 | Relay: not answering   | A new relay can take a minute to appear on `workers.dev`. Check again shortly.                                      |
 | Relay: signature       | The relay has an old ID or secret. Deploy it again, or copy the settings file and run `npm run relay:deploy`.       |
 | Relay: old secret      | A rotation isn't finished. Deploy the relay again. The old secret keeps working until then.                         |
-| Relay: error 1042      | The relay runs on the same account as Powerbox. Remove it and add that account's token to the main account instead. |
+| Relay: error 1042      | The relay runs on the same account as powerbox. Remove it and add that account's token to the main account instead. |
 | Relay: missing secrets | The relay was deployed without its secrets. Deploy it again.                                                        |
-| Powerbox address       | The relay delivers to a different Powerbox URL, for example after `BETTER_AUTH_URL` changed. Deploy it again.       |
-| Relay to Powerbox      | The relay can't reach Powerbox, for example because Cloudflare Access blocks `/api/relay/*`.                        |
+| powerbox address       | The relay delivers to a different powerbox URL, for example after `BETTER_AUTH_URL` changed. Deploy it again.       |
+| Relay to powerbox      | The relay can't reach powerbox, for example because Cloudflare Access blocks `/api/relay/*`.                        |
 
 If an account page says a stored credential can't be decrypted, `BETTER_AUTH_SECRET` or `VAULT_KEY` changed. Restore the old value, or re-enter the account's API token and rotate its relay secret.
 

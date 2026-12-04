@@ -25,7 +25,7 @@ if (!('HTMLRewriter' in globalThis))
     },
   })
 
-/** An R2 bucket in memory, with the parts Powerbox uses. */
+/** An R2 bucket in memory, with the parts powerbox uses. */
 export function memoryBucket() {
   const objects = new Map<string, { bytes: Uint8Array; type?: string }>()
   const toBytes = async (value: unknown) => {

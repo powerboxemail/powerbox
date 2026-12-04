@@ -1,5 +1,5 @@
 // @ts-nocheck
-// Entry module of every app's Dynamic Worker. Powerbox loads it next to the
+// Entry module of every app's Dynamic Worker. powerbox loads it next to the
 // app's own code as app.js, and the edition's runtime extension as edition.js.
 import app from './app.js'
 import { handle } from './core.js'

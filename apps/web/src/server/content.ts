@@ -162,7 +162,7 @@ export async function proxied(env: Settings, url: string) {
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 /**
- * Fetches a remote image for the reader. Only URLs Powerbox signed can be
+ * Fetches a remote image for the reader. Only URLs powerbox signed can be
  * fetched, so it isn't an open proxy. The sender sees Cloudflare, not the
  * reader: no cookies, no referrer, no client IP or user agent.
  */

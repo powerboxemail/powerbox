@@ -151,7 +151,7 @@ export function Setup({ after }: { after: () => Promise<void> }) {
     )
   return (
     <AuthLayout>
-      <h1>Set up Powerbox</h1>
+      <h1>Set up powerbox</h1>
       <p className="hint">
         Create the owner account for this installation. This page closes once
         it’s done.
@@ -223,7 +223,7 @@ export function ResetPassword() {
     <AuthLayout>
       <h1>Reset your password</h1>
       <p className="hint">
-        Use your installation’s setup key to prove it’s you. Powerbox can’t
+        Use your installation’s setup key to prove it’s you. powerbox can’t
         email you a link, since it may be the mail you can’t get into.
       </p>
       <form

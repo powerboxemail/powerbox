@@ -1084,7 +1084,7 @@ function fileIcon(name: string, type = '') {
 
 /**
  * "to me, Priya +1" under a message's sender, opening the full From, To, Cc
- * and date. Uses the addresses the message was sent to when Powerbox kept
+ * and date. Uses the addresses the message was sent to when powerbox kept
  * them, else the recipient column.
  */
 function Recipients({

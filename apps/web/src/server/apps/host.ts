@@ -19,7 +19,7 @@ export class Denied extends Problem {
 }
 
 /**
- * What an app may ask of Powerbox while it runs. Every method checks the
+ * What an app may ask of powerbox while it runs. Every method checks the
  * app's granted permissions and address scope again, so revoking access
  * takes effect on the next call.
  */

@@ -1,4 +1,4 @@
-# Using Powerbox
+# Using powerbox
 
 ## Inboxes and folders
 
@@ -42,11 +42,11 @@ Almost every action shows a notice with **Undo**.
 
 ### HTML mail and privacy
 
-Powerbox shows HTML mail as the sender designed it. It never runs anything the mail contains, and it never reveals that you opened it.
+powerbox shows HTML mail as the sender designed it. It never runs anything the mail contains, and it never reveals that you opened it.
 
 - **Cleaned on the server.** Scripts, frames, forms, embedded objects, event handlers and dangerous links are removed before the message reaches your browser.
 - **Sandboxed.** The message is shown in a sandboxed frame that can't run scripts, under its own content policy. Even something the cleaner missed couldn't run or load anything.
-- **Remote images are hidden by default.** Senders use them to learn when and where you open mail. Select **Show images** for one message, or **Always from this sender**. Images always load through Powerbox's image proxy, so the sender sees Cloudflare, never your IP address, browser or cookies.
+- **Remote images are hidden by default.** Senders use them to learn when and where you open mail. Select **Show images** for one message, or **Always from this sender**. Images always load through powerbox's image proxy, so the sender sees Cloudflare, never your IP address, browser or cookies.
 - **Tracking pixels are always removed.** Tiny or hidden images are dropped even when you show images. The bar above the message says how many were blocked.
 - **Links** open in a new tab and don't tell the site where you came from.
 - Images embedded in the message itself (`cid:`) show normally.
@@ -57,13 +57,13 @@ Powerbox shows HTML mail as the sender designed it. It never runs anything the m
 - **Reply**, **Reply all** and **Forward** sit at the bottom of a conversation and on each message. Replying from a conversation writes inline, under the message you answer; the **pop out** button moves the draft to a window. Replying from the list opens a window.
 - **Reply** quotes the original and always sends from the address that received the message. Replying to a message you sent goes to the people you sent it to.
 - **Reply all** also copies everyone else on the message, except your own addresses.
-- **Forward** brings along the original's attachments and inline images, as far as the message limits allow; if some don't fit, Powerbox says which it left out. The forward stays in the same conversation in Powerbox but starts a new one for the people you send it to.
+- **Forward** brings along the original's attachments and inline images, as far as the message limits allow; if some don't fit, powerbox says which it left out. The forward stays in the same conversation in powerbox but starts a new one for the people you send it to.
 - Replies carry the whole conversation's `References`, so they thread correctly in Gmail, Outlook and other mail apps.
 - **To, Cc and Bcc** take several addresses, separated by commas. A message can have up to 50 recipients in all.
 - **Formatting:** bold, italic, underline, strikethrough, text colour, highlight, headings, quotes, lists, alignment and links. Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+K work as usual. **Clear formatting** removes it. Pasting from Word, Google Docs or a web page keeps simple formatting and drops the rest.
 - **Images and attachments:** insert images into the text, or attach files with the paperclip, by dragging them in or by pasting. A message can carry up to 18 MB of attachments, at most 32 files.
 - **Signatures:** set one per address under **Settings → Signatures**. New messages and replies get it automatically, and changing the From address swaps it.
-- **Drafts save automatically** as you type. Close a window and the draft stays in **Drafts**. If you edit the same draft in two places, Powerbox notices and lets you choose which version to keep, rather than losing either.
+- **Drafts save automatically** as you type. Close a window and the draft stays in **Drafts**. If you edit the same draft in two places, powerbox notices and lets you choose which version to keep, rather than losing either.
 - Every message is cleaned again on the server before sending and goes out with a plain-text version alongside the HTML.
 - The **From** list groups your addresses by domain and shows each one's sender name. If sending isn't set up for the chosen domain yet, a notice links to its setup page.
 
@@ -76,7 +76,7 @@ Powerbox shows HTML mail as the sender designed it. It never runs anything the m
 
 A send is never submitted twice, even if you retry the same draft.
 
-When Cloudflare refuses a message outright, for example a recipient that isn't verified on the Workers Free plan, Powerbox says **Not sent** with the reason, and the draft stays open to fix and send again. For an Outbox message, check **Email Sending → Activity** in Cloudflare, then choose **It was sent** or **Move to Drafts**. Moving it to Drafts warns you that sending again might deliver it twice.
+When Cloudflare refuses a message outright, for example a recipient that isn't verified on the Workers Free plan, powerbox says **Not sent** with the reason, and the draft stays open to fix and send again. For an Outbox message, check **Email Sending → Activity** in Cloudflare, then choose **It was sent** or **Move to Drafts**. Moving it to Drafts warns you that sending again might deliver it twice.
 
 ## Search
 
@@ -139,14 +139,14 @@ Each device remembers its own choice.
 
 ## Phone and tablet
 
-On phones Powerbox works like an app:
+On phones powerbox works like an app:
 
 - A bottom tab bar holds Inbox, Sent, Drafts, Archive and Settings, with unread counts. Snoozed, Quarantine and Trash are under Settings.
 - Long-press a conversation for its menu, or tap its picture to start selecting.
 - A floating button opens Compose.
 - The reader and composer open full screen.
 
-To install it, open your Powerbox URL in Safari or Chrome and choose **Add to Home Screen**. It opens without browser chrome, straight to your inbox.
+To install it, open your powerbox URL in Safari or Chrome and choose **Add to Home Screen**. It opens without browser chrome, straight to your inbox.
 
 ## Signing out
 

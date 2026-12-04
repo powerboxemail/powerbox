@@ -4,7 +4,7 @@ import { Login } from '../Login'
 import { loadSession } from '../ui/data'
 
 /**
- * Where to go after signing in: a page in Powerbox only. Anything else,
+ * Where to go after signing in: a page in powerbox only. Anything else,
  * like another site or a protocol-relative //host, falls back to the inbox.
  */
 export const safeNext = (value: unknown) =>

@@ -70,7 +70,7 @@ if (!deploy) process.exit(await wrangler([...args, '--name', worker]))
 const problems = []
 if (!/^[A-Za-z0-9_-]{1,64}$/.test(values.RELAY_ID || ''))
   problems.push(
-    'RELAY_ID is missing. Copy it from the account page in Powerbox.',
+    'RELAY_ID is missing. Copy it from the account page in powerbox.',
   )
 if ((values.RELAY_SECRET || '').length < 32)
   problems.push('RELAY_SECRET is missing or shorter than 32 characters.')
@@ -83,7 +83,7 @@ try {
     problems.push('POWERBOX_URL must use https.')
 } catch {
   problems.push(
-    'POWERBOX_URL must be your Powerbox address, such as https://inbox.example.com.',
+    'POWERBOX_URL must be your powerbox address, such as https://inbox.example.com.',
   )
 }
 if (problems.length) fail(`Fix ${file}:\n  ${problems.join('\n  ')}`)
@@ -116,5 +116,5 @@ if (uploaded)
     'The Worker deployed but its secrets did not upload. Run the command again.',
   )
 console.log(
-  '\nRelay deployed. In Powerbox, paste the workers.dev URL printed above into the account page and select Check connection.',
+  '\nRelay deployed. In powerbox, paste the workers.dev URL printed above into the account page and select Check connection.',
 )

@@ -204,9 +204,9 @@ export async function workersSubdomain(
 }
 
 /**
- * Whether Powerbox itself runs on `cloudflareAccount`. Workers on one account
+ * Whether powerbox itself runs on `cloudflareAccount`. Workers on one account
  * can't fetch each other over the internet (Cloudflare error 1042), so that
- * account must use Powerbox's own bindings instead of a relay.
+ * account must use powerbox's own bindings instead of a relay.
  */
 export async function hostsPowerbox(
   apiToken: string,
@@ -218,8 +218,8 @@ export async function hostsPowerbox(
   const dev = /^([^.]+)\.([^.]+)\.workers\.dev$/.exec(host)
   if (dev) {
     if (dev[1] !== worker) return false
-    // An account whose subdomain can't be read isn't Powerbox's own: with a
-    // token that works there, Powerbox's account always has one. A wrong
+    // An account whose subdomain can't be read isn't powerbox's own: with a
+    // token that works there, powerbox's account always has one. A wrong
     // answer is still caught later by the relay's Cloudflare error 1042.
     const subdomain = await workersSubdomain(apiToken, cloudflareAccount).catch(
       () => null,
@@ -238,7 +238,7 @@ export async function hostsPowerbox(
 
 type Script = { id: string; tags?: string[] | null }
 
-/** The tag that marks a relay as deployed for one Powerbox account record. */
+/** The tag that marks a relay as deployed for one powerbox account record. */
 export const relayTag = (id: string) => 'powerbox-relay-' + id.toLowerCase()
 
 export async function findScript(
@@ -308,13 +308,13 @@ export async function uploadRelay(options: {
   if (!subdomain)
     throw new SubdomainNeeded(
       refused
-        ? 'Cloudflare won’t tell Powerbox this account’s workers.dev subdomain. Enter it under workers.dev subdomain, for example my-team for my-team.workers.dev, then deploy again.'
+        ? 'Cloudflare won’t tell powerbox this account’s workers.dev subdomain. Enter it under workers.dev subdomain, for example my-team for my-team.workers.dev, then deploy again.'
         : 'This Cloudflare account has no workers.dev subdomain yet. In its dashboard, open Workers & Pages and set one up, then deploy again.',
     )
   if (existing && !existing.tags?.includes(relayTag(options.relayId)))
     throw new Problem(
       409,
-      `A Worker named ${name} already exists on this Cloudflare account and wasn’t deployed by Powerbox for it. Choose another relay name.`,
+      `A Worker named ${name} already exists on this Cloudflare account and wasn’t deployed by powerbox for it. Choose another relay name.`,
     )
   const metadata = {
     main_module: 'relay.mjs',
@@ -358,7 +358,7 @@ export async function uploadRelay(options: {
   return 'https://' + name + '.' + subdomain + '.workers.dev'
 }
 
-/** Deletes a relay Powerbox deployed. A relay that's already gone is fine. */
+/** Deletes a relay powerbox deployed. A relay that's already gone is fine. */
 export async function deleteRelay(options: {
   apiToken: string
   cloudflareAccount: string
@@ -374,7 +374,7 @@ export async function deleteRelay(options: {
   if (!existing.tags?.includes(relayTag(options.relayId)))
     throw new Problem(
       409,
-      `The ${options.name} Worker wasn’t deployed by Powerbox, so it was left in place.`,
+      `The ${options.name} Worker wasn’t deployed by powerbox, so it was left in place.`,
     )
   await cloud(
     'accounts/' +

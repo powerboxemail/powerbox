@@ -2,7 +2,7 @@ import type { Store } from '@powerbox/storage'
 import type { AuthResult, MailEvent, Signals } from '@powerbox/powerapps'
 import { htmlToText } from '../html'
 
-/** What Powerbox keeps about a message for apps, in `messages.meta`. */
+/** What powerbox keeps about a message for apps, in `messages.meta`. */
 export type Meta = {
   headers: Record<string, string>
   signals: Signals
@@ -150,7 +150,7 @@ export function fromCloudflare(value: string) {
   return id === 'cloudflare.net' || id.endsWith('.cloudflare.net') || id.endsWith('.cloudflare.com')
 }
 
-/** Metadata for a message Powerbox just parsed. */
+/** Metadata for a message powerbox just parsed. */
 export function metaOf(
   parsed: Parsed,
   sender: string,

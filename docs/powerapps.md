@@ -1,6 +1,6 @@
 # Powerapps
 
-Powerapps add features to Powerbox. An app can:
+Powerapps add features to powerbox. An app can:
 
 - check mail before it reaches your inbox
 - label and organize it
@@ -10,9 +10,9 @@ Powerapps add features to Powerbox. An app can:
 - notify you on Telegram or Slack
 - do anything else you can describe
 
-Powerbox comes with eight apps. The builder writes new ones from a conversation.
+powerbox comes with eight apps. The builder writes new ones from a conversation.
 
-Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/) on your Cloudflare account. An app never touches your mailbox directly. It returns **effects**, such as "label this", "move to Quarantine" or "draft this reply". Powerbox checks each effect against the permissions you granted, then applies it, logs it, and keeps what it needs to undo it.
+Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/) on your Cloudflare account. An app never touches your mailbox directly. It returns **effects**, such as "label this", "move to Quarantine" or "draft this reply". powerbox checks each effect against the permissions you granted, then applies it, logs it, and keeps what it needs to undo it.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudfla
 - **Workers AI**, for apps that write, classify or summarize.
 - A **Vectorize** index and a **queue**. Both are in `apps/web/wrangler.jsonc`; [Deployment](deployment.md#2-create-the-storage) shows how to create them.
 
-Powerbox deploys on either plan. On the Workers Free plan, Cloudflare refuses the Worker Loader binding, so `npm run deploy` deploys again without it: mail, search and everything else work as usual, apps are turned off, and the Apps page says why. Upgrade to Workers Paid and run `npm run deploy` again to turn apps on. Apps you installed before a downgrade are kept, and start again after the upgrade.
+powerbox deploys on either plan. On the Workers Free plan, Cloudflare refuses the Worker Loader binding, so `npm run deploy` deploys again without it: mail, search and everything else work as usual, apps are turned off, and the Apps page says why. Upgrade to Workers Paid and run `npm run deploy` again to turn apps on. Apps you installed before a downgrade are kept, and start again after the upgrade.
 
 In local development (`npm run dev`), apps run in local Dynamic Workers. Workers AI always runs on Cloudflare, so apps that use it need the credentials in `apps/web/.env.cloudflare`. Vectorize isn't available locally, so knowledge search uses keywords only.
 
@@ -32,7 +32,7 @@ In local development (`npm run dev`), apps run in local Dynamic Workers. Workers
 | Business Auto-reply  | Answers customer email from your website, documents and lessons. Writes drafts first; in Autopilot it replies to what it's confident about and flags the rest. |
 | Follow-up Reminders  | Reminds you when nobody replies to mail you sent.                                                                                                     |
 | Newsletter Digest    | Moves newsletters out of the inbox and posts one daily summary.                                                                                       |
-| VIP Alerts           | Stars mail from chosen senders and alerts you in Powerbox, Telegram, Slack, Discord or a webhook.                                                    |
+| VIP Alerts           | Stars mail from chosen senders and alerts you in powerbox, Telegram, Slack, Discord or a webhook.                                                    |
 | Sign-in Codes        | Shows one-time codes at the top of the message.                                                                                                       |
 | Receipts & Invoices  | Reads vendor, amount and date into a ledger you can export as CSV, with a monthly summary.                                                            |
 | Alias Guard          | For catch-all domains: warns when an address you gave one website starts getting mail from another.                                                  |
@@ -68,7 +68,7 @@ Each app's page has:
 2. Under **Knowledge**, add your website. **Whole site** reads up to 25 pages and reads them again every week. Paste your FAQ and policies, or upload PDFs.
 3. In **Settings**, describe the business and list topics you always handle yourself, like refunds and legal questions.
 4. Run **Test on recent mail** to see the replies it would write.
-5. Edit and send its drafts. Each time you change a draft before sending, Powerbox compares the two and saves what it learns, such as "Mention the 30-day return window", under **Memory**. Later drafts follow these lessons.
+5. Edit and send its drafts. Each time you change a draft before sending, powerbox compares the two and saves what it learns, such as "Mention the 30-day return window", under **Memory**. Later drafts follow these lessons.
 6. When the drafts need few changes, switch to **Autopilot**. Under **Limits**, set the confidence a reply needs before it's sent, and optionally limit Autopilot to some kinds of message, like `shipping_question`. Everything else still becomes a draft.
 
 ## Building an app
@@ -94,7 +94,7 @@ Open a quarantined conversation to read why it was held, then **Release to Inbox
 
 ## Safety rules
 
-Powerbox enforces these for every app, whatever its code does:
+powerbox enforces these for every app, whatever its code does:
 
 - **Permissions and addresses are checked on every call.** Revoking a permission takes effect on the app's next request.
 - **Replies only go to the message's sender.** An app can't choose recipients. Forwarding only works to addresses you approved on the app's Settings tab.
@@ -103,10 +103,10 @@ Powerbox enforces these for every app, whatever its code does:
   - auto-replies or `noreply` senders
   - mail that failed DMARC
   - mail whose Reply-To points to a different domain than its sender
-  - mail from another Powerbox app
-  - Powerbox's own addresses (these are never answered at all, to avoid loops)
+  - mail from another powerbox app
+  - powerbox's own addresses (these are never answered at all, to avoid loops)
 - **Each app replies to a sender at most once every 4 hours**, sends at most one reply per message in a run, and sends at most 50 replies a day. Each send is reserved before it goes out, so parallel runs can't exceed these limits. Above them, replies are saved as drafts.
-- **Sent replies carry `Auto-Submitted: auto-replied`** and `X-Powerbox-App`, so other systems don't answer them.
+- **Sent replies carry `Auto-Submitted: auto-replied`** and `X-powerbox-App`, so other systems don't answer them.
 - **Changes need your approval.** An update that adds permissions or websites, or starts checking mail before the inbox, waits until you approve it.
 - **Quarantine stays held.** Only you, or an app that checks mail before the inbox, can release quarantined mail.
 - **Authentication is only trusted from Cloudflare.** Only the SPF, DKIM and DMARC results that Cloudflare's mail servers add are trusted. Mail from your own domains only counts as yours when DMARC passes.
@@ -131,6 +131,6 @@ Message text is untrusted. The built-in apps tell the model to ignore instructio
   - `mail.sent` runs after a send.
   - `schedule` runs from a 5-minute cron trigger.
   - `command` and `panel` run when you open a conversation or use a command.
-- **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only Powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
+- **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
 - **Knowledge:** chunks are stored in D1 with a full-text index, plus vectors in Vectorize. A search merges keyword and vector results.
 - **Models:** the defaults are `@cf/openai/gpt-oss-120b` for writing and the builder, and `@cf/baai/bge-m3` for embeddings. All three work on the Workers Free plan. Change them under **Apps → Workspace → Workers AI models**. A different embedding model may need a new Vectorize index with matching dimensions.

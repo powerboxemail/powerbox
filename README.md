@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon.svg" width="72" height="72" alt="Powerbox logo">
+  <img src="assets/icon.svg" width="72" height="72" alt="powerbox logo">
 </p>
 
-<h1 align="center">Powerbox</h1>
+<h1 align="center">powerbox</h1>
 
 <p align="center">
   A private, self-hosted email inbox that runs entirely on your Cloudflare account.
@@ -17,17 +17,17 @@
 
 ---
 
-Powerbox is a modern inbox for the domains you own. Cloudflare Email Routing delivers incoming mail to a Worker. Powerbox stores it in your own D1 database and R2 bucket, and you reply through Cloudflare Email Sending. You don't need a mail server, and no third party ever holds your mail.
+powerbox is a modern inbox for the domains you own. Cloudflare Email Routing delivers incoming mail to a Worker. powerbox stores it in your own D1 database and R2 bucket, and you reply through Cloudflare Email Sending. You don't need a mail server, and no third party ever holds your mail.
 
 <p align="center">
-  <img src="docs/images/inbox-desktop.png" width="720" alt="Powerbox inbox on desktop, filtered to one domain">
+  <img src="docs/images/inbox-desktop.png" width="720" alt="powerbox inbox on desktop, filtered to one domain">
 </p>
 
 ## Features
 
 - **Every domain in one place.** Connect any number of domains and subdomains, each with many addresses. Read them together in one inbox, or filter by domain or address.
-- **Many Cloudflare accounts.** Paste a token and Powerbox deploys a small signed relay Worker to that account, then carries its domains' mail to and from your inbox. Updates, secret rotation and removal are one click each. The account Powerbox runs on needs no domains.
-- **Guided domain setup.** Powerbox checks DNS live and walks you through receiving, sending, DMARC and TLS reporting. With an API token it turns on Email Routing, Email Sending and DNS records for you.
+- **Many Cloudflare accounts.** Paste a token and powerbox deploys a small signed relay Worker to that account, then carries its domains' mail to and from your inbox. Updates, secret rotation and removal are one click each. The account powerbox runs on needs no domains.
+- **Guided domain setup.** powerbox checks DNS live and walks you through receiving, sending, DMARC and TLS reporting. With an API token it turns on Email Routing, Email Sending and DNS records for you.
 - **Rich, private mail.** HTML mail is cleaned on the server and shown in a sandbox. Remote images and trackers are blocked until you allow them, and then load through a private proxy. Write with formatting, inline images, attachments, Cc and Bcc, signatures and as many autosaved drafts as you like.
 - **Conversations you can act on.** Mail is grouped into conversations. Right-click or long-press for everything: archive, snooze, mute, label, report spam, block the sender, print, view source or delete. Select many at once, undo nearly anything, and reply, reply all or forward any message, inline in the conversation. Trash empties itself after 30 days.
 - **Fast search and keyboard control.** Full-text search shows highlighted results as you type, with `from:`, `subject:`, `has:attachment`, `is:unread`, date and folder operators. Gmail-style shortcuts (`C`, `/`, `J`/`K`, `E`, `R`, `G` then `I`…) cover the whole app, and you can rebind any of them.
@@ -39,7 +39,7 @@ Powerbox is a modern inbox for the domains you own. Cloudflare Email Routing del
 - **Built to extend.** Storage and mail transport sit behind small adapters, so other providers can be added later.
 
 <p align="center">
-  <img src="docs/images/inbox-mobile.png" width="260" alt="Powerbox inbox on a phone">
+  <img src="docs/images/inbox-mobile.png" width="260" alt="powerbox inbox on a phone">
   &nbsp;&nbsp;
   <img src="docs/images/domain-mobile.png" width="260" alt="Domain setup on a phone">
 </p>
@@ -65,7 +65,7 @@ Next steps:
 ## How it works
 
 ```text
-Sender ──► Cloudflare Email Routing ──► Powerbox Worker ──► D1 (index) + R2 (raw mail)
+Sender ──► Cloudflare Email Routing ──► powerbox Worker ──► D1 (index) + R2 (raw mail)
                                               │
 You ◄──── Browser app (TanStack Start) ◄──────┘
   └─────► Reply ──► Cloudflare Email Sending ──► Recipient
@@ -82,7 +82,7 @@ A single Cloudflare Worker serves the web app and the JSON API, and also receive
 | [Domains](docs/domains.md)                     | Connecting domains, DNS records, catch-all     |
 | [Powerapps](docs/powerapps.md)                 | Built-in apps, the builder, safety rules       |
 | [Multiple accounts](docs/multiple-accounts.md) | Domains from other Cloudflare accounts         |
-| [Using Powerbox](docs/using-powerbox.md)       | Inboxes, compose, themes, mobile               |
+| [Using powerbox](docs/using-powerbox.md)       | Inboxes, compose, themes, mobile               |
 | [Configuration](docs/configuration.md)         | Environment files, variables and npm scripts   |
 | [Architecture](docs/architecture.md)           | Code layout, data model, security model        |
 | [Operations](docs/operations.md)               | Migrations, backups, upgrades, troubleshooting |

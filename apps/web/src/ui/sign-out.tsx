@@ -51,7 +51,7 @@ export function SignOut({
           <AlertDialogClose
             value="confirm"
             className="primary"
-            data-agent-confirm="Signs you out of Powerbox"
+            data-agent-confirm="Signs you out of powerbox"
           >
             Sign out
           </AlertDialogClose>

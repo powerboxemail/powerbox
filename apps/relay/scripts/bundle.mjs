@@ -1,4 +1,4 @@
-// Bundles the relay into dist/bundle.mjs so Powerbox can deploy it to other
+// Bundles the relay into dist/bundle.mjs so powerbox can deploy it to other
 // Cloudflare accounts through the API. Wrangler does the bundling, so the
 // script is the same one `npm run relay:deploy` uploads.
 import { spawnSync } from 'node:child_process'

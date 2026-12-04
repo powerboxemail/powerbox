@@ -65,7 +65,7 @@ const deploying = args[0] === 'deploy'
 let result = await run(deploying)
 if (deploying && result.code && /\b10195\b|Dynamic Workers/.test(result.output) && dropLoader()) {
   console.warn(
-    '\nThis account is on the Workers Free plan, so Powerbox is deploying without apps. ' +
+    '\nThis account is on the Workers Free plan, so powerbox is deploying without apps. ' +
       'Mail works as usual. Upgrade to Workers Paid and deploy again to turn apps on.\n',
   )
   result = await run(true)

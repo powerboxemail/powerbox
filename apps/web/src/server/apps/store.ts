@@ -42,7 +42,7 @@ export type AppRow = {
 
 export type Autopilot = { minConfidence: number; intents: string[] }
 
-/** Everything Powerbox needs to run and police one app. */
+/** Everything powerbox needs to run and police one app. */
 export type AppSpec = {
   id: string
   name: string
@@ -98,7 +98,7 @@ export const manifestSchema = z
     // A wrong icon name shouldn't fail an app; it falls back to the default.
     icon: z.enum(ICONS).optional().catch(undefined),
     version: z.string().max(20).default('1.0.0'),
-    // Empty only for apps that just contribute to Powerbox's screens (see parseManifest).
+    // Empty only for apps that just contribute to powerbox's screens (see parseManifest).
     events: z.array(z.enum(EVENTS)).max(EVENTS.length).default([]),
     gate: z.boolean().optional(),
     permissions: permissionList(),
@@ -152,7 +152,7 @@ export function parseManifest(value: unknown): Manifest {
   const manifest = result.data as Manifest
   if (manifest.contributes !== undefined) {
     if (!edition.apps?.contributes)
-      throw new Problem(400, 'This app adds to Powerbox’s screens, which this edition of Powerbox doesn’t support.')
+      throw new Problem(400, 'This app adds to powerbox’s screens, which this edition of powerbox doesn’t support.')
     manifest.contributes = edition.apps.contributes(manifest.contributes, manifest)
   }
   if (!manifest.events.length && manifest.contributes === undefined)
@@ -325,7 +325,7 @@ export async function enabledApps(env: Settings, db: Store) {
     try {
       specs.push(await specOf(env, row))
     } catch {
-      console.error('Powerbox app could not be prepared', row.id)
+      console.error('powerbox app could not be prepared', row.id)
     }
   }
   return specs

@@ -1,4 +1,4 @@
-# Powerbox
+# powerbox
 
 Before using ui-sdk, follow the `ui-sdk` skill if installed and read
 `node_modules/@ui-sdk/react/docs/llms.txt` from the repository root.

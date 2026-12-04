@@ -58,8 +58,8 @@ export const Route = createFileRoute('/_app/settings/accounts/$account')({
 
 const checkLabels: Record<string, string> = {
   relay: 'Relay',
-  origin: 'Powerbox address',
-  inbound: 'Relay to Powerbox',
+  origin: 'powerbox address',
+  inbound: 'Relay to powerbox',
   sending: 'Email Sending',
   token: 'API token',
 }
@@ -246,7 +246,7 @@ function AccountPage() {
               <Settings2 size={18} /> Main account
             </h2>
             <p className="hint">
-              Powerbox runs on this Cloudflare account, so its domains deliver
+              powerbox runs on this Cloudflare account, so its domains deliver
               straight to the <code>{a.worker}</code> Worker with no relay.
               {!a.automated &&
                 ' Add an API token for automatic setup of its domains.'}
@@ -261,7 +261,7 @@ function AccountPage() {
                   <Rocket size={18} /> Relay
                 </h2>
                 <p className="hint">
-                  Powerbox deployed <code>{a.worker}</code>{' '}
+                  powerbox deployed <code>{a.worker}</code>{' '}
                   {a.relayVersion && <>version {a.relayVersion} </>}
                   to this account and manages it for you.
                 </p>
@@ -296,10 +296,10 @@ function AccountPage() {
             {a.automated && (
               <section className="card">
                 <h2>
-                  <Rocket size={18} /> Let Powerbox deploy the relay
+                  <Rocket size={18} /> Let powerbox deploy the relay
                 </h2>
                 <p className="hint">
-                  This account has an API token, so Powerbox can deploy and
+                  This account has an API token, so powerbox can deploy and
                   update the relay itself instead of the steps below.
                 </p>
                 <form
@@ -330,7 +330,7 @@ function AccountPage() {
                       spellCheck={false}
                     />
                     <FieldDescription>
-                      Only needed if Powerbox asks: the part before .workers.dev
+                      Only needed if powerbox asks: the part before .workers.dev
                       in this account’s Workers settings.
                     </FieldDescription>
                   </Field>
@@ -347,7 +347,7 @@ function AccountPage() {
                 state={a.relayUrl && !a.rotating ? 'ready' : 'action'}
               >
                 <p className="hint">
-                  In your Powerbox checkout, save this as{' '}
+                  In your powerbox checkout, save this as{' '}
                   <code>apps/relay/.env.{a.setup.name}</code> and add a Wrangler
                   API token for the {a.label} account. Keep the file private:
                   the secret lets the relay deliver mail to you.
@@ -516,8 +516,8 @@ function AccountPage() {
                 />
                 <FieldDescription>
                   {a.managed
-                    ? 'Powerbox uses it to update and remove the relay and to set up domains. '
-                    : `Lets Powerbox configure Email Routing, Email Sending and DNS on ${a.label}. `}
+                    ? 'powerbox uses it to update and remove the relay and to set up domains. '
+                    : `Lets powerbox configure Email Routing, Email Sending and DNS on ${a.label}. `}
                   Stored encrypted
                   {a.tokenExpiresAt
                     ? ` · expires ${new Date(a.tokenExpiresAt).toLocaleDateString()}`
@@ -611,7 +611,7 @@ function AccountPage() {
                 title={`Rotate the ${a.label} relay secret?`}
                 description={
                   a.managed
-                    ? 'Powerbox deploys the relay with a new secret. The old secret stops working a few minutes after the relay confirms the new one.'
+                    ? 'powerbox deploys the relay with a new secret. The old secret stops working a few minutes after the relay confirms the new one.'
                     : 'Update the settings file and run the deploy command again. The old secret stops working a few minutes after the relay answers with the new one.'
                 }
                 action="Rotate secret"
@@ -631,8 +631,8 @@ function AccountPage() {
                   {a.domainNames.length
                     ? 'Disconnect its domains first.'
                     : a.managed
-                      ? 'Deletes the relay Worker from Cloudflare, then removes the account and its credentials from Powerbox.'
-                      : 'Removes the account and its credentials from Powerbox. Delete the relay Worker in Cloudflare yourself.'}
+                      ? 'Deletes the relay Worker from Cloudflare, then removes the account and its credentials from powerbox.'
+                      : 'Removes the account and its credentials from powerbox. Delete the relay Worker in Cloudflare yourself.'}
                 </p>
               </div>
               <Confirm
@@ -642,7 +642,7 @@ function AccountPage() {
                   </>
                 }
                 title={`Remove ${a.label}?`}
-                description="Powerbox forgets this account, its relay secret and its API token."
+                description="powerbox forgets this account, its relay secret and its API token."
                 action="Remove account"
                 disabled={!!busy || a.domainNames.length > 0}
                 onConfirm={() =>

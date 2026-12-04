@@ -134,7 +134,7 @@ function signalsOf(target: Target) {
 export async function replyBlocker(rt: AppsRuntime, spec: AppSpec, target: Target, to: string) {
   if (!['inbox', 'archive'].includes(target.folder)) return 'it isn’t a received message in the inbox or archive'
   const s = signalsOf(target)
-  if (s?.fromApp) return 'another Powerbox app sent it'
+  if (s?.fromApp) return 'another powerbox app sent it'
   if (s?.autoSubmitted) return 'it is an automatic message'
   if (s?.bulk || s?.mailingList) return 'it is bulk or mailing-list mail'
   if (s?.noReply) return 'the sender doesn’t accept replies'
@@ -428,7 +428,7 @@ async function applyOne(
     case 'reply': {
       const to = (target.reply_to || target.sender).toLowerCase()
       if (await isOwnAddress(rt, to))
-        return { effect, status: 'blocked', detail: 'Replies to Powerbox’s own addresses are never written, to avoid loops.', messageId }
+        return { effect, status: 'blocked', detail: 'Replies to powerbox’s own addresses are never written, to avoid loops.', messageId }
       if (!['inbox', 'archive', 'quarantine'].includes(target.folder))
         return { effect, status: 'blocked', detail: 'Only received messages can be answered.', messageId }
       const [drafted] = await db.all('SELECT 1 FROM app_drafts WHERE app_id=? AND message_id=?', spec.id, messageId)
@@ -507,7 +507,7 @@ async function applyOne(
         const account = await accountForAddress(db, rt.env, target.address)
         await sendStoredDraft(rt.env, db, owner(rt), draftId, transportFor(rt.env, account), {
           'Auto-Submitted': 'auto-replied',
-          'X-Powerbox-App': spec.id,
+          'X-powerbox-App': spec.id,
         })
         await db.run('DELETE FROM app_drafts WHERE draft_id=?', draftId)
       } catch (error) {
@@ -533,7 +533,7 @@ async function applyOne(
       const account = await accountForAddress(db, rt.env, target.address)
       await sendStoredDraft(rt.env, db, owner(rt), draftId, transportFor(rt.env, account), {
         'Auto-Submitted': 'auto-generated',
-        'X-Powerbox-App': spec.id,
+        'X-powerbox-App': spec.id,
       })
       return { effect, status: 'applied', detail: `Forwarded it to ${effect.to}.`, messageId }
     }

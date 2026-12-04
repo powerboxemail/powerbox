@@ -44,7 +44,7 @@ function Joined({ onReset }: { onReset: () => void }) {
       </span>
       <span className="joined-text">
         <strong>You’re on the list</strong>
-        <span>We’ll email you the moment Powerbox is ready.</span>
+        <span>We’ll email you the moment powerbox is ready.</span>
       </span>
       <button type="button" className="joined-reset" onClick={onReset}>
         Use another email

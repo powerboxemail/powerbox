@@ -9,9 +9,9 @@ import { FOLD_BAR, foldQuote, foldStyles } from './quote-fold'
 /**
  * Shows a message's sanitized HTML in a sandboxed iframe. The sandbox has no
  * allow-scripts, so nothing in the mail can run, whatever slipped past the
- * server's sanitizer. Its CSP allows only same-origin images (Powerbox's
+ * server's sanitizer. Its CSP allows only same-origin images (powerbox's
  * proxy and inline images) and inline styles. Links open in a new tab.
- * allow-same-origin is only there so Powerbox can size the frame and the
+ * allow-same-origin is only there so powerbox can size the frame and the
  * proxy request carries your session; without scripts it grants the mail
  * nothing.
  */

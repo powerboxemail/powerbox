@@ -131,7 +131,7 @@ function Appearance() {
   return (
     <section className="card">
       <h2>Appearance</h2>
-      <p className="hint">Choose how Powerbox looks on this device.</p>
+      <p className="hint">Choose how powerbox looks on this device.</p>
       <Field className="settingRow">
         <FieldLabel>Mode</FieldLabel>
         <SegmentedControl

@@ -1,5 +1,5 @@
 // Bundles the app runtime, the built-in apps and the authoring guide into
-// dist/bundle.mjs as strings, so Powerbox can load them into Dynamic Workers.
+// dist/bundle.mjs as strings, so powerbox can load them into Dynamic Workers.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

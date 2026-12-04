@@ -133,7 +133,7 @@ function withTimeout<T>(work: Promise<T>, ms: number) {
 
 export type Invocation = AppResult & { durationMs: number }
 
-/** An event before Powerbox adds the app, the time and the time zone. */
+/** An event before powerbox adds the app, the time and the time zone. */
 export type EventInput = AppEvent extends infer E
   ? E extends AppEvent
     ? Omit<E, 'app' | 'now' | 'timezone'> & { now?: number }

@@ -294,7 +294,7 @@ export function MailDialogs() {
         <AlertDialogContent className="dialog">
           <AlertDialogTitle>Delete {current.noun} forever?</AlertDialogTitle>
           <AlertDialogDescription>
-            It’s removed from Powerbox with its attachments. This can’t be
+            It’s removed from powerbox with its attachments. This can’t be
             undone.
           </AlertDialogDescription>
           <div className="dialogActions">

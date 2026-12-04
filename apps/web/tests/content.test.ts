@@ -284,7 +284,7 @@ test('HTML mail is sanitized, remote content is blocked or proxied, and trackers
     assert.deepEqual(new Uint8Array(await image.arrayBuffer()), PNG)
     assert.match(image.headers.get('content-security-policy') || '', /sandbox/)
 
-    // The proxy only fetches URLs Powerbox signed, and only images.
+    // The proxy only fetches URLs powerbox signed, and only images.
     const params = new URLSearchParams(proxiedSrc.split('?')[1])
     const forged = new URLSearchParams({
       u: 'https://evil.example/x.png',

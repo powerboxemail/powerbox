@@ -37,7 +37,7 @@ function ConnectDomain() {
   const [account, setAccount] = useState(
     session.accounts.some((a) => a.id === search.account)
       ? search.account!
-      : // Prefer an account Powerbox can set up automatically.
+      : // Prefer an account powerbox can set up automatically.
         ((
           session.accounts.find((a) => a.home && a.automated) ??
           session.accounts.find((a) => !a.home && a.automated) ??
@@ -136,7 +136,7 @@ function ConnectDomain() {
                 {session.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.label}
-                    {a.home ? ' (Powerbox runs here)' : ''}
+                    {a.home ? ' (powerbox runs here)' : ''}
                   </option>
                 ))}
               </select>
@@ -179,8 +179,8 @@ function ConnectDomain() {
               <span>
                 <b>Find and check</b>
                 {chosen?.automated
-                  ? 'Powerbox finds the Cloudflare zone and checks its DNS.'
-                  : 'Powerbox checks the domain’s public DNS records.'}
+                  ? 'powerbox finds the Cloudflare zone and checks its DNS.'
+                  : 'powerbox checks the domain’s public DNS records.'}
               </span>
             </li>
             <li>
@@ -208,7 +208,7 @@ function ConnectDomain() {
           </ol>
           {chosen && !chosen.automated && (
             <p className="notice warn">
-              Manual mode: Powerbox shows the DNS records and you add them in
+              Manual mode: powerbox shows the DNS records and you add them in
               Cloudflare.{' '}
               {chosen.home ? (
                 <>

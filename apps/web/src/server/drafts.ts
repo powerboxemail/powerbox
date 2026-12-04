@@ -202,7 +202,7 @@ const listOf = (value: unknown) =>
         .map((v) => v.toLowerCase())
     : []
 
-/** Who a message went to: To and Cc, from what Powerbox stored or the original. */
+/** Who a message went to: To and Cc, from what powerbox stored or the original. */
 async function participantsOf(
   env: Env,
   row: MessageRow,
@@ -225,7 +225,7 @@ async function participantsOf(
     if (Array.isArray(meta.to))
       return { to: listOf(meta.to), cc: listOf(meta.cc) }
   } catch {}
-  // Mail from before Powerbox kept metadata: read the original's headers.
+  // Mail from before powerbox kept metadata: read the original's headers.
   const object = await env.MAIL.get(row.raw_key)
   const parsed = object
     ? await parse(await object.arrayBuffer()).catch(() => null)
