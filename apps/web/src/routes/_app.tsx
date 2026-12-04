@@ -290,12 +290,18 @@ function Shell() {
             </Button>
           )}
         </div>
-        {/* Only the middle scrolls; the logo and the account stay in place. */}
-        <div className="sidebarScroll">
+        {/* Compose stays in view, with what an edition adds beside it. */}
+        <div className="sidebarActions">
           <Button className="primary composeButton" onClick={startCompose}>
             <Pencil size={17} />
             <span>Compose</span>
           </Button>
+          {clientEdition.SidebarActions && (
+            <clientEdition.SidebarActions rail={sidebar.rail} />
+          )}
+        </div>
+        {/* Only the middle scrolls; the logo, Compose and the account stay in place. */}
+        <div className="sidebarScroll">
           <nav aria-label="Folders" className="folderNav">
             {folders.map(({ key, name, Icon }) => (
               <Link
