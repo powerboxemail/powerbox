@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { sqliteStore } from '@powerbox/storage/sqlite'
-import { enforce } from '../src/server/limits'
+import { enforce, spendAi } from '../src/server/limits'
 import { Problem } from '../src/server/access'
 
 function store() {
@@ -41,4 +41,28 @@ test('a workspace at its limit can’t add more, and the message says how many',
   await assert.rejects(enforce(limits, db, 'addresses'), refused(/up to 2 addresses\./))
 
   await assert.rejects(enforce(limits, db, 'apps'), refused(/up to 0 apps\./))
+})
+
+test('AI calls count against the app’s limit and the workspace’s daily limit, and refused ones don’t count', async () => {
+  const db = store()
+  const used = async () => (await db.all<{ app_id: string; ai_calls: number }>('SELECT app_id, ai_calls FROM app_usage ORDER BY app_id')).map((r) => [r.app_id, r.ai_calls])
+  const tooMany = (pattern: RegExp) => (e: unknown) => e instanceof Problem && e.status === 429 && pattern.test(e.message)
+
+  // No workspace limit: only the app's own.
+  for (let i = 0; i < 3; i++) await spendAi(undefined, db, 'a', 3)
+  await assert.rejects(spendAi(undefined, db, 'a', 3), tooMany(/^This app reached its limit of 3 AI calls today\.$/))
+  assert.deepEqual(await used(), [['a', 3]])
+
+  // The workspace limit counts every app and the builder together.
+  const limits = { aiCallsPerDay: 5, hint: 'Upgrade for more.' }
+  await spendAi(limits, db, 'builder')
+  await spendAi(limits, db, 'b', 10)
+  await assert.rejects(spendAi(limits, db, 'b', 10), tooMany(/^This workspace reached its limit of 5 AI calls today\. Upgrade for more\.$/))
+  await assert.rejects(spendAi(limits, db, 'builder'), tooMany(/workspace reached its limit/))
+  assert.deepEqual(await used(), [['a', 3], ['b', 1], ['builder', 1]])
+
+  // Tomorrow starts again.
+  await db.run("UPDATE app_usage SET day='2000-01-01'")
+  await spendAi(limits, db, 'b', 10)
+  assert.deepEqual((await used()).filter(([app]) => app === 'b'), [['b', 1], ['b', 1]])
 })

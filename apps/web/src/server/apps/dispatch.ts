@@ -3,6 +3,7 @@ import { Problem } from '../access'
 import { purgeMessages } from '../actions'
 import { getDraft, recipients } from '../drafts'
 import { htmlToText } from '../html'
+import { countAiCall } from '../limits'
 import { chat } from './ai'
 import { config, countUsage } from './config'
 import { applyEffects, effectSchema, type Outcome } from './effects'
@@ -199,6 +200,12 @@ export async function learn(rt: AppsRuntime, draftId: string, sent: string) {
   if (!has(spec, 'ai')) return
   const { 'model.text': model } = await config(db)
   const known = await db.all<{ fact: string }>('SELECT fact FROM app_memory WHERE app_id=? ORDER BY created_at DESC LIMIT 50', spec.id)
+  try {
+    await countAiCall(rt.env, db, spec.id)
+  } catch {
+    // Past the workspace's AI limit, this edit isn't learned from.
+    return
+  }
   const result = await chat(rt.env, model, {
     system:
       'An assistant drafted an email reply and the owner edited it before sending. Find durable lessons for future drafts: facts the owner corrected, rules about what to say or avoid, and style preferences. Skip one-off details about this customer. Answer only with JSON {"lessons": ["short imperative sentence", ...]} with at most 3 lessons, or an empty list.',
@@ -208,7 +215,7 @@ export async function learn(rt: AppsRuntime, draftId: string, sent: string) {
     temperature: 0,
   }).catch(() => null)
   if (!result) return
-  await countUsage(db, spec.id, { ai_calls: 1, tokens: result.tokens })
+  await countUsage(db, spec.id, { tokens: result.tokens })
   let lessons: unknown[] = []
   try {
     const parsed = JSON.parse(result.text.replace(/^[^{]*/, '').replace(/[^}]*$/, '')) as { lessons?: unknown[] }

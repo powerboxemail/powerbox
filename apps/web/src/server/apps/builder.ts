@@ -2,6 +2,7 @@ import type { ChatMessage, Manifest, Permission } from '@powerbox/powerapps'
 import edition from '#edition'
 import { guide } from '@powerbox/powerapps/bundle'
 import { Problem } from '../access'
+import { countAiCall } from '../limits'
 import { chat } from './ai'
 import { config, countUsage } from './config'
 import { applyEffects } from './effects'
@@ -188,6 +189,7 @@ export async function buildTurn(
       content: `The app's current code:\n\`\`\`js\n${input.code.slice(0, MAX_CODE)}\n\`\`\`\n\n${last.content}`,
     }
   }
+  await countAiCall(rt.env, rt.db, 'builder')
   const result = await chat(rt.env, model, {
     system: systemPrompt(input.owner),
     messages: history as ChatMessage[],
@@ -195,7 +197,7 @@ export async function buildTurn(
     maxTokens: 8192,
     temperature: 0.2,
   })
-  await countUsage(rt.db, 'builder', { ai_calls: 1, tokens: result.tokens })
+  await countUsage(rt.db, 'builder', { tokens: result.tokens })
   let parsed: { message?: unknown; code?: unknown } = {}
   try {
     const text = result.text.trim()
