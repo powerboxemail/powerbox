@@ -1,3 +1,4 @@
+import clientEdition from '#edition/client'
 import type {
   Card,
   Command,
@@ -182,6 +183,10 @@ export const PERMISSION_TEXT: Record<Permission, { label: string; detail: string
   notify: { label: 'Notify you', detail: 'Powerbox notifications.' },
 }
 
+/** How a permission reads, including ones an edition adds. */
+export const permissionText = (p: string) =>
+  PERMISSION_TEXT[p as Permission] ?? clientEdition.permissions?.[p] ?? { label: p, detail: '' }
+
 export const MODE_TEXT: Record<Mode, { label: string; detail: string }> = {
   off: { label: 'Off', detail: 'Doesn’t run.' },
   'dry-run': { label: 'Dry run', detail: 'Runs and logs what it would do, without changing anything.' },
@@ -197,3 +202,6 @@ export const EVENT_TEXT: Record<EventName, string> = {
   command: 'Commands',
   panel: 'Message panel',
 }
+
+/** How an event reads, including ones an edition adds. */
+export const eventText = (e: string) => EVENT_TEXT[e as EventName] ?? clientEdition.events?.[e] ?? e

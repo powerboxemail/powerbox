@@ -130,6 +130,11 @@ export type Manifest = {
   schedule?: { every: number }
   commands?: Command[]
   settings?: SettingField[]
+  /**
+   * What the app adds to Powerbox's own screens, in editions that support
+   * it. The edition checks and reads it; core keeps it as it is.
+   */
+  contributes?: unknown
 }
 
 export type AuthResult = 'pass' | 'fail' | 'none'
@@ -217,6 +222,8 @@ export type AppEvent = EventBase &
     | { type: 'command'; command: { id: string; mail: MailEvent | null } }
     | { type: 'panel'; mail: MailEvent }
     | { type: 'inspect' }
+    /** An event the edition's runtime extension handles (see RuntimeExtension). */
+    | { type: 'edition'; name: string; input: unknown }
   )
 
 export type Tone = 'info' | 'success' | 'warning' | 'danger'
@@ -281,9 +288,24 @@ export type AppResult = {
   effects: Effect[]
   logs: string[]
   error?: string
+  /** What an edition handler returned besides effects, as its extension read it. */
+  output?: unknown
   /** For `inspect`: the handlers the module exports, and its manifest. */
   handlers?: string[]
   manifest?: unknown
+}
+
+/**
+ * What an edition adds to the app runtime. Powerbox loads it into every app
+ * Worker as edition.js, next to core.js. The default adds nothing.
+ */
+export type RuntimeExtension = {
+  /** Handlers for `edition` events, by event name: `{ view: 'onView' }`. */
+  handlers?: Record<string, string>
+  /** Adds to `pb` before any handler runs. */
+  extend?(pb: Record<string, unknown>, event: AppEvent): void
+  /** Splits what an edition handler returned into effects and output. */
+  result?(value: unknown, event: Extract<AppEvent, { type: 'edition' }>): { effects: unknown[]; output?: unknown }
 }
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }

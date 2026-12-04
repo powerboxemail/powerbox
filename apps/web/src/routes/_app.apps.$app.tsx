@@ -42,6 +42,7 @@ import { api } from '../mail-api'
 import type { Session } from '../model'
 import {
   EVENT_TEXT,
+  eventText,
   type Activity,
   type AppDetail,
   type Card,
@@ -648,7 +649,7 @@ function ActivityTab({ app }: { app: AppDetail }) {
                   <time dateTime={new Date(a.at).toISOString()} title={longDate(a.at)}>
                     {ago(a.at)}
                   </time>
-                  <small>{EVENT_TEXT[a.event] ?? a.event}</small>
+                  <small>{eventText(a.event)}</small>
                 </div>
                 <p>{a.detail}</p>
                 <div className="activityFoot">
@@ -695,7 +696,7 @@ function ActivityTab({ app }: { app: AppDetail }) {
             {runs.map((r) => (
               <li key={r.id} data-error={r.error ? '' : undefined}>
                 <div className="activityHead">
-                  <b>{EVENT_TEXT[r.event as keyof typeof EVENT_TEXT] ?? r.event}</b>
+                  <b>{eventText(r.event)}</b>
                   <small>
                     {ago(r.at)} · {r.duration_ms} ms · {r.effects} effect{r.effects === 1 ? '' : 's'}
                   </small>
@@ -793,7 +794,7 @@ function AppPage() {
           <div className="domainTitle">
             <h1>{app.name}</h1>
             <small>
-              {scopeText(app.addresses)} · {app.events.map((e) => EVENT_TEXT[e]).join(', ')}
+              {[scopeText(app.addresses), app.events.map((e) => EVENT_TEXT[e]).join(', ')].filter(Boolean).join(' · ')}
             </small>
           </div>
         </div>

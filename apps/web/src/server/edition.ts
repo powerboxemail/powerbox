@@ -1,4 +1,6 @@
+import type { Manifest } from '@powerbox/powerapps'
 import type { Settings } from './access'
+import type { AppsRuntime } from './apps/runner'
 
 /** Who is making a request, and what they may do. */
 export type Actor = { email: string; admin: boolean; send: boolean }
@@ -21,6 +23,39 @@ export type Scope =
   | { email: { from: string; to: string } }
   /** Queued jobs and app Workers, by the workspace ID they were tagged with. */
   | { id: string | undefined }
+
+/** A built-in app, as source. */
+export type Template = {
+  id: string
+  manifest: Manifest
+  code: string
+  hash: string
+}
+
+/** What an edition adds to Powerapps. Every part is optional. */
+export type EditionApps = {
+  /** Permissions apps may ask for besides core's, like `ui.views`. */
+  permissions?: readonly string[]
+  /**
+   * Checks what a manifest adds under `contributes` and returns it as the
+   * edition stores it. Throws a `Problem` (400) when it's wrong. Without
+   * this, apps that contribute anything are refused.
+   */
+  contributes?(value: unknown, manifest: Manifest): unknown
+  /** Source of the edition.js module every app Worker loads (see RuntimeExtension). */
+  runtime?: string
+  /** More built-in apps. One with a core app's id replaces it. */
+  templates?: readonly Template[]
+  /** Added to the app builder's reference, after core's guide. */
+  guide?: string
+}
+
+/** A signed-in request to one of the edition's own endpoints. */
+export type EditionRequest = {
+  env: Settings
+  actor: Actor
+  apps: AppsRuntime
+}
 
 /**
  * Decides how one deployment of Powerbox hosts workspaces and signs people
@@ -58,4 +93,12 @@ export interface Edition {
    * workspace may have, checked each time one is added. Omit for no limits.
    */
   limits?(env: Settings): Promise<Limits>
+  /**
+   * The edition's own endpoints under `/api/edition/`, for people signed in
+   * to a workspace. Powerbox has already checked the session, the origin of
+   * POSTs and their size. Return nothing for paths it doesn't know (404).
+   */
+  api?(request: Request, context: EditionRequest): Promise<Response | undefined>
+  /** What the edition adds to Powerapps. */
+  apps?: EditionApps
 }

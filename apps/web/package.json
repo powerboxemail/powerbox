@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#edition": "./src/self-hosted.ts"
+    "#edition": "./src/self-hosted.ts",
+    "#edition/client": "./src/self-hosted-client.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.28",

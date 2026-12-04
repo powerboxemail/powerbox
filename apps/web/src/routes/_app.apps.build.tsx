@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../mail-api'
 import {
   EVENT_TEXT,
-  PERMISSION_TEXT,
+  permissionText,
   type AppDetail,
   type BuildSession,
   type Manifest,
@@ -63,14 +63,14 @@ function ManifestSummary({ manifest }: { manifest: Manifest }) {
         <div>
           <dt>Runs on</dt>
           <dd>
-            {manifest.events.map((e) => EVENT_TEXT[e]).join(', ')}
+            {manifest.events.map((e) => EVENT_TEXT[e]).join(', ') || 'When you open it'}
             {manifest.gate ? ' (before mail reaches the inbox)' : ''}
             {manifest.schedule ? ` · every ${manifest.schedule.every} minutes` : ''}
           </dd>
         </div>
         <div>
           <dt>Asks to</dt>
-          <dd>{manifest.permissions.map((p) => PERMISSION_TEXT[p].label).join(', ') || 'Nothing'}</dd>
+          <dd>{manifest.permissions.map((p) => permissionText(p).label).join(', ') || 'Nothing'}</dd>
         </div>
         {!!manifest.network?.length && (
           <div>

@@ -23,6 +23,7 @@ import { Route as AppAppsBuildRouteImport } from './routes/_app.apps.build'
 import { Route as AppMailFolderRouteImport } from './routes/_app.mail.$folder'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app.settings.index'
 import { Route as AppSettingsSectionRouteImport } from './routes/_app.settings.$section'
+import { Route as AppXSplatRouteImport } from './routes/_app.x.$'
 import { Route as AppAppsInstallTemplateRouteImport } from './routes/_app.apps.install.$template'
 import { Route as AppMailFolderThreadRouteImport } from './routes/_app.mail.$folder.$thread'
 import { Route as AppSettingsAccountsAccountRouteImport } from './routes/_app.settings.accounts.$account'
@@ -99,6 +100,11 @@ const AppSettingsSectionRoute = AppSettingsSectionRouteImport.update({
   path: '/$section',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppXSplatRoute = AppXSplatRouteImport.update({
+  id: '/x/$',
+  path: '/x/$',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAppsInstallTemplateRoute = AppAppsInstallTemplateRouteImport.update({
   id: '/apps/install/$template',
   path: '/apps/install/$template',
@@ -144,6 +150,7 @@ export interface FileRoutesByFullPath {
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/x/$': typeof AppXSplatRoute
   '/apps/': typeof AppAppsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -164,6 +171,7 @@ export interface FileRoutesByTo {
   '/apps/build': typeof AppAppsBuildRoute
   '/mail/$folder': typeof AppMailFolderRouteWithChildren
   '/settings/$section': typeof AppSettingsSectionRoute
+  '/x/$': typeof AppXSplatRoute
   '/apps': typeof AppAppsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
   '/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   '/_app/apps/build': typeof AppAppsBuildRoute
   '/_app/mail/$folder': typeof AppMailFolderRouteWithChildren
   '/_app/settings/$section': typeof AppSettingsSectionRoute
+  '/_app/x/$': typeof AppXSplatRoute
   '/_app/apps/': typeof AppAppsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/_app/apps/install/$template': typeof AppAppsInstallTemplateRoute
@@ -210,6 +219,7 @@ export interface FileRouteTypes {
     | '/apps/build'
     | '/mail/$folder'
     | '/settings/$section'
+    | '/x/$'
     | '/apps/'
     | '/settings/'
     | '/apps/install/$template'
@@ -230,6 +240,7 @@ export interface FileRouteTypes {
     | '/apps/build'
     | '/mail/$folder'
     | '/settings/$section'
+    | '/x/$'
     | '/apps'
     | '/settings'
     | '/apps/install/$template'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/_app/apps/build'
     | '/_app/mail/$folder'
     | '/_app/settings/$section'
+    | '/_app/x/$'
     | '/_app/apps/'
     | '/_app/settings/'
     | '/_app/apps/install/$template'
@@ -371,6 +383,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSectionRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/x/$': {
+      id: '/_app/x/$'
+      path: '/x/$'
+      fullPath: '/x/$'
+      preLoaderRoute: typeof AppXSplatRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/apps/install/$template': {
       id: '/_app/apps/install/$template'
       path: '/apps/install/$template'
@@ -456,6 +475,7 @@ interface AppRouteChildren {
   AppAppsAppRoute: typeof AppAppsAppRoute
   AppAppsBuildRoute: typeof AppAppsBuildRoute
   AppMailFolderRoute: typeof AppMailFolderRouteWithChildren
+  AppXSplatRoute: typeof AppXSplatRoute
   AppAppsIndexRoute: typeof AppAppsIndexRoute
   AppAppsInstallTemplateRoute: typeof AppAppsInstallTemplateRoute
 }
@@ -466,6 +486,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAppsAppRoute: AppAppsAppRoute,
   AppAppsBuildRoute: AppAppsBuildRoute,
   AppMailFolderRoute: AppMailFolderRouteWithChildren,
+  AppXSplatRoute: AppXSplatRoute,
   AppAppsIndexRoute: AppAppsIndexRoute,
   AppAppsInstallTemplateRoute: AppAppsInstallTemplateRoute,
 }

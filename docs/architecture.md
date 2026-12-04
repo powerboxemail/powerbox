@@ -28,6 +28,7 @@ Browser ◄──────►│ Worker.fetch ──► /api/* (auth, mail, d
 | `apps/web/src/worker.ts`            | Worker entry: routes API and app requests, adds security headers |
 | `apps/web/src/server/edition.ts`    | The `Edition` contract: how a deployment finds workspaces and signs people in |
 | `apps/web/src/self-hosted.ts`       | The self-hosted edition, which core code imports as `#edition`   |
+| `apps/web/src/client-edition.ts`    | What an edition adds to the screens, imported as `#edition/client` |
 | `apps/web/src/server/api.ts`        | API dispatcher: validation, origin and size checks, endpoints    |
 | `apps/web/src/server/access.ts`     | Better Auth setup, owner-only sessions, setup-key sign-up        |
 | `apps/web/src/server/mail.ts`       | Receiving (parse, store, thread) and idempotent sending          |
@@ -122,6 +123,17 @@ Every entry point asks the edition for the workspace it serves, then runs with t
 | `AppHost`               | From the `workspace` ID in the props the app was loaded with |
 
 Signing in (`/api/auth/*`) and checking who's signed in also go through the edition. The edition says whether the person is an admin. Only admins can change the workspace's domains, addresses, Cloudflare accounts and apps (see `apps/web/src/server/roles.ts`). In the self-hosted edition the owner is the only person, and an admin. An edition can also limit how many domains, addresses and apps a workspace has (`edition.limits`). The self-hosted edition sets no limits. Another build can map `#edition` to its own module, for example with a Vite alias, without changing core code. It must give each workspace bindings that see only that workspace's data, and set `WORKSPACE_ID` when the Worker hosts more than one.
+
+An edition can also extend Powerbox. The self-hosted edition adds none of these:
+
+| Extension               | What it adds                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `edition.api`           | Endpoints under `/api/edition/`. Powerbox checks the session, and the origin and size of POSTs, first.        |
+| `edition.apps`          | App permissions, built-in apps, builder guidance, and a check for what a manifest `contributes`.             |
+| `edition.apps.runtime`  | An `edition.js` module every app Worker loads. It can add to `pb` and handle `edition` events by name.       |
+| `#edition/client`       | Stylesheets, a sidebar section, a phone tab, pages under `/x/`, and where Powerbox opens.                    |
+
+Editions run apps only through `apps/web/src/server/apps/public.ts`. Without an edition that supports it, an app whose manifest `contributes` anything is refused.
 
 ## Adapters
 
