@@ -53,7 +53,8 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import clientEdition from '#edition/client'
 import { LIST_PAGE_SIZE, type Mail } from '../model'
 import type { AppCommand, Card, Outcome, PanelGroup } from '../apps-model'
 import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/apps'
@@ -171,6 +172,21 @@ function Reader() {
   } | null>(null)
   const latestId = latest?.id
   const latestAddress = latest?.address
+  // Apps whose cards the edition shows in its own way, for this message.
+  const [hidden, setHidden] = useState<{
+    message: string
+    apps: ReadonlySet<string>
+  } | null>(null)
+  const hide = useCallback(
+    (apps: readonly string[]) => {
+      if (latestId) setHidden({ message: latestId, apps: new Set(apps) })
+    },
+    [latestId],
+  )
+  const shownPanel =
+    hidden && hidden.message === latestId
+      ? panel.filter((g) => !hidden.apps.has(g.app))
+      : panel
   useEffect(() => {
     if (!latestId) return
     let live = true
@@ -951,9 +967,9 @@ function Reader() {
         {inline && !inlineAfter && (
           <InlineCompose key={inline.id} id={inline.id} session={session} />
         )}
-        {panel.length > 0 && (
+        {shownPanel.length > 0 && (
           <section className="appPanel" aria-label="From your apps">
-            {panel.map((g) => (
+            {shownPanel.map((g) => (
               <div key={g.app} className="appPanelGroup">
                 <h2>{g.name}</h2>
                 {g.error ? (
@@ -966,6 +982,13 @@ function Reader() {
               </div>
             ))}
           </section>
+        )}
+        {clientEdition.ConversationPanel && latestId && (
+          <clientEdition.ConversationPanel
+            key={latestId}
+            message={latestId}
+            hide={hide}
+          />
         )}
       </div>
       <Menu
