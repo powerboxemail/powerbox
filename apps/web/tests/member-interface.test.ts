@@ -7,7 +7,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { DomainList } from '../src/ui/domains'
 import type { Session } from '../src/model'
 
-const session = (admin: boolean): Session => ({
+const session = (admin: boolean, mainAccount = true): Session => ({
   email: admin ? 'owner@example.com' : 'member@example.com',
   admin,
   send: true,
@@ -16,6 +16,7 @@ const session = (admin: boolean): Session => ({
   domains: [],
   accounts: [],
   cloudflare: false,
+  mainAccount,
 })
 
 /** Renders the domain list as the server would (Node gets TanStack Router's server build). */
@@ -41,4 +42,13 @@ test('members see domains without the controls only admins can use', async () =>
   const member = await domainList(session(false))
   assert.deepEqual(links(member), [])
   assert.match(member.body.textContent ?? '', /An admin of this workspace connects its domains\./)
+})
+
+test('without a main account, admins are sent to add their own Cloudflare account first', async () => {
+  const owner = await domainList(session(true, false))
+  assert.deepEqual(links(owner), [
+    ['Connect', '/settings/domains/new'],
+    ['Add your account', '/settings/accounts/new'],
+  ])
+  assert.match(owner.body.textContent ?? '', /Domains connect through the Cloudflare account they’re on\./)
 })

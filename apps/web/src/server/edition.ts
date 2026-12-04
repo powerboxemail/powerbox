@@ -101,4 +101,12 @@ export interface Edition {
   api?(request: Request, context: EditionRequest): Promise<Response | undefined>
   /** What the edition adds to Powerapps. */
   apps?: EditionApps
+  /**
+   * Whether a workspace's main account is the Cloudflare account powerbox
+   * runs on, where domains deliver straight to the Worker and send with its
+   * EMAIL binding. True when omitted. An edition that hosts workspaces on
+   * its own account sets it false: that account isn't theirs, so they
+   * connect domains only through Cloudflare accounts they add.
+   */
+  mainAccount?: boolean
 }

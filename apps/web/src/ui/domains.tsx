@@ -193,7 +193,12 @@ export function DomainList({ session }: { session: Session }) {
             <Globe size={26} />
           </span>
           <h2>No domains yet</h2>
-          {session.admin ? (
+          {session.admin && !session.mainAccount && !session.accounts.length ? (
+            <p>
+              Domains connect through the Cloudflare account they’re on.{' '}
+              <Link to="/settings/accounts/new">Add your account</Link> first.
+            </p>
+          ) : session.admin ? (
             <p>
               Connect a domain from any of your Cloudflare accounts to get
               started. Domains on another account?{' '}
