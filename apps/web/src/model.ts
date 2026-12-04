@@ -145,6 +145,11 @@ export type Session = {
   domains: DomainSummary[]
   accounts: AccountSummary[]
   cloudflare: boolean
+  /**
+   * Whether powerbox runs on this workspace's own Cloudflare account, its
+   * main account. Without one, domains connect only through added accounts.
+   */
+  mainAccount: boolean
 }
 export type Upload = { id: string; name: string; type: string; size: number }
 export type Draft = {

@@ -10,6 +10,7 @@ import {
   type SendResult,
 } from '@powerbox/relay-protocol'
 import * as bundle from '@powerbox/relay/bundle'
+import edition from '#edition'
 import { Problem, type Settings } from './access'
 import {
   CloudError,
@@ -191,6 +192,12 @@ export async function accountForAddress(
   )
   if (!domain)
     throw new Problem(403, 'Connect this address’s domain before sending.')
+  // Without a main account, the Worker's own sender isn't this workspace's.
+  if (domain.account_id === HOME && edition.mainAccount === false)
+    throw new Problem(
+      403,
+      'Connect this address’s domain through your own Cloudflare account before sending.',
+    )
   return loadAccount(db, env, domain.account_id)
 }
 

@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Link,
+  useRouteContext,
+  useRouter,
+} from '@tanstack/react-router'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -105,6 +110,9 @@ function DomainPage() {
   useEffect(() => setDetail(loaded), [loaded])
   const d = detail
   const admin = useAdmin()
+  const { mainAccount } = useRouteContext({ from: '/_app' }).session
+  // Connected on a main account this workspace doesn't have.
+  const stranded = d.homeAccount && !mainAccount && !d.simulated
   const manual = !d.automated && !d.simulated
 
   const refreshSession = async () => {
@@ -204,28 +212,37 @@ function DomainPage() {
           <StatusPill state={d.sending} label="Send" />
           <StatusPill state={d.security} label="Protect" />
         </div>
-        {manual && (
+        {stranded ? (
           <p className="notice warn banner">
-            Manual setup. Add the records below in Cloudflare DNS, then check
-            again.{' '}
-            {d.homeAccount ? (
-              <>
-                Set the <code>CF_API_TOKEN</code> Worker secret to let powerbox
-                do this for you.
-              </>
-            ) : (
-              <>
-                Add an API token on the{' '}
-                <Link
-                  to="/settings/accounts/$account"
-                  params={{ account: d.account }}
-                >
-                  {d.accountLabel} account page
-                </Link>{' '}
-                to let powerbox do this for you.
-              </>
-            )}
+            Mail for {d.name} can’t reach powerbox until it’s connected through
+            your own Cloudflare account.{' '}
+            <Link to="/settings/accounts/new">Add that account</Link>, then
+            disconnect {d.name} below and connect it again from there.
           </p>
+        ) : (
+          manual && (
+            <p className="notice warn banner">
+              Manual setup. Add the records below in Cloudflare DNS, then check
+              again.{' '}
+              {d.homeAccount ? (
+                <>
+                  Set the <code>CF_API_TOKEN</code> Worker secret to let
+                  powerbox do this for you.
+                </>
+              ) : (
+                <>
+                  Add an API token on the{' '}
+                  <Link
+                    to="/settings/accounts/$account"
+                    params={{ account: d.account }}
+                  >
+                    {d.accountLabel} account page
+                  </Link>{' '}
+                  to let powerbox do this for you.
+                </>
+              )}
+            </p>
+          )
         )}
 
         <Step
@@ -243,7 +260,7 @@ function DomainPage() {
             <CheckRow label="Email Routing" check={d.checks.routing} />
             <CheckRow label="Relay" check={d.checks.relay} />
           </ul>
-          {d.checks.relay && !d.checks.relay.ok && (
+          {d.checks.relay && !d.checks.relay.ok && !stranded && (
             <p className="notice">
               Mail for {d.name} reaches powerbox through the relay on{' '}
               {d.accountLabel}.{' '}

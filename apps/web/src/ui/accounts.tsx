@@ -20,9 +20,9 @@ export function AccountList({ session }: { session: Session }) {
         <div>
           <h2>Cloudflare accounts</h2>
           <p className="hint">
-            Use domains from more than one Cloudflare account. Each extra
-            account runs a small relay Worker that passes mail to and from
-            powerbox.
+            {session.mainAccount
+              ? 'Use domains from more than one Cloudflare account. Each extra account runs a small relay Worker that passes mail to and from powerbox.'
+              : 'Connect the Cloudflare accounts your domains are on. Each runs a small relay Worker that passes mail to and from powerbox.'}
           </p>
         </div>
         <Link to="/settings/accounts/new" className="button">
@@ -30,28 +30,38 @@ export function AccountList({ session }: { session: Session }) {
           <span>Add</span>
         </Link>
       </div>
-      <ul className="domainList">
-        {session.accounts.map((a) => (
-          <li key={a.id}>
-            <Link
-              to="/settings/accounts/$account"
-              params={{ account: a.id }}
-              className="domainRow"
-            >
-              <span className="domainIcon">
-                <Cloud size={18} />
-              </span>
-              <span className="domainMain">
-                <b>{a.label}</b>
-                <small>{accountNote(a)}</small>
-              </span>
-              <span className="domainStates">
-                <StatusPill state={a.state} />
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {session.accounts.length ? (
+        <ul className="domainList">
+          {session.accounts.map((a) => (
+            <li key={a.id}>
+              <Link
+                to="/settings/accounts/$account"
+                params={{ account: a.id }}
+                className="domainRow"
+              >
+                <span className="domainIcon">
+                  <Cloud size={18} />
+                </span>
+                <span className="domainMain">
+                  <b>{a.label}</b>
+                  <small>{accountNote(a)}</small>
+                </span>
+                <span className="domainStates">
+                  <StatusPill state={a.state} />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="empty compact">
+          <span className="emptyIcon">
+            <Cloud size={26} />
+          </span>
+          <h2>No Cloudflare accounts yet</h2>
+          <p>Add yours to connect the domains on it.</p>
+        </div>
+      )}
     </section>
   )
 }

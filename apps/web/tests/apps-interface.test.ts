@@ -55,6 +55,7 @@ test('app setup controls are named, and an agent can configure an app but needs 
     domains: [{ name: 'acme.example' }],
     accounts: [],
     cloudflare: false,
+    mainAccount: true,
   } as never
   let latest: { mode: string; granted: string[]; addresses: string[]; settings: Record<string, unknown> } | null = null
   function Setup() {

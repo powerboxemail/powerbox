@@ -216,6 +216,7 @@ async function dispatch(
     throw new Problem(404, 'Unknown action.')
   }
   await seedDomains(db, env)
+  const main = edition.mainAccount !== false
   const accountRows = new Map<string, AccountRow>()
   const accounts = new Map<string, Promise<Account>>()
   const loadAccounts = async () => {
@@ -224,17 +225,29 @@ async function dispatch(
     for (const row of await db.all<AccountRow>(
       "SELECT * FROM accounts ORDER BY id<>'home', label COLLATE NOCASE",
     ))
-      accountRows.set(row.id, row)
+      // Every database starts with the main account's row. Without a main
+      // account it's nobody's, so it isn't listed.
+      if (main || row.id !== HOME) accountRows.set(row.id, row)
   }
   await loadAccounts()
   const accountOf = async (id: string) => {
     let found = accounts.get(id)
     if (!found) {
       const row = accountRows.get(id) ?? (await accountRow(db, id))
-      found = toAccount(env, row)
+      // Domains left on a main account the edition doesn't have get no
+      // automatic setup, whatever token was stored for it.
+      found = toAccount(env, row).then((a) =>
+        a.home && !main ? { ...a, token: null } : a,
+      )
       accounts.set(id, found)
     }
     return found
+  }
+  /** An account ID from a request, which can't name a missing main account. */
+  const chosen = (id: string) => {
+    if (!main && id === HOME)
+      throw new Problem(404, 'Unknown Cloudflare account.')
+    return id
   }
   const check = async (row: DomainRow) =>
     checkDomain(db, row, await accountOf(row.account_id))
@@ -270,7 +283,14 @@ async function dispatch(
     )
   const checksOf = (row: DomainRow): Checks => {
     const owner = accountRows.get(row.account_id)
-    const relay = owner && relayCheck(owner)
+    const relay =
+      !main && row.account_id === HOME && !simulated(row)
+        ? {
+            ok: false,
+            detail:
+              'Add your Cloudflare account, then connect this domain again from it',
+          }
+        : owner && relayCheck(owner)
     return {
       ...(JSON.parse(row.checks) as Checks),
       ...(relay ? { relay } : {}),
@@ -322,6 +342,7 @@ async function dispatch(
         ),
       ),
       cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
+      mainAccount: main,
     })
   }
   if (path === '/api/favicon' && get) {
@@ -356,10 +377,15 @@ async function dispatch(
         account: z.string().max(64).optional(),
       })
       .parse(await request.json())
-    const owner = await accountOf(accountId || HOME)
     const [exists] = await db.all('SELECT 1 FROM domains WHERE name=?', name)
     if (exists) throw new Problem(409, name + ' is already connected.')
     await checkLimit(env, db, 'domains')
+    if (!main && !accountId)
+      throw new Problem(
+        400,
+        'Add your Cloudflare account first, then connect its domains.',
+      )
+    const owner = await accountOf(chosen(accountId || HOME))
     const zone = owner.token
       ? await findZone(name, owner.token, owner.cloudflareAccount)
       : null
@@ -528,7 +554,7 @@ async function dispatch(
   }
   if (path === '/api/account/zones' && get) {
     // Zone names on one account, to suggest while connecting a domain.
-    const owner = await accountOf(url.searchParams.get('id') || HOME)
+    const owner = await accountOf(chosen(url.searchParams.get('id') || HOME))
     if (!owner.token) return Response.json({ zones: [] })
     const zones = await cloud<{ name: string; status: string }[]>(
       'zones?per_page=50&order=name' +
@@ -588,7 +614,7 @@ async function dispatch(
         .map((r) => [r.cloudflare_account!, r.id]),
     )
     const homeAccount =
-      env.CF_ACCOUNT_ID || accountRows.get(HOME)?.cloudflare_account
+      main && (env.CF_ACCOUNT_ID || accountRows.get(HOME)?.cloudflare_account)
     return Response.json({
       accounts: await Promise.all(
         reachable.slice(0, 50).map(async (a) => ({
@@ -596,7 +622,7 @@ async function dispatch(
           name: a.name,
           connected:
             connected.get(a.id) ?? (homeAccount === a.id ? HOME : null),
-          host: await isHost(env, token, a.id).catch(() => false),
+          host: main && (await isHost(env, token, a.id).catch(() => false)),
         })),
       ),
     })
@@ -626,6 +652,11 @@ async function dispatch(
       )
       // powerbox's own account delivers straight to it, without a relay.
       if (await isHost(env, token, cloudflareAccount)) {
+        if (!main)
+          throw new Problem(
+            400,
+            'powerbox itself runs on this Cloudflare account. Connect your own account instead.',
+          )
         const home = await accountRow(db, HOME)
         await changeConfiguration(db, 'account:' + HOME, async () => {
           await updateAccount(
@@ -699,7 +730,7 @@ async function dispatch(
         fallback: fallback.nullable().optional().or(z.literal('')),
       })
       .parse(await request.json())
-    const row = await accountRow(db, id)
+    const row = await accountRow(db, chosen(id))
     const notice = await changeConfiguration(db, 'account:' + id, async () => {
       await updateAccount(db, env, row, input, actor.email)
       const updated = await loadAccount(db, env, id)
@@ -730,7 +761,7 @@ async function dispatch(
         subdomain: subdomain.optional().or(z.literal('')),
       })
       .parse(await request.json())
-    const target = await loadAccount(db, env, id)
+    const target = await loadAccount(db, env, chosen(id))
     if (action === 'remove') {
       const warning = await changeConfiguration(db, 'account:' + id, () =>
         removeAccount(db, target, actor.email),
