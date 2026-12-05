@@ -47,6 +47,7 @@ import {
   auditTrail,
   checkAccount,
   checkToken,
+  hasMainAccount,
   createAccount,
   deployRelay,
   isHost,
@@ -224,7 +225,7 @@ async function dispatch(
     throw new Problem(404, 'Unknown action.')
   }
   await seedDomains(db, env)
-  const main = edition.mainAccount !== false
+  const main = hasMainAccount(env)
   const accountRows = new Map<string, AccountRow>()
   const accounts = new Map<string, Promise<Account>>()
   const loadAccounts = async () => {

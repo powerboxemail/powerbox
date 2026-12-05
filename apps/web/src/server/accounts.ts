@@ -180,6 +180,15 @@ export async function loadAccount(db: Store, env: Settings, id: string) {
   return account(env, await accountRow(db, id))
 }
 
+/**
+ * Whether this workspace's main account is the Cloudflare account powerbox
+ * runs on (see `Edition.mainAccount`).
+ */
+export const hasMainAccount = (env: Settings) =>
+  typeof edition.mainAccount === 'function'
+    ? edition.mainAccount(env)
+    : edition.mainAccount !== false
+
 /** The account that owns the domain of `address`. */
 export async function accountForAddress(
   db: Store,
@@ -193,7 +202,7 @@ export async function accountForAddress(
   if (!domain)
     throw new Problem(403, 'Connect this address’s domain before sending.')
   // Without a main account, the Worker's own sender isn't this workspace's.
-  if (domain.account_id === HOME && edition.mainAccount === false)
+  if (domain.account_id === HOME && !hasMainAccount(env))
     throw new Problem(
       403,
       'Connect this address’s domain through your own Cloudflare account before sending.',
