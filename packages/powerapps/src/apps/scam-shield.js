@@ -16,14 +16,19 @@ export const manifest = {
   settings: [
     {
       key: 'quarantineAt',
-      label: 'Quarantine at risk score',
-      type: 'number',
-      default: 6,
-      description: 'Scores of 3 or more are flagged; this score or more is quarantined.',
+      label: 'How strict',
+      type: 'select',
+      default: '6',
+      options: [
+        { value: '8', label: 'Relaxed: quarantine only clear scams' },
+        { value: '6', label: 'Balanced' },
+        { value: '4', label: 'Strict: quarantine anything suspicious' },
+      ],
+      description: 'Suspicious mail is always marked; this decides what goes to Quarantine.',
     },
     {
       key: 'useAi',
-      label: 'Ask Workers AI about borderline messages',
+      label: 'Ask AI about borderline messages',
       type: 'boolean',
       default: true,
     },
@@ -237,7 +242,6 @@ export default {
             : `Can’t confirm it’s from ${domainOf(mail.from.address)}`,
         },
         { label: 'Checks', value: checks.map(([name, result]) => `${name} ${result ?? 'none'}`).join(' · ') },
-        ...(score ? [{ label: 'Risk', value: `${score} of ${limit} to quarantine` }] : []),
       ],
     })
   },

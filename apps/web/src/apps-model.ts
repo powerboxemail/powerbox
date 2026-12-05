@@ -179,31 +179,77 @@ export type Note = {
   at: number
 }
 
-export const PERMISSION_TEXT: Record<Permission, { label: string; detail: string; risky?: boolean }> = {
-  'mail.read': { label: 'Read message text', detail: 'The body and links of messages it handles.' },
-  'mail.search': { label: 'Search your mail', detail: 'Look up other messages to the same addresses.' },
-  'mail.organize': { label: 'Organize mail', detail: 'Label, archive, quarantine, star and mark read.' },
-  'mail.annotate': { label: 'Add notes to messages', detail: 'Banners at the top of a message.' },
-  'mail.post': { label: 'Post to your inbox', detail: 'Deliver its own messages, like digests.' },
-  'drafts.create': { label: 'Write drafts', detail: 'Reply drafts you review and send.' },
-  'mail.send': { label: 'Send replies', detail: 'In Autopilot, reply to senders on its own.', risky: true },
-  'mail.forward': { label: 'Forward mail', detail: 'To addresses you approve.', risky: true },
-  ai: { label: 'Use Workers AI', detail: 'Run models on your Cloudflare account.' },
-  knowledge: { label: 'Use its knowledge', detail: 'Search the websites and documents you add.' },
-  storage: { label: 'Keep data', detail: 'Its own private storage.' },
-  notify: { label: 'Notify you', detail: 'powerbox notifications.' },
+/** How much a permission lets an app do, from looking to acting for you. */
+export type PermissionGroup = 'read' | 'act' | 'send'
+
+export const PERMISSION_GROUPS: { id: PermissionGroup; label: string }[] = [
+  { id: 'read', label: 'What it can see' },
+  { id: 'act', label: 'What it can do' },
+  { id: 'send', label: 'What it can send for you' },
+]
+
+type PermissionInfo = { label: string; detail: string; risky?: boolean; group?: PermissionGroup }
+
+/** Wording that depends on where powerbox runs; an edition can replace it. */
+export const appsCopy = {
+  runtime: 'Each app runs in its own sandbox on your Cloudflare account and can only do what you allow.',
+  ai: 'Run AI models on your Cloudflare account.',
+  ...clientEdition.appsCopy,
+}
+
+export const PERMISSION_TEXT: Record<Permission, PermissionInfo> = {
+  'mail.read': { label: 'Read messages', detail: 'The text and links of the mail it handles.', group: 'read' },
+  'mail.search': { label: 'Search your mail', detail: 'Look up other messages to the same addresses.', group: 'read' },
+  knowledge: { label: 'Use what you teach it', detail: 'Search the websites and documents you add.', group: 'read' },
+  'mail.organize': { label: 'Organize mail', detail: 'Label, archive, quarantine, star and mark read.', group: 'act' },
+  'mail.annotate': { label: 'Add notes to messages', detail: 'A banner at the top of a message.', group: 'act' },
+  'mail.post': { label: 'Put messages in your inbox', detail: 'Its own messages, like a digest.', group: 'act' },
+  'drafts.create': { label: 'Write drafts', detail: 'Replies you review and send yourself.', group: 'act' },
+  ai: { label: 'Use AI', detail: appsCopy.ai, group: 'act' },
+  storage: { label: 'Remember things', detail: 'Its own private storage.', group: 'act' },
+  notify: { label: 'Notify you', detail: 'A powerbox notification.', group: 'act' },
+  'mail.send': { label: 'Send replies', detail: 'Reply to senders on its own, in Autopilot.', risky: true, group: 'send' },
+  'mail.forward': { label: 'Forward mail', detail: 'Only to addresses you approve.', risky: true, group: 'send' },
 }
 
 /** How a permission reads, including ones an edition adds. */
-export const permissionText = (p: string) =>
+export const permissionText = (p: string): PermissionInfo =>
   PERMISSION_TEXT[p as Permission] ?? clientEdition.permissions?.[p] ?? { label: p, detail: '' }
 
 export const MODE_TEXT: Record<Mode, { label: string; detail: string }> = {
   off: { label: 'Off', detail: 'Doesn’t run.' },
-  'dry-run': { label: 'Dry run', detail: 'Runs and logs what it would do, without changing anything.' },
-  draft: { label: 'Draft', detail: 'Acts, but replies become drafts for you to send.' },
-  autopilot: { label: 'Autopilot', detail: 'Acts and replies on its own, within the safety rules.' },
+  'dry-run': { label: 'Test only', detail: 'Runs and shows what it would do in Activity. Nothing changes.' },
+  draft: { label: 'Drafts', detail: 'Acts on your mail, and writes replies as drafts for you to send.' },
+  autopilot: { label: 'Autopilot', detail: 'Acts on your mail and sends replies on its own, within the safety rules.' },
 }
+
+/** Events that run without anyone asking: mail arriving, sending, a schedule. */
+const AUTOMATIC: EventName[] = ['mail.received', 'mail.beforeSend', 'mail.sent', 'schedule']
+
+type ModeSubject = { requested?: Permission[]; permissions?: Permission[]; events: EventName[] }
+
+/**
+ * The modes worth offering an app. Drafts and Autopilot differ only for apps
+ * that send; for the rest, Autopilot is plainly On. Apps that only answer
+ * when asked (panels, commands) are just on or off.
+ */
+export function modesFor(app: ModeSubject): Mode[] {
+  const asked = app.requested ?? app.permissions ?? []
+  if (!app.events.some((e) => AUTOMATIC.includes(e))) return ['off', 'autopilot']
+  if (asked.includes('mail.send')) return ['off', 'dry-run', 'draft', 'autopilot']
+  return ['off', 'dry-run', 'autopilot']
+}
+
+/** How a mode reads for this app. */
+export function modeText(mode: Mode, app: ModeSubject) {
+  const asked = app.requested ?? app.permissions ?? []
+  if (mode === 'autopilot' && !asked.includes('mail.send'))
+    return { label: 'On', detail: app.events.some((e) => AUTOMATIC.includes(e)) ? 'Acts on your mail as it arrives.' : 'Ready when you open a message or run a command.' }
+  return MODE_TEXT[mode]
+}
+
+/** Where a new app starts: Test only when it acts on its own, else On. */
+export const startMode = (app: ModeSubject): Mode => (modesFor(app).includes('dry-run') ? 'dry-run' : 'autopilot')
 
 export const EVENT_TEXT: Record<EventName, string> = {
   'mail.received': 'New mail',

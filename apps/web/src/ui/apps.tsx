@@ -1,6 +1,19 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChipRemove,
+  ComboboxChips,
+  ComboboxContent,
+  ComboboxCreate,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxList,
+  ComboboxValue,
+} from '@ui-sdk/react/combobox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import {
@@ -44,11 +57,13 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../mail-api'
 import type { Session } from '../model'
 import {
-  MODE_TEXT,
+  modesFor,
+  modeText,
+  PERMISSION_GROUPS,
   permissionText,
   type Card,
   type Mode,
@@ -66,14 +81,20 @@ import { setCounts, useCounts } from './counts'
 export function ModePicker({
   value,
   onChange,
+  app,
   disabled,
   label = 'Mode',
 }: {
   value: Mode
   onChange: (mode: Mode) => void
+  /** The app, so it offers only the modes that mean something for it. */
+  app: Parameters<typeof modesFor>[0]
   disabled?: boolean
   label?: string
 }) {
+  const modes = modesFor(app)
+  // A mode this app no longer offers (an old Draft, say) still shows as chosen.
+  const shown = modes.includes(value) ? modes : [...modes, value]
   return (
     <Field className="settingRow stacked">
       <FieldLabel>{label}</FieldLabel>
@@ -84,21 +105,30 @@ export function ModePicker({
         className="modePicker"
       >
         <SegmentedControlIndicator />
-        {(Object.keys(MODE_TEXT) as Mode[]).map((m) => (
+        {shown.map((m) => (
           <SegmentedControlItem
             key={m}
             value={m}
-            data-agent-confirm={m === 'autopilot' ? 'Lets the app act and send replies on its own' : undefined}
+            data-agent-confirm={
+              m === 'autopilot' && (app.requested ?? app.permissions ?? []).includes('mail.send')
+                ? 'Lets the app act and send replies on its own'
+                : undefined
+            }
           >
-            {MODE_TEXT[m].label}
+            {modeText(m, app).label}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
-      <FieldDescription>{MODE_TEXT[value].detail}</FieldDescription>
+      <FieldDescription>{modeText(value, app).detail}</FieldDescription>
     </Field>
   )
 }
 
+/**
+ * What an app may do, grouped from looking to acting for you. Each permission
+ * is a switch; the ones that let it send are marked, and turning one off says
+ * what stops working.
+ */
 export function PermissionPicker({
   requested,
   granted,
@@ -112,34 +142,175 @@ export function PermissionPicker({
 }) {
   const id = useId()
   if (!requested.length)
-    return <p className="hint">This app doesn’t ask for any permissions.</p>
+    return <p className="hint">This app doesn’t need any permissions.</p>
   return (
-    <ul className="grantList">
-      {requested.map((p) => (
-        <li key={p} data-risky={permissionText(p).risky || undefined}>
-          <label>
-            <Checkbox
-              checked={granted.includes(p)}
-              disabled={disabled}
-              aria-describedby={id + p}
-              onCheckedChange={(checked) =>
-                onChange(
-                  checked === true
-                    ? [...granted, p]
-                    : granted.filter((g) => g !== p),
+    <div className="grantGroups">
+      {PERMISSION_GROUPS.map((group) => {
+        const items = requested.filter((p) => (permissionText(p).group ?? 'act') === group.id)
+        if (!items.length) return null
+        return (
+          <section key={group.id} className="grantGroup" aria-labelledby={id + group.id}>
+            <h3 id={id + group.id}>{group.label}</h3>
+            <ul className="grantList">
+              {items.map((p) => {
+                const text = permissionText(p)
+                const on = granted.includes(p)
+                return (
+                  <li key={p} data-risky={text.risky || undefined} data-off={!on || undefined}>
+                    <Field className="grantRow">
+                      <div className="grantText">
+                        <div className="grantName">
+                          <FieldLabel>{text.label}</FieldLabel>
+                          {text.risky && (
+                            <em className="pill" data-tone="warn">
+                              Acts for you
+                            </em>
+                          )}
+                        </div>
+                        <FieldDescription id={id + p}>
+                          {on ? text.detail : 'Off: parts of the app that need this won’t work.'}
+                        </FieldDescription>
+                      </div>
+                      <Switch
+                        checked={on}
+                        disabled={disabled}
+                        aria-describedby={id + p}
+                        onCheckedChange={(checked) =>
+                          onChange(checked ? [...granted, p] : granted.filter((g) => g !== p))
+                        }
+                      >
+                        <SwitchThumb />
+                      </Switch>
+                    </Field>
+                  </li>
                 )
-              }
-            >
-              <CheckboxIndicator aria-hidden="true">
-                <Check size={13} strokeWidth={3} />
-              </CheckboxIndicator>
-            </Checkbox>
-            <b>{permissionText(p).label}</b>
-          </label>
-          <small id={id + p}>{permissionText(p).detail}</small>
-        </li>
-      ))}
-    </ul>
+              })}
+            </ul>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * A list of short strings as chips: type and press Enter to add one,
+ * Backspace or its x to remove it.
+ */
+export function ChipList({
+  value,
+  onChange,
+  placeholder,
+  label,
+}: {
+  value: string[]
+  onChange: (value: string[]) => void
+  placeholder?: string
+  /** Names the field for each chip's remove button. */
+  label: string
+}) {
+  const add = (raw: string) => {
+    const items = raw
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const next = [...value]
+    for (const item of items) if (!next.includes(item)) next.push(item)
+    onChange(next)
+  }
+  return (
+    <Combobox multiple value={value} onValueChange={(next) => onChange(next as string[])}>
+      <ComboboxChips className="chipList">
+        <ComboboxValue>
+          {(state) =>
+            (state.value as string[]).map((item) => (
+              <ComboboxChip key={item} value={item} className="chip">
+                {item}
+                <ComboboxChipRemove aria-label={`Remove ${item} from ${label}`}>
+                  <X size={13} aria-hidden="true" />
+                </ComboboxChipRemove>
+              </ComboboxChip>
+            ))
+          }
+        </ComboboxValue>
+        <ComboboxInput placeholder={value.length ? 'Add another…' : placeholder} />
+      </ComboboxChips>
+      <ComboboxContent className="menu selectContent">
+        <ComboboxList>
+          {value.map((item) => (
+            <ComboboxItem key={item} value={item}>
+              {item}
+              <ComboboxItemIndicator>
+                <Check size={15} aria-hidden="true" />
+              </ComboboxItemIndicator>
+            </ComboboxItem>
+          ))}
+          <ComboboxCreate minLength={1} onCreate={(query) => add(query)}>
+            {(state) => (
+              <>
+                <Plus size={15} aria-hidden="true" /> Add “{state.query}”
+              </>
+            )}
+          </ComboboxCreate>
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
+/**
+ * Saves changes on its own: at once for switches and choices, after a
+ * pause for typing. `status` says where it stands, for SaveStatus.
+ */
+export function useAutosave<T>(save: (value: T) => Promise<unknown>, delay = 700) {
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latest = useRef(save)
+  latest.current = save
+  const run = useCallback(async (value: T) => {
+    setStatus('saving')
+    try {
+      await latest.current(value)
+      setStatus('saved')
+      setError(null)
+    } catch (e) {
+      setStatus('failed')
+      setError((e as Error).message)
+    }
+  }, [])
+  const queue = useCallback(
+    (value: T, now = false) => {
+      if (timer.current) clearTimeout(timer.current)
+      if (now) void run(value)
+      else {
+        setStatus('saving')
+        timer.current = setTimeout(() => void run(value), delay)
+      }
+    },
+    [run, delay],
+  )
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
+  return { status, error, queue }
+}
+
+/** Where autosaving stands, in a few words. */
+export function SaveStatus({ status, error }: { status: 'idle' | 'saving' | 'saved' | 'failed'; error: string | null }) {
+  if (status === 'idle') return null
+  return (
+    <p className="saveStatus" data-status={status} role="status" aria-live="polite">
+      {status === 'saving' ? (
+        'Saving…'
+      ) : status === 'saved' ? (
+        <>
+          <Check size={14} aria-hidden="true" /> Saved
+        </>
+      ) : (
+        <>
+          <AlertTriangle size={14} aria-hidden="true" /> Not saved: {error}
+        </>
+      )}
+    </p>
   )
 }
 
@@ -207,7 +378,7 @@ export function AddressPicker({
 export const scopeText = (scope: string[]) =>
   scope.includes('*') ? 'All addresses' : scope.map((s) => (s.startsWith('@') ? s.slice(1) : s)).join(', ')
 
-function StringSelect({
+export function StringSelect({
   value,
   onChange,
   items,
@@ -276,18 +447,23 @@ export function SettingInput({
           </Switch>
         </Field>
       )
-    case 'textarea':
     case 'list':
       return (
         <Field>
           {label}
-          <Textarea
-            value={field.type === 'list' ? (Array.isArray(value) ? value.join('\n') : '') : String(value ?? '')}
-            onValueChange={(v) => onChange(field.type === 'list' ? v.split('\n') : v)}
-            rows={field.type === 'list' ? 4 : 5}
-            placeholder={field.type === 'list' ? 'One per line' : undefined}
-            required={field.required}
+          <ChipList
+            label={field.label}
+            value={Array.isArray(value) ? (value as string[]) : []}
+            onChange={onChange}
+            placeholder="Type one and press Enter"
           />
+        </Field>
+      )
+    case 'textarea':
+      return (
+        <Field>
+          {label}
+          <Textarea value={String(value ?? '')} onValueChange={onChange} rows={5} required={field.required} />
         </Field>
       )
     case 'number':
@@ -315,7 +491,11 @@ export function SettingInput({
       return (
         <Field>
           {label}
-          <StringSelect value={(value as string) ?? null} onChange={onChange} items={field.options ?? []} />
+          <StringSelect
+            value={value === null || value === undefined ? null : String(value)}
+            onChange={onChange}
+            items={field.options ?? []}
+          />
         </Field>
       )
     case 'hour':

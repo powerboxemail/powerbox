@@ -35,10 +35,20 @@ export type ComposeDraft = {
 export type ClientEdition = {
   /** Stylesheets every page loads after powerbox's own, as URLs. */
   styles?: readonly string[]
+  /**
+   * Apps copy that depends on where powerbox runs. `runtime` says where apps
+   * run; `ai` says whose AI they use.
+   */
+  appsCopy?: { runtime?: string; ai?: string }
   /** How the app permissions the server edition adds read on install. */
   permissions?: Record<
     string,
-    { label: string; detail: string; risky?: boolean }
+    {
+      label: string
+      detail: string
+      risky?: boolean
+      group?: 'read' | 'act' | 'send'
+    }
   >
   /** How the edition's app events read in an app's activity. */
   events?: Record<string, string>

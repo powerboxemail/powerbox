@@ -43,6 +43,7 @@ import type { Session } from '../model'
 import {
   EVENT_TEXT,
   eventText,
+  modeText,
   type Activity,
   type AppDetail,
   type Card,
@@ -54,13 +55,17 @@ import {
 import {
   AddressPicker,
   CardView,
+  ChipList,
   ModePicker,
   OutcomeList,
   PermissionPicker,
   ReplayResults,
   scopeText,
+  SaveStatus,
   SettingsForm,
   STATUS_TEXT,
+  StringSelect,
+  useAutosave,
 } from '../ui/apps'
 import { ago, longDate } from '../ui/data'
 import { toast } from '../ui/toast'
@@ -121,24 +126,26 @@ function Remove({ app, onDone }: { app: AppDetail; onDone: () => void }) {
   )
 }
 
-function Usage({ app }: { app: AppDetail }) {
-  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10))
-  const byDay = new Map(app.usage.map((u) => [u.day, u]))
-  const max = Math.max(1, ...app.usage.map((u) => u.events))
-  const total = app.usage.reduce((n, u) => ({ events: n.events + u.events, ai: n.ai + u.ai_calls, tokens: n.tokens + u.tokens }), { events: 0, ai: 0, tokens: 0 })
+/** The past week in a few numbers, instead of a chart that's mostly empty. */
+function Stats({ app }: { app: AppDetail }) {
+  const since = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)
+  const week = app.usage.filter((u) => u.day >= since)
+  const runs = week.reduce((n, u) => n + u.events, 0)
+  const ai = week.reduce((n, u) => n + u.ai_calls, 0)
+  const stats = [
+    { label: 'Runs this week', value: runs.toLocaleString() },
+    ...(app.requested.includes('ai') ? [{ label: 'AI calls this week', value: ai.toLocaleString() }] : []),
+    { label: 'Last ran', value: app.lastRunAt ? ago(app.lastRunAt) : 'Not yet' },
+  ]
   return (
-    <div className="usage">
-      <div className="usageBars" role="img" aria-label={`${total.events} runs in the last 14 days`}>
-        {days.map((d) => (
-          <span key={d} title={`${d}: ${byDay.get(d)?.events ?? 0} runs, ${byDay.get(d)?.ai_calls ?? 0} AI calls`}>
-            <i style={{ height: `${((byDay.get(d)?.events ?? 0) / max) * 100}%` }} />
-          </span>
-        ))}
-      </div>
-      <p className="hint">
-        Last 14 days: {total.events} runs · {total.ai} AI calls · {total.tokens.toLocaleString()} tokens
-      </p>
-    </div>
+    <dl className="appStats">
+      {stats.map((s) => (
+        <div key={s.label}>
+          <dt>{s.label}</dt>
+          <dd>{s.value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -190,20 +197,34 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
   const { busy, run } = useRun()
   const [result, setResult] = useState<{ title: string; cards: Card[]; outcomes: Outcome[]; error: string | null } | null>(null)
   const [confidence, setConfidence] = useState(String(Math.round(app.autopilot.minConfidence * 100)))
-  const [intents, setIntents] = useState(app.autopilot.intents.join('\n'))
+  const [intents, setIntents] = useState(app.autopilot.intents)
   const [limit, setLimit] = useState(String(app.aiDailyLimit))
   const update = (patch: object, done: string) => run('update', async () => apply(await api<AppDetail>('app/update', { id: app.id, ...patch })), done)
+  // Limits save as they change, like the rest of the app's settings.
+  const limits = useAutosave(async (patch: object) => apply(await api<AppDetail>('app/update', { id: app.id, ...patch })))
+  const autopilot = (next: { confidence?: string; intents?: string[] }) => ({
+    autopilot: {
+      minConfidence: Math.max(0, Math.min(100, Number(next.confidence ?? confidence) || 0)) / 100,
+      intents: next.intents ?? intents,
+    },
+  })
   const global = app.commands.filter((c) => c.context === 'global')
+  const sends = app.requested.includes('mail.send')
   return (
     <>
       <section className="card">
-        <ModePicker value={app.mode} disabled={!!busy} onChange={(mode) => update({ mode }, 'Mode changed')} />
+        <ModePicker
+          value={app.mode}
+          app={app}
+          disabled={!!busy}
+          onChange={(mode) => update({ mode }, `${app.name}: ${modeText(mode, app).label}`)}
+        />
         {app.lastError && app.failures > 0 && (
           <p className="error">
             Failed {app.failures} time{app.failures === 1 ? '' : 's'} in a row, last {ago(app.lastErrorAt)}: {app.lastError}
           </p>
         )}
-        <Usage app={app} />
+        <Stats app={app} />
       </section>
       {global.length > 0 && (
         <section className="card">
@@ -225,60 +246,69 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
             ))}
           </div>
           {app.commands.some((c) => c.context === 'message') && (
-            <p className="hint">Message commands are in the Apps menu of an open conversation.</p>
+            <p className="hint">Commands for one message are on each message, under the apps button.</p>
           )}
         </section>
       )}
       <Replay app={app} />
-      {(app.requested.includes('mail.send') || app.requested.includes('ai')) && (
+      {(sends || app.requested.includes('ai')) && (
         <section className="card">
-          <h2>Limits</h2>
-          <form
-            className="settingsForm"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void update(
-                {
-                  aiDailyLimit: Math.max(0, Number(limit) || 0),
-                  ...(app.requested.includes('mail.send')
-                    ? {
-                        autopilot: {
-                          minConfidence: Math.max(0, Math.min(100, Number(confidence) || 0)) / 100,
-                          intents: intents.split('\n').map((s) => s.trim()).filter(Boolean),
-                        },
-                      }
-                    : {}),
-                },
-                'Limits saved',
-              )
-            }}
-          >
-            {app.requested.includes('mail.send') && (
+          <div className="cardHead">
+            <h2>Limits</h2>
+            <SaveStatus status={limits.status} error={limits.error} />
+          </div>
+          <div className="settingsForm">
+            {sends && (
               <>
                 <Field>
-                  <FieldLabel>Autopilot sends only at confidence of at least (%)</FieldLabel>
-                  <Input inputMode="numeric" value={confidence} onValueChange={setConfidence} />
-                  <FieldDescription>Less confident replies are saved as drafts.</FieldDescription>
+                  <FieldLabel>Send on its own only when it’s sure</FieldLabel>
+                  <StringSelect
+                    value={confidence}
+                    onChange={(v) => {
+                      setConfidence(v)
+                      limits.queue(autopilot({ confidence: v }), true)
+                    }}
+                    items={[
+                      { value: '60', label: 'Fairly sure (60%)' },
+                      { value: '80', label: 'Sure (80%)' },
+                      { value: '90', label: 'Very sure (90%)' },
+                      { value: '97', label: 'Almost certain (97%)' },
+                    ].concat(
+                      ['60', '80', '90', '97'].includes(confidence) ? [] : [{ value: confidence, label: `${confidence}%` }],
+                    )}
+                  />
+                  <FieldDescription>Replies it’s less sure about are saved as drafts for you.</FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel>Autopilot only for these kinds of message</FieldLabel>
-                  <Textarea value={intents} onValueChange={setIntents} rows={3} placeholder="Leave empty for all, or one per line, like shipping_question" />
-                  <FieldDescription>The app labels each reply with a kind; see them in Activity.</FieldDescription>
+                  <FieldLabel>Send on its own only for these kinds of message</FieldLabel>
+                  <ChipList
+                    label="kinds of message"
+                    value={intents}
+                    onChange={(v) => {
+                      setIntents(v)
+                      limits.queue(autopilot({ intents: v }), true)
+                    }}
+                    placeholder="All kinds. Add one to limit it, like shipping_question"
+                  />
+                  <FieldDescription>The app names the kind of each reply; you’ll see them in Activity.</FieldDescription>
                 </Field>
               </>
             )}
             {app.requested.includes('ai') && (
               <Field>
-                <FieldLabel>AI calls per day</FieldLabel>
-                <Input inputMode="numeric" value={limit} onValueChange={setLimit} />
+                <FieldLabel>AI calls a day, at most</FieldLabel>
+                <Input
+                  inputMode="numeric"
+                  value={limit}
+                  onValueChange={(v) => {
+                    setLimit(v)
+                    limits.queue({ aiDailyLimit: Math.max(0, Number(v) || 0) })
+                  }}
+                />
+                <FieldDescription>When it reaches this, it skips AI until tomorrow.</FieldDescription>
               </Field>
             )}
-            <div>
-              <Button type="submit" disabled={!!busy}>
-                Save limits
-              </Button>
-            </div>
-          </form>
+          </div>
         </section>
       )}
       <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
@@ -297,54 +327,61 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
   )
 }
 
+/**
+ * Settings, permissions and addresses, saved as they change. Local state
+ * starts from the app once, so a save landing mid-typing doesn't undo keys.
+ */
 function SettingsTab({ app, apply, session }: { app: AppDetail; apply: (a: AppDetail) => void; session: Session }) {
-  const { busy, run } = useRun()
   const [settings, setSettings] = useState(app.settings)
   const [granted, setGranted] = useState<Permission[]>(app.granted)
   const [addresses, setAddresses] = useState(app.addresses)
-  const [network, setNetwork] = useState(app.network.join('\n'))
-  const [forwardTo, setForwardTo] = useState(app.forwardTo.join('\n'))
-  useEffect(() => {
-    setSettings(app.settings)
-    setGranted(app.granted)
-    setAddresses(app.addresses)
-  }, [app])
-  const lines = (v: string) => v.split(/\n|,/).map((s) => s.trim()).filter(Boolean)
+  const [network, setNetwork] = useState(app.network)
+  const [forwardTo, setForwardTo] = useState(app.forwardTo)
+  const save = useAutosave(async (patch: object) => apply(await api<AppDetail>('app/update', { id: app.id, ...patch })))
   return (
-    <form
-      className="tabStack"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void run(
-          'save',
-          async () =>
-            apply(
-              await api<AppDetail>('app/update', {
-                id: app.id,
-                settings,
-                granted,
-                addresses,
-                network: lines(network),
-                ...(app.requested.includes('mail.forward') ? { forwardTo: lines(forwardTo) } : {}),
-              }),
-            ),
-          'Saved',
-        )
-      }}
-    >
+    <div className="tabStack">
+      <div className="tabStatus">
+        <SaveStatus status={save.status} error={save.error} />
+      </div>
       {(app.manifest.settings?.length ?? 0) > 0 && (
         <section className="card">
           <h2>Settings</h2>
-          <SettingsForm fields={app.manifest.settings ?? []} values={settings} onChange={setSettings} session={session} />
+          <SettingsForm
+            fields={app.manifest.settings ?? []}
+            values={settings}
+            session={session}
+            onChange={(next) => {
+              setSettings(next)
+              // Typing waits for a pause; a switch or a choice saves at once.
+              const changed = (app.manifest.settings ?? []).find((f) => next[f.key] !== settings[f.key])
+              save.queue({ settings: next }, !!changed && ['boolean', 'select', 'hour', 'address', 'list'].includes(changed.type))
+            }}
+          />
         </section>
       )}
       <section className="card">
         <h2>Permissions</h2>
-        <PermissionPicker requested={app.requested} granted={granted} onChange={setGranted} />
+        <p className="hint">Turn off anything you don’t want it to do. It can’t do anything you haven’t allowed.</p>
+        <PermissionPicker
+          requested={app.requested}
+          granted={granted}
+          onChange={(next) => {
+            setGranted(next)
+            save.queue({ granted: next }, true)
+          }}
+        />
         {app.requested.includes('mail.forward') && (
           <Field>
             <FieldLabel>May forward to</FieldLabel>
-            <Textarea value={forwardTo} onValueChange={setForwardTo} rows={3} placeholder="One address per line" />
+            <ChipList
+              label="forwarding addresses"
+              value={forwardTo}
+              onChange={(v) => {
+                setForwardTo(v)
+                save.queue({ forwardTo: v }, true)
+              }}
+              placeholder="An address, like books@accountant.example"
+            />
             <FieldDescription>Forwards to any other address are refused.</FieldDescription>
           </Field>
         )}
@@ -352,20 +389,31 @@ function SettingsTab({ app, apply, session }: { app: AppDetail; apply: (a: AppDe
           <FieldLabel>
             <Globe size={14} /> Websites it may contact
           </FieldLabel>
-          {(app.manifest.network?.length ?? 0) > 0 && <FieldDescription>From the app: {app.manifest.network!.join(', ')}</FieldDescription>}
-          <Textarea value={network} onValueChange={setNetwork} rows={2} placeholder="More hostnames, one per line, like hooks.example.com" />
+          {(app.manifest.network?.length ?? 0) > 0 && <FieldDescription>Asked for by the app: {app.manifest.network!.join(', ')}</FieldDescription>}
+          <ChipList
+            label="websites"
+            value={network}
+            onChange={(v) => {
+              setNetwork(v)
+              save.queue({ network: v }, true)
+            }}
+            placeholder={(app.manifest.network?.length ?? 0) > 0 ? 'Add another, like hooks.example.com' : 'None. Add one, like hooks.example.com'}
+          />
         </Field>
       </section>
       <section className="card">
         <h2>Addresses</h2>
-        <AddressPicker session={session} value={addresses} onChange={setAddresses} />
+        <p className="hint">It only sees and changes mail for these.</p>
+        <AddressPicker
+          session={session}
+          value={addresses}
+          onChange={(next) => {
+            setAddresses(next)
+            save.queue({ addresses: next }, true)
+          }}
+        />
       </section>
-      <div>
-        <Button type="submit" className="primary" disabled={!!busy}>
-          {busy ? 'Saving…' : 'Save changes'}
-        </Button>
-      </div>
-    </form>
+    </div>
   )
 }
 
