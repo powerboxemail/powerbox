@@ -3,7 +3,6 @@ import {
   AtSign,
   Bell,
   Blocks,
-  Bot,
   Briefcase,
   Calendar,
   ChartColumn,
@@ -32,16 +31,21 @@ import {
   Users,
   Wallet,
   Zap,
-  type LucideIcon,
 } from 'lucide-react'
+import type { ComponentType } from 'react'
 import type { Icon } from '../apps-model'
 import { hue } from './data'
+import { PowerboxGlyph } from './brand'
 
-const ICONS: Record<Icon, LucideIcon> = {
+/** An icon: a Lucide icon, or the powerbox mark. */
+export type Glyph = ComponentType<{ size?: number | string; className?: string }>
+
+const ICONS: Record<Icon, Glyph> = {
   archive: Archive,
   'at-sign': AtSign,
   bell: Bell,
-  bot: Bot,
+  // A bot is powerbox's own: its mark, not a robot.
+  bot: PowerboxGlyph,
   briefcase: Briefcase,
   calendar: Calendar,
   chart: ChartColumn,
@@ -73,7 +77,7 @@ const ICONS: Record<Icon, LucideIcon> = {
 }
 
 /** The glyph for an app icon name, as a Lucide icon. */
-export const appGlyph = (icon: Icon | null | undefined, gate = false) =>
+export const appGlyph = (icon: Icon | null | undefined, gate = false): Glyph =>
   (icon && ICONS[icon]) || (gate ? Shield : Blocks)
 
 /**
