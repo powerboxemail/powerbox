@@ -8,7 +8,8 @@ import {
 } from '@ui-sdk/react/segmented-control'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { Textarea } from '@ui-sdk/react/textarea'
-import { ArrowLeft, Bot, CheckCircle2, FlaskConical, Play, Sparkles } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, FlaskConical, Play, Sparkles } from 'lucide-react'
+import { LogoMark } from '../ui/brand'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../mail-api'
 import {
@@ -344,7 +345,7 @@ function BuilderPage() {
           >
             {state.messages.length === 0 && (
               <li className="chatIntro">
-                <Bot size={22} aria-hidden="true" />
+                <LogoMark size={24} />
                 <div>
                   <p>{app ? `What should change in ${app.name}?` : 'What should your app do? Here are some ideas:'}</p>
                   {!app && (
