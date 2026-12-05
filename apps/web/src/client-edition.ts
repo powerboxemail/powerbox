@@ -49,8 +49,12 @@ export type ClientEdition = {
   home?(): Promise<string | null>
   /** In the sidebar, under the inboxes. `rail` is the collapsed icon rail. */
   Sidebar?: ComponentType<{ rail: boolean }>
-  /** In the sidebar under Compose, always in view: a quick way into what the edition adds. */
-  SidebarActions?: ComponentType<{ rail: boolean }>
+  /**
+   * In the sidebar's account row, between the avatar and notifications, always
+   * in view: a quick way into what the edition adds. The row is narrow, and in
+   * the icon `rail` it stacks, so keep it compact.
+   */
+  AccountActions?: ComponentType<{ rail: boolean }>
   /** In the phone tab bar, before Settings. One tab at most. */
   Tab?: ComponentType
   /** Pages under `/x/`, given the rest of the path. */

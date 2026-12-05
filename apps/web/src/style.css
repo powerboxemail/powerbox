@@ -705,14 +705,54 @@ select:focus {
 .account {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.35rem 0.25rem 0.35rem 0.6rem;
+  gap: 0.5rem;
+  padding: 0.35rem 0.25rem 0.35rem 0.35rem;
   min-width: 0;
 }
 .account .avatar {
   width: 32px;
   height: 32px;
   font-size: 0.75rem;
+}
+.account .bell {
+  margin-inline-start: auto;
+}
+/* The avatar opens the account menu. */
+.accountButton {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 0 0 0 var(--border-strong);
+  transition:
+    box-shadow 0.15s,
+    scale 0.15s;
+}
+.accountButton:hover,
+.accountButton[data-open] {
+  box-shadow: 0 0 0 3px var(--border-strong);
+}
+.accountButton:active {
+  scale: 0.94;
+}
+.accountMenu {
+  min-width: 248px;
+}
+.accountMenuHead {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.6rem 0.45rem;
+}
+.accountMenuHead .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 0.8rem;
+}
+.accountMenuHead b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.88rem;
 }
 .accountEmail {
   flex: 1;
@@ -3040,8 +3080,7 @@ select:focus {
     .wordmark,
     .navItem span,
     .composeButton span,
-    .accountEmail,
-    .sidebar .account .avatar
+    .accountEmail
   ) {
   display: none;
 }
@@ -3097,9 +3136,12 @@ select:focus {
 }
 .app[data-rail] .account {
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0;
+  gap: 0.35rem;
+  padding: 0.25rem 0 0;
   justify-content: center;
+}
+.app[data-rail] .account .bell {
+  margin-inline-start: 0;
 }
 .app[data-rail] .sidebarFoot {
   width: 100%;
