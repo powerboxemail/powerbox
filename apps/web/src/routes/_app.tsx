@@ -393,12 +393,27 @@ function Shell() {
             <Settings2 size={19} />
             <span>Settings</span>
           </Link>
+          {/* In the rail the avatar sits at the very bottom, under the rest. */}
           <div className="account">
-            <AccountMenu email={session.email} rail={sidebar.rail} />
-            {clientEdition.AccountActions && (
-              <clientEdition.AccountActions rail={sidebar.rail} />
-            )}
-            <Notifications />
+            {(() => {
+              const avatar = (
+                <AccountMenu
+                  key="avatar"
+                  email={session.email}
+                  rail={sidebar.rail}
+                />
+              )
+              const rest = [
+                clientEdition.AccountActions && (
+                  <clientEdition.AccountActions
+                    key="actions"
+                    rail={sidebar.rail}
+                  />
+                ),
+                <Notifications key="bell" />,
+              ]
+              return sidebar.rail ? [...rest, avatar] : [avatar, ...rest]
+            })()}
           </div>
         </div>
       </aside>
