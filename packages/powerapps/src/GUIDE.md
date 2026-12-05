@@ -37,7 +37,7 @@ export default {
 | `permissions` | What the app may do. powerbox refuses everything else.                                                                         |
 | `network`     | Hostnames the app may `pb.fetch`, like `api.example.com` or `*.example.com`. Every other request fails.                         |
 | `schedule`    | `{ every: minutes }` (5 or more) for `onSchedule`.                                                                              |
-| `commands`    | `{ id, label, context: 'message' | 'global' }`. Message commands appear on an open conversation.                               |
+| `commands`    | `{ id, label, context: 'message' | 'global' }`. Message commands appear on each open message and act on that message.                               |
 | `settings`    | Form fields the owner fills in: `{ key, label, type, description?, default?, options?, required? }`.                             |
 
 Setting types: `text`, `textarea`, `number`, `boolean`, `select` (with `options: [{ value, label }]`), `list` (array of strings),
@@ -71,7 +71,7 @@ Message metadata (sender, subject, addresses, signals, attachment names) is alwa
 | `mail.beforeSend` | `onBeforeSend(draft, pb)`   | `pb.warn(message)` to stop the send and show a warning   |
 | `schedule`        | `onSchedule(pb)`            | effects; use `messageId` options to target messages      |
 | `command`         | `onCommand(command, pb)`    | effects and `pb.card(...)` results; `command.mail` may be null |
-| `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown beside the open conversation        |
+| `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown inside each message someone opens, under that message        |
 
 A handler returns one effect, an array of effects, or nothing. Thrown errors are logged and the app's effects are dropped.
 
