@@ -221,14 +221,22 @@ export default {
     if (mail.outgoing) return []
     const { score, reasons } = assess(mail, pb.settings)
     const s = mail.signals
+    const limit = Number(pb.settings.quarantineAt) || 6
+    const checks = /** @type {const} */ ([['DMARC', s.dmarc], ['DKIM', s.dkim], ['SPF', s.spf]])
+    const verified = s.dmarc === 'pass' || (s.dkim === 'pass' && s.spf === 'pass')
     return pb.card({
-      title: score >= 3 ? `Risk score ${score}` : 'No warning signs found',
-      tone: score >= (Number(pb.settings.quarantineAt) || 6) ? 'danger' : score >= 3 ? 'warning' : 'success',
+      title: score >= limit ? 'This looks like a scam' : score >= 3 ? 'Be careful with this message' : 'No warning signs found',
+      tone: score >= limit ? 'danger' : score >= 3 ? 'warning' : 'success',
       body: reasons.join('\n') || undefined,
       fields: [
-        { label: 'SPF', value: s.spf },
-        { label: 'DKIM', value: s.dkim },
-        { label: 'DMARC', value: s.dmarc },
+        {
+          label: 'Sender',
+          value: verified
+            ? `Really from ${domainOf(mail.from.address)}`
+            : `Can’t confirm it’s from ${domainOf(mail.from.address)}`,
+        },
+        { label: 'Checks', value: checks.map(([name, result]) => `${name} ${result}`).join(' · ') },
+        ...(score ? [{ label: 'Risk', value: `${score} of ${limit} to quarantine` }] : []),
       ],
     })
   },

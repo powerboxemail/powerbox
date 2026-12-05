@@ -58,9 +58,12 @@ test('Scam Shield quarantines a spoofed payment request at the gate, explains wh
     const rows = await all<{ subject: string; folder: string }>(h.db, 'SELECT subject,folder FROM messages ORDER BY created_at')
     assert.equal(rows.find((r) => r.subject === 'Lunch?')?.folder, 'inbox')
 
-    // Panel cards explain the authentication results.
+    // Panel cards explain the verdict and the authentication results in words.
     const panel = await panelCards(h.rt, m.id)
-    assert.equal(panel[0].cards[0].fields?.find((f) => f.label === 'DMARC')?.value, 'fail')
+    const card = panel[0].cards[0]
+    assert.equal(card.title, 'This looks like a scam')
+    assert.match(card.fields?.find((f) => f.label === 'Sender')?.value ?? '', /^Can’t confirm it’s from /)
+    assert.match(card.fields?.find((f) => f.label === 'Checks')?.value ?? '', /DMARC fail/)
   } finally {
     h.file.close()
   }
