@@ -165,7 +165,7 @@ export type BuildMessage = {
   next?: string[]
 }
 
-export type PanelGroup = { app: string; name: string; cards: Card[]; error: string | null }
+export type PanelGroup = { app: string; name: string; icon: Icon | null; gate: boolean; cards: Card[]; error: string | null }
 
 export type AppCommand = Command & { app: string; appName: string; addresses: string[] }
 

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Blocks } from 'lucide-react'
+import { Blocks, ChevronRight } from 'lucide-react'
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from '@ui-sdk/react/collapsible'
 import {
   Menu,
   MenuContent,
@@ -12,6 +17,7 @@ import clientEdition from '#edition/client'
 import type { AppCommand, PanelGroup } from '../apps-model'
 import { api } from '../mail-api'
 import { CardView } from './apps'
+import { AppIcon } from './app-icon'
 
 /** Whether an app assigned to `scope` sees mail to `address`. */
 export const inScope = (scope: string[], address: string) =>
@@ -49,25 +55,61 @@ export function MessageApps({ message }: { message: string }) {
   const shown = panel.filter((g) => !hidden.has(g.app))
   const Panel = clientEdition.ConversationPanel
   return (
-    <>
+    // One block, so the message's spacing doesn't split core's rows from the edition's.
+    <div className="messageApps">
       {shown.length > 0 && (
         <section className="appPanel" aria-label="From your apps">
           {shown.map((g) => (
-            <div key={g.app} className="appPanelGroup">
-              <h2>{g.name}</h2>
-              {g.error ? (
-                <p className="hint">
-                  {g.name} couldn’t run: {g.error}
-                </p>
-              ) : (
-                g.cards.map((c, i) => <CardView key={i} card={c} />)
-              )}
-            </div>
+            <AppSay key={g.app} group={g} />
           ))}
         </section>
       )}
       {Panel && <Panel message={message} hide={hide} />}
-    </>
+    </div>
+  )
+}
+
+const TONES = ['danger', 'warning', 'info', 'success'] as const
+
+/**
+ * One app's say on a message, folded to a line: its icon, its name and its
+ * first card's title in that card's tone. Opening it shows the cards.
+ */
+function AppSay({ group }: { group: PanelGroup }) {
+  const first = group.cards[0]
+  // The row takes the most urgent tone among the app's cards.
+  const tone = group.error
+    ? 'warning'
+    : (TONES.find((t) => group.cards.some((c) => (c.tone ?? 'info') === t)) ??
+      'info')
+  const summary = group.error ? 'Couldn’t run' : (first?.title ?? '')
+  const more = group.cards.length > 1 ? ` +${group.cards.length - 1}` : ''
+  return (
+    <Collapsible className="appSay" data-tone={tone}>
+      <CollapsibleTrigger className="appSayToggle">
+        <AppIcon
+          app={{ id: group.app, icon: group.icon, gate: group.gate }}
+          size="small"
+        />
+        <span className="appSayName">{group.name}</span>
+        <span className="appSaySummary">
+          {summary}
+          {more}
+        </span>
+        <ChevronRight size={15} className="chevron" aria-hidden="true" />
+      </CollapsibleTrigger>
+      <CollapsiblePanel className="appSayPanel">
+        <div className="appSayCards">
+          {group.error ? (
+            <p className="hint">
+              {group.name} couldn’t run: {group.error}
+            </p>
+          ) : (
+            group.cards.map((c, i) => <CardView key={i} card={c} />)
+          )}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 
