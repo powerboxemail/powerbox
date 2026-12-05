@@ -16,7 +16,8 @@ export type Settings = Env &
       | 'CF_ACCOUNT_ID'
       | 'VAULT_KEY'
       | 'WORKER_NAME'
-      | 'WORKSPACE_ID',
+      | 'WORKSPACE_ID'
+      | 'APPS',
       string
     >
   >

@@ -39,6 +39,7 @@ test('apps run in Dynamic Workers: gate apps act on real mail, capabilities and 
         OWNER_EMAIL: owner,
         SETUP_KEY: setupKey,
         MAIL_DOMAINS: 'example.com=local',
+        APPS: 'on',
       },
     }),
   )

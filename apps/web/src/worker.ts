@@ -6,6 +6,7 @@ import { receive } from './server/mail'
 import { mailHousekeeping } from './server/actions'
 import type { Queued } from './server/apps/runner'
 import { appsRuntime } from './server/apps/runtime'
+import { appsEnabled } from './server/apps/enabled'
 import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
 import { BUILD } from './build'
 
@@ -59,8 +60,8 @@ export default {
     for (const message of batch.messages) {
       try {
         const workspace = await edition.workspace({ id: message.body.workspace }, env)
-        // The workspace is gone, so its work is too.
-        if (!workspace) {
+        // The workspace is gone, or its apps are off, so its work is too.
+        if (!workspace || !(await appsEnabled(workspace))) {
           message.ack()
           continue
         }
@@ -74,7 +75,7 @@ export default {
   },
   /**
    * Every 5 minutes, in each workspace: snoozed mail that's due, old Trash,
-   * due app schedules. Hourly: app housekeeping.
+   * due app schedules (when apps are on). Hourly: app housekeeping.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     for await (const workspace of edition.workspaces(env)) {
@@ -82,7 +83,9 @@ export default {
       await mailHousekeeping(workspace, rt.db, controller.scheduledTime).catch(() =>
         console.error('powerbox mail housekeeping failed'),
       )
-      await dueSchedules(rt, controller.scheduledTime)
+      if (await appsEnabled(workspace))
+        await dueSchedules(rt, controller.scheduledTime)
+      // Runs with apps off too: it empties Quarantine and old app logs.
       if (new Date(controller.scheduledTime).getUTCMinutes() < 5)
         await housekeeping(rt, controller.scheduledTime)
     }

@@ -3,6 +3,7 @@ import {
   Link,
   Outlet,
   useLocation,
+  useRouteContext,
 } from '@tanstack/react-router'
 import {
   Archive,
@@ -31,6 +32,7 @@ function SettingsLayout() {
   const home = path.replace(/\/$/, '') === '/settings'
   const active = sectionOf(path)
   const { quarantine = 0 } = useCounts()
+  const { session } = useRouteContext({ from: '/_app' })
   return (
     <div className="settingsLayout" data-home={home || undefined}>
       <nav className="settingsNav" aria-label="Settings">
@@ -38,9 +40,11 @@ function SettingsLayout() {
           <div className="paneTitle">
             <h1>Settings</h1>
             {/* Phones have no sidebar, so notifications live here too. */}
-            <span className="phoneOnly">
-              <Notifications />
-            </span>
+            {session.apps && (
+              <span className="phoneOnly">
+                <Notifications />
+              </span>
+            )}
           </div>
         </header>
         <div className="settingsNavBody">
@@ -59,18 +63,22 @@ function SettingsLayout() {
               </li>
             ))}
           </ul>
-          <p className="settingsNavHeading">More</p>
-          <ul className="settingsNavGroup">
-            <li>
-              <Link to="/apps" className="settingsNavItem">
-                <NavItem
-                  Icon={Blocks}
-                  label="Apps"
-                  hint="Add features to your mail"
-                />
-              </Link>
-            </li>
-          </ul>
+          {session.apps && (
+            <>
+              <p className="settingsNavHeading">More</p>
+              <ul className="settingsNavGroup">
+                <li>
+                  <Link to="/apps" className="settingsNavItem">
+                    <NavItem
+                      Icon={Blocks}
+                      label="Apps"
+                      hint="Add features to your mail"
+                    />
+                  </Link>
+                </li>
+              </ul>
+            </>
+          )}
           {/* Phones have no sidebar: the folders the tab bar leaves out. */}
           <div className="phoneOnly settingsNavPhone">
             <p className="settingsNavHeading">Mailboxes</p>

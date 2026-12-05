@@ -49,6 +49,8 @@ export const Route = createFileRoute('/_app')({
     const session = await loadSession()
     if (!session)
       throw redirect({ to: '/login', search: { next: location.href } })
+    if (!session.apps && /^\/apps(\/|$)/.test(location.pathname))
+      throw redirect({ to: '/mail/$folder', params: { folder: 'inbox' } })
     return { session }
   },
   pendingComponent: Splash,
@@ -385,10 +387,12 @@ function Shell() {
           )}
         </div>
         <div className="sidebarFoot">
-          <Link to="/apps" className="navItem" title="Apps">
-            <Blocks size={19} />
-            <span>Apps</span>
-          </Link>
+          {session.apps && (
+            <Link to="/apps" className="navItem" title="Apps">
+              <Blocks size={19} />
+              <span>Apps</span>
+            </Link>
+          )}
           <Link to="/settings" className="navItem" title="Settings">
             <Settings2 size={19} />
             <span>Settings</span>
@@ -410,7 +414,7 @@ function Shell() {
                     rail={sidebar.rail}
                   />
                 ),
-                <Notifications key="bell" />,
+                session.apps && <Notifications key="bell" />,
               ]
               return sidebar.rail ? [...rest, avatar] : [avatar, ...rest]
             })()}

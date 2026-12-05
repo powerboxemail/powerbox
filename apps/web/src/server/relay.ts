@@ -11,6 +11,7 @@ import type { Settings } from './access'
 import { HOME, relaySecrets, type AccountRow } from './accounts'
 import { ingest } from './mail'
 import { appsRuntime } from './apps/runtime'
+import { appsEnabled } from './apps/enabled'
 
 const reply = (data: object, status = 200) =>
   Response.json(data, {
@@ -92,7 +93,7 @@ export async function relayEndpoint(
       env,
       { from: envelope.from ?? '', to: envelope.to, raw: body },
       row.id,
-      appsRuntime(env, ctx),
+      (await appsEnabled(env)) ? appsRuntime(env, ctx) : undefined,
     )
     await db.run(
       'UPDATE accounts SET last_inbound_at=? WHERE id=?',

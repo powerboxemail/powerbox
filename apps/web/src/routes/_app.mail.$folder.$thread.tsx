@@ -191,6 +191,7 @@ function Reader() {
   useEffect(() => () => setOpenConversation(null), [])
   // Message commands, offered on each open message whose address the app sees.
   useEffect(() => {
+    if (!session.apps) return
     let live = true
     api<{ items: AppCommand[]; knowledge: { id: string; name: string }[] }>(
       'app/commands',
@@ -205,7 +206,7 @@ function Reader() {
     return () => {
       live = false
     }
-  }, [thread])
+  }, [thread, session.apps])
   const runCommand = async (c: AppCommand, messageId: string) => {
     const out = await api<{
       cards: Card[]
@@ -889,7 +890,7 @@ function Reader() {
                       })}
                     </div>
                   )}
-                  <MessageApps message={m.id} />
+                  {session.apps && <MessageApps message={m.id} />}
                 </section>
               ) : (
                 <MenuContextTrigger

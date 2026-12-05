@@ -14,8 +14,11 @@ powerbox comes with eight apps. The builder writes new ones from a conversation.
 
 Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/) on your Cloudflare account. An app never touches your mailbox directly. It returns **effects**, such as "label this", "move to Quarantine" or "draft this reply". powerbox checks each effect against the permissions you granted, then applies it, logs it, and keeps what it needs to undo it.
 
+Powerapps are in preview and **off by default**. To turn them on, set the `APPS` variable to `on` (see [Configuration](configuration.md)). While they're off, no app runs and the Apps page is hidden. Installed apps and their data are kept, so they carry on when you turn apps back on.
+
 ## Requirements
 
+- **`APPS` set to `on`**.
 - The **Workers Paid plan**, for the Worker Loader that runs apps.
 - **Workers AI**, for apps that write, classify or summarize.
 - A **Vectorize** index and a **queue**. Both are in `apps/web/wrangler.jsonc`; [Deployment](deployment.md#2-create-the-storage) shows how to create them.
