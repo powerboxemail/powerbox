@@ -218,7 +218,8 @@ export default {
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onPanel(mail, pb) {
-    if (mail.outgoing) return []
+    // Your own mail and mail your apps put in the inbox need no verdict.
+    if (mail.outgoing || mail.signals.fromApp) return []
     const { score, reasons } = assess(mail, pb.settings)
     const s = mail.signals
     const limit = Number(pb.settings.quarantineAt) || 6
@@ -235,7 +236,7 @@ export default {
             ? `Really from ${domainOf(mail.from.address)}`
             : `Can’t confirm it’s from ${domainOf(mail.from.address)}`,
         },
-        { label: 'Checks', value: checks.map(([name, result]) => `${name} ${result}`).join(' · ') },
+        { label: 'Checks', value: checks.map(([name, result]) => `${name} ${result ?? 'none'}`).join(' · ') },
         ...(score ? [{ label: 'Risk', value: `${score} of ${limit} to quarantine` }] : []),
       ],
     })
