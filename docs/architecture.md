@@ -131,7 +131,7 @@ An edition can also extend powerbox. The self-hosted edition adds none of these:
 | `edition.api`           | Endpoints under `/api/edition/`. powerbox checks the session, and the origin and size of POSTs, first.        |
 | `edition.apps`          | App permissions, built-in apps, builder guidance, and a check for what a manifest `contributes`.             |
 | `edition.apps.runtime`  | An `edition.js` module every app Worker loads. It can add to `pb` and handle `edition` events by name.       |
-| `#edition/client`       | Stylesheets, a sidebar section, actions under Compose, a phone tab, pages under `/x/`, a conversation panel, an overlay above every page, tools in the composer, and where powerbox opens. |
+| `#edition/client`       | Stylesheets, a sidebar section, actions in the account row, a phone tab, pages under `/x/`, a conversation panel, an overlay above every page, tools in the composer, and where powerbox opens. |
 
 Editions run apps only through `apps/web/src/server/apps/public.ts`. Without an edition that supports it, an app whose manifest `contributes` anything is refused.
 

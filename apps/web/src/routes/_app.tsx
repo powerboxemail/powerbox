@@ -24,7 +24,7 @@ import clientEdition from '#edition/client'
 import { api } from '../mail-api'
 import { Brand, LogoMark } from '../ui/brand'
 import { DomainIcon } from '../ui/domain-icon'
-import { folders, groupByDomain, initials, loadSession } from '../ui/data'
+import { folders, groupByDomain, loadSession } from '../ui/data'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { toast, Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
@@ -33,7 +33,7 @@ import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { AppHotkeys } from '../ui/hotkeys'
 import { Notifications } from '../ui/apps'
-import { SignOut } from '../ui/sign-out'
+import { AccountMenu } from '../ui/account-menu'
 import { MailDialogs } from '../ui/mail-actions'
 import { useOpenConversation } from '../ui/open-conversation'
 import {
@@ -290,15 +290,12 @@ function Shell() {
             </Button>
           )}
         </div>
-        {/* Compose stays in view, with what an edition adds beside it. */}
+        {/* Compose stays in view. */}
         <div className="sidebarActions">
           <Button className="primary composeButton" onClick={startCompose}>
             <Pencil size={17} />
             <span>Compose</span>
           </Button>
-          {clientEdition.SidebarActions && (
-            <clientEdition.SidebarActions rail={sidebar.rail} />
-          )}
         </div>
         {/* Only the middle scrolls; the logo, Compose and the account stay in place. */}
         <div className="sidebarScroll">
@@ -396,11 +393,27 @@ function Shell() {
             <Settings2 size={19} />
             <span>Settings</span>
           </Link>
+          {/* In the rail the avatar sits at the very bottom, under the rest. */}
           <div className="account">
-            <span className="avatar">{initials(session.email)}</span>
-            <span className="accountEmail">{session.email}</span>
-            <Notifications />
-            <SignOut className="ghost icon" />
+            {(() => {
+              const avatar = (
+                <AccountMenu
+                  key="avatar"
+                  email={session.email}
+                  rail={sidebar.rail}
+                />
+              )
+              const rest = [
+                clientEdition.AccountActions && (
+                  <clientEdition.AccountActions
+                    key="actions"
+                    rail={sidebar.rail}
+                  />
+                ),
+                <Notifications key="bell" />,
+              ]
+              return sidebar.rail ? [...rest, avatar] : [avatar, ...rest]
+            })()}
           </div>
         </div>
       </aside>
