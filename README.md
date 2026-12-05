@@ -20,7 +20,7 @@
 powerbox is a modern inbox for the domains you own. Cloudflare Email Routing delivers incoming mail to a Worker. powerbox stores it in your own D1 database and R2 bucket, and you reply through Cloudflare Email Sending. You don't need a mail server, and no third party ever holds your mail.
 
 <p align="center">
-  <img src="docs/images/inbox-desktop.png" width="720" alt="powerbox inbox on desktop, filtered to one domain">
+  <img src="docs/images/inbox-desktop.png" width="720" alt="powerbox on desktop: one inbox for two domains, with a conversation open">
 </p>
 
 ## Features
@@ -35,13 +35,13 @@ powerbox is a modern inbox for the domains you own. Cloudflare Email Routing del
 - **Fast app interface.** The inbox renders entirely in the browser. Folders load in the background so navigation feels instant. Phones get a bottom tab bar, full-screen reader and compose sheet.
 - **Themes.** Light, dark or system mode, with seven palettes: Cobalt, Amethyst, Ocean, Forest, Ember, Rose and Graphite.
 - **Secure by default.** One owner account with Better Auth sessions, origin checks on every change, a private R2 bucket, sandboxed attachment downloads and guarded outbound sends that never submit twice.
-- **Powerapps.** Add features as sandboxed apps on your own account: Scam Shield quarantines phishing before it reaches you, Business Auto-reply answers customers from your website and documents and learns from your edits, and more. Describe a new app and the builder writes, checks and tests it with Workers AI. Every action is permission-checked, logged and undoable.
+- **Powerapps (preview, off by default).** Add features as sandboxed apps on your own account: Scam Shield quarantines phishing before it reaches you, Business Auto-reply answers customers from your website and documents and learns from your edits, and more. Describe a new app and the builder writes, checks and tests it with Workers AI. Every action is permission-checked, logged and undoable.
 - **Built to extend.** Storage and mail transport sit behind small adapters, so other providers can be added later.
 
 <p align="center">
-  <img src="docs/images/inbox-mobile.png" width="260" alt="powerbox inbox on a phone">
+  <img src="docs/images/phone-inbox.png" width="260" alt="powerbox inbox on a phone">
   &nbsp;&nbsp;
-  <img src="docs/images/domain-mobile.png" width="260" alt="Domain setup on a phone">
+  <img src="docs/images/phone-conversation.png" width="260" alt="A conversation on a phone">
 </p>
 
 ## Quick start
