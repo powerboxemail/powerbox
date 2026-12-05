@@ -1,6 +1,7 @@
+import edition from '#edition'
 import type { Store } from '@powerbox/storage'
 
-export const DEFAULTS = {
+const CORE = {
   /** Writes replies, classifies and summarizes. */
   'model.text': '@cf/openai/gpt-oss-120b',
   /** Writes app code in the builder. */
@@ -13,23 +14,38 @@ export const DEFAULTS = {
   /** "1" stops every app at once. */
   paused: '0',
 }
-export type ConfigKey = keyof typeof DEFAULTS
+export type ConfigKey = keyof typeof CORE
+
+/**
+ * Core's defaults, with the edition's models in place of its own. Read when
+ * called, since an edition may load this module before it's defined.
+ */
+export const defaults = (): Record<ConfigKey, string> => ({
+  ...CORE,
+  'model.text': edition.apps?.models?.text ?? CORE['model.text'],
+  'model.code': edition.apps?.models?.code ?? CORE['model.code'],
+})
 
 export async function config(db: Store) {
   const rows = await db.all<{ key: string; value: string }>('SELECT key,value FROM app_config')
-  const out = { ...DEFAULTS }
+  const out = defaults()
   for (const r of rows) if (r.key in out) out[r.key as ConfigKey] = r.value
   return out
 }
 
+/** Saves settings. One set to its default follows the default from then on. */
 export async function setConfig(db: Store, values: Partial<Record<ConfigKey, string>>) {
-  for (const [key, value] of Object.entries(values))
-    if (key in DEFAULTS && value !== undefined)
+  const fallback = defaults()
+  for (const [key, value] of Object.entries(values)) {
+    if (!(key in fallback) || value === undefined) continue
+    if (value === fallback[key as ConfigKey]) await db.run('DELETE FROM app_config WHERE key=?', key)
+    else
       await db.run(
         'INSERT INTO app_config(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
         key,
         value,
       )
+  }
 }
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)

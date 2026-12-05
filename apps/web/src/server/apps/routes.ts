@@ -4,7 +4,7 @@ import { Problem } from '../access'
 import { checkLimit, countAiCall } from '../limits'
 import { codeHash, inspectCode, previewSpec, replay, streamTurn, MAX_CODE, type BuildMessage } from './builder'
 import { AiUnavailable } from './ai'
-import { config, setConfig, DEFAULTS } from './config'
+import { config, setConfig, defaults } from './config'
 import { undoActivity } from './effects'
 import { allTemplates, permissionList } from './extensions'
 import { panelCards, runCommand } from './dispatch'
@@ -188,6 +188,7 @@ export async function appsApi(
       since,
     )
     const settings = await config(db)
+    const fallback = defaults()
     const builds = await db.all<{ id: string; app_id: string | null; messages: string; updated_at: number }>(
       'SELECT id,app_id,messages,updated_at FROM app_builds ORDER BY updated_at DESC LIMIT 5',
     )
@@ -209,7 +210,7 @@ export async function appsApi(
           code: settings['model.code'],
           embedding: settings['model.embedding'],
         },
-        defaults: { text: DEFAULTS['model.text'], code: DEFAULTS['model.code'], embedding: DEFAULTS['model.embedding'] },
+        defaults: { text: fallback['model.text'], code: fallback['model.code'], embedding: fallback['model.embedding'] },
       },
       bindings: { loader: !!env.LOADER, ai: !!env.AI, vectorize: !!env.VECTORIZE, queue: !!env.APP_EVENTS },
       builds: builds.map((b) => {

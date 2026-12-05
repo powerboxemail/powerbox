@@ -52,6 +52,11 @@ export type EditionApps = {
   templates?: readonly Template[]
   /** Added to the app builder's reference, after core's guide. */
   guide?: string
+  /**
+   * Workers AI models to use when a workspace hasn't picked its own, in
+   * place of core's: `text` for apps, `code` for the app builder.
+   */
+  models?: { text?: string; code?: string }
 }
 
 /** A signed-in request to one of the edition's own endpoints. */
