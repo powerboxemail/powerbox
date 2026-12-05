@@ -341,6 +341,13 @@ test('signals, links, search labels and template helpers', () => {
     { brands: ['amazon'] },
   )
   assert.ok(risk.score >= 6, risk.reasons.join(' '))
+  const plain = { from: { address: 'abu@gmail.example', name: 'Abu' }, replyTo: null, links: [], attachments: [], signals: { spf: 'none', dkim: 'pass', dmarc: 'pass', replyToMismatch: false } }
+  const phish = assess({ ...plain, subject: 'Verification', text: 'Please share you bank login credentials. So we can verify you' } as never, {})
+  assert.ok(phish.score >= 3, 'a request for sign-in details is flagged')
+  for (const text of ['Please send us your password to keep your account.', 'Reply with the one-time code we just sent you.', 'Confirm your card number and CVV below.'])
+    assert.ok(assess({ ...plain, subject: 'Hi', text } as never, {}).score >= 3, text)
+  for (const text of ['Your verification code is 482913. Enter this code to sign in.', 'Never share your password with anyone.', 'Use your login credentials to sign in to the portal.'])
+    assert.equal(assess({ ...plain, subject: 'Sign in', text } as never, {}).score, 0, text)
   assert.deepEqual(parseJson('Sure! ```json\n{"a": [1, "}"]}\n``` done'), { a: [1, '}'] })
   assert.deepEqual(parseJson('<think>{"no": 1}</think> {"yes": true}'), { yes: true })
   assert.ok(changeRatio('one two three four', 'one two three four') === 0)

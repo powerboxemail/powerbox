@@ -132,6 +132,18 @@ function CodeChip({
 }
 
 /** A saved builder message. */
+/** A load problem as the owner reads it: no repeated prefix, syntax errors in words. */
+export function reason(problem: string) {
+  const text = problem.replace(/^The code didn’t load:\s*/, '')
+  if (
+    /^(Invalid or unexpected token|Unexpected (end of input|token.*)|missing \) .*|Unterminated .*)$/i.test(
+      text,
+    )
+  )
+    return `the code has a syntax error (${text}).`
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
+
 export function ChatMessage({
   message,
   code,
@@ -157,8 +169,8 @@ export function ChatMessage({
     <li className="chatTurn">
       {message.fix && (
         <p className="turnStatus" data-tone="warn">
-          <Wrench size={14} aria-hidden="true" /> It didn’t load at first:{' '}
-          {message.fix}
+          <Wrench size={14} aria-hidden="true" /> Fixed the first try, which
+          didn’t run: {reason(message.fix)}
         </p>
       )}
       <div className="chatMessage" data-role="assistant">
@@ -169,7 +181,7 @@ export function ChatMessage({
       )}
       {problem && (
         <div className="turnEnd" data-tone="warn">
-          <span>It doesn’t load yet: {problem}</span>
+          <span>This version doesn’t run: {reason(problem)}</span>
           <Button className="ghost small" onClick={onFix}>
             <Wrench size={14} /> Fix it
           </Button>

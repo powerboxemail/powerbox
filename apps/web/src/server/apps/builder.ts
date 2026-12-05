@@ -13,6 +13,10 @@ import { allTemplates, runtimeTag } from './extensions'
 import { normalizeSettings, openSettings, parseManifest, scopeSql, type AppSpec, type Autopilot } from './store'
 
 export const MAX_CODE = 200_000
+/** A builder reply's room: the model's thinking, its message and a whole app. */
+const BUILDER_TOKENS = 32_768
+const CUT_OFF = 'The reply ran out of room before the code ended.'
+const CUT_SHORT = 'The builder ran out of room before it answered. Ask for a smaller step.'
 
 export async function codeHash(text: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -310,6 +314,7 @@ export async function streamTurn(
 
   const ask = async (messages: ChatMessage[]) => {
     const usage = { tokens: 0 }
+    let cut = false
     const reply = new ReplyParser((part, text) => {
       if (part === 'code' && reply.code === text) emit({ type: 'phase', phase: 'coding' })
       if (part === 'message' && reply.message === text) emit({ type: 'phase', phase: 'replying' })
@@ -317,16 +322,19 @@ export async function streamTurn(
     })
     emit({ type: 'phase', phase: 'thinking' })
     try {
-      for await (const chunk of chatStream(rt.env, model, { system, messages, maxTokens: 8192, temperature: 0.2 }, usage)) {
+      for await (const chunk of chatStream(rt.env, model, { system, messages, maxTokens: BUILDER_TOKENS, temperature: 0.2 }, usage)) {
         if (!live()) return null
         if (chunk.reasoning) emit({ type: 'thinking', text: chunk.reasoning })
         if (chunk.text) reply.push(chunk.text)
+        if (chunk.cut) cut = true
       }
     } finally {
       await countUsage(rt.db, 'builder', { tokens: usage.tokens })
     }
     reply.end()
-    return reply
+    // Out of room before it said anything: nothing to show or fix.
+    if (cut && !reply.message && reply.code === null) throw new Problem(502, CUT_SHORT)
+    return Object.assign(reply, { cut })
   }
   const check = async (code: string) => {
     emit({ type: 'phase', phase: 'checking' })
@@ -348,7 +356,8 @@ export async function streamTurn(
     fix: null,
   }
   if (!first.code) return result
-  Object.assign(result, await check(first.code))
+  // Code that stopped at the token limit can't load, whatever the parser says.
+  Object.assign(result, first.cut ? { manifest: null, problem: CUT_OFF } : await check(first.code))
   if (!result.problem || !live()) return result
 
   // One automatic fix, counted like any other builder call.
@@ -364,13 +373,15 @@ export async function streamTurn(
     { role: 'assistant', content: `${first.message}\n\n\`\`\`js\n${first.code}\n\`\`\`` },
     {
       role: 'user',
-      content: `That code didn’t load: ${problem}\nFix it. Answer with one short sentence, then the whole fixed module, then the Next line.`,
+      content: first.cut
+        ? 'Your answer was cut off before the module ended. Write the whole module again from the first line, complete, and make it shorter: fewer comments, shared helpers, no repeated code. Answer with one short sentence, then the module, then the Next line.'
+        : `That code didn’t load: ${problem}\nFix it. Answer with one short sentence, then the whole fixed module, then the Next line.`,
     },
   ])
   if (!second?.code) return result
   result.fix = { problem, message: second.message || 'Fixed it.' }
   result.code = second.code
   if (second.next.length) result.next = second.next
-  Object.assign(result, await check(second.code))
+  Object.assign(result, second.cut ? { manifest: null, problem: CUT_OFF } : await check(second.code))
   return result
 }

@@ -94,7 +94,7 @@ A handler returns one effect, an array of effects, or nothing. Thrown errors are
 ## `pb`
 
 - `pb.app` (`{ id, name, mode, settings, addresses }`), `pb.settings`, `pb.now`, `pb.timezone`, `pb.log(...values)`.
-- `pb.ai.text(promptOrRequest, options?)` returns a string. `pb.ai.json(...)` returns parsed JSON. A request is
+- `pb.ai.text(promptOrRequest, options?)` returns a string. On reasoning models `maxTokens` covers the thinking too, so leave room (a few hundred tokens at least). `pb.ai.json(...)` returns parsed JSON. A request is
   `{ system?, prompt?, messages?, maxTokens?, temperature? }`. `pb.ai.classify(text, labels, instructions?)` returns `{ label, confidence }`.
 - `pb.knowledge.search(query, limit = 5)` returns `[{ text, source, score }]`.
 - `pb.memory.list()` returns `[{ id, fact }]`: lessons the owner taught the app, including ones learned from their edits to its drafts. `pb.memory.add(fact)`.

@@ -8,10 +8,17 @@ export class AiUnavailable extends Problem {
 }
 
 type ChatOutput = {
-  choices?: { message?: { content?: string | null; reasoning_content?: string | null } }[]
+  choices?: { message?: { content?: string | null; reasoning_content?: string | null }; finish_reason?: string | null }[]
   response?: string | object
   usage?: { total_tokens?: number }
 }
+
+/** The most a pb.ai call may ask for. */
+const MAX_ANSWER_TOKENS = 8192
+/** Extra tokens for a reasoning model that ran out while thinking. */
+const THINKING_ROOM = 2048
+/** The most one streamed call may ask for: a whole app, after the thinking. */
+const MAX_STREAM_TOKENS = 65_536
 
 const stripThinking = (text: string) => text.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
 
@@ -31,31 +38,51 @@ export async function chat(env: Settings, model: string, request: AiRequest) {
   if (!env.AI) throw new AiUnavailable()
   const inputs: Record<string, unknown> = {
     messages: messagesOf(request),
-    max_tokens: Math.max(16, Math.min(8192, request.maxTokens ?? 1024)),
+    max_tokens: Math.max(16, Math.min(MAX_ANSWER_TOKENS, request.maxTokens ?? 1024)),
     temperature: Math.max(0, Math.min(2, request.temperature ?? 0.4)),
   }
   if (request.json) inputs.response_format = { type: 'json_object' }
   if (/glm-5/.test(model)) inputs.reasoning_effort = 'low'
-  let out: ChatOutput
-  try {
-    out = (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
-  } catch (error) {
-    // Not every model takes JSON mode; the prompt still asks for JSON.
-    if (request.json && /response_format|json/i.test(String(error))) {
-      delete inputs.response_format
-      out = (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
-    } else throw new Problem(502, 'Workers AI failed: ' + String(error instanceof Error ? error.message : error).slice(0, 200))
+  const run = async () => {
+    try {
+      return (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
+    } catch (error) {
+      // Not every model takes JSON mode; the prompt still asks for JSON.
+      if (request.json && inputs.response_format && /response_format|json/i.test(String(error))) {
+        delete inputs.response_format
+        return (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
+      }
+      throw new Problem(502, 'Workers AI failed: ' + String(error instanceof Error ? error.message : error).slice(0, 200))
+    }
   }
-  const text =
-    out.choices?.[0]?.message?.content ??
-    (typeof out.response === 'string' ? out.response : out.response ? JSON.stringify(out.response) : '')
-  return { text: stripThinking(text ?? ''), tokens: out.usage?.total_tokens ?? 0 }
+  const textOf = (out: ChatOutput) =>
+    stripThinking(
+      out.choices?.[0]?.message?.content ??
+        (typeof out.response === 'string' ? out.response : out.response ? JSON.stringify(out.response) : ''),
+    )
+  let out = await run()
+  let tokens = out.usage?.total_tokens ?? 0
+  // Reasoning models count their thinking in max_tokens, so a small limit
+  // can run out before the answer starts. Give it room to answer once.
+  if (!textOf(out) && out.choices?.[0]?.finish_reason === 'length' && (inputs.max_tokens as number) < MAX_ANSWER_TOKENS) {
+    inputs.max_tokens = Math.min(MAX_ANSWER_TOKENS, (inputs.max_tokens as number) + THINKING_ROOM)
+    out = await run()
+    tokens += out.usage?.total_tokens ?? 0
+  }
+  const text = textOf(out)
+  if (!text && out.choices?.[0]?.finish_reason === 'length')
+    throw new Problem(502, 'The model used up maxTokens before it answered. Ask for more tokens.')
+  return { text, tokens }
 }
 
-export type StreamChunk = { reasoning?: string; text?: string }
+/** `cut` is set once, when the model stopped at the token limit. */
+export type StreamChunk = { reasoning?: string; text?: string; cut?: true }
 
 type StreamOutput = ChatOutput & {
-  choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null } }[]
+  choices?: {
+    delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }
+    finish_reason?: string | null
+  }[]
 }
 
 /**
@@ -71,7 +98,7 @@ export async function* chatStream(
   if (!env.AI) throw new AiUnavailable()
   const inputs: Record<string, unknown> = {
     messages: messagesOf(request),
-    max_tokens: Math.max(16, Math.min(8192, request.maxTokens ?? 1024)),
+    max_tokens: Math.max(16, Math.min(MAX_STREAM_TOKENS, request.maxTokens ?? 1024)),
     temperature: Math.max(0, Math.min(2, request.temperature ?? 0.4)),
     stream: true,
   }
@@ -115,6 +142,7 @@ export async function* chatStream(
     held = ''
   }
   let buffer = ''
+  let cut = false
   try {
     read: for (;;) {
       const { value, done } = await reader.read()
@@ -142,9 +170,11 @@ export async function* chatStream(
         if (reasoning) yield { reasoning }
         const text = delta?.content ?? (typeof chunk.response === 'string' ? chunk.response : '')
         if (text) yield* split(text)
+        if (chunk.choices?.[0]?.finish_reason === 'length') cut = true
       }
     }
     if (held) yield thinking ? { reasoning: held } : { text: held }
+    if (cut) yield { cut: true }
   } finally {
     await reader.cancel().catch(() => {})
   }
