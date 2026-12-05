@@ -115,7 +115,14 @@ test('production Worker sessions protect address, mail, draft and attachment ope
       .map((c) => c.split(';')[0])
       .join('; ')
     assert.ok(cookie)
-    assert.equal((await req('session')).status, 200)
+    const signedIn = await req('session')
+    assert.equal(signedIn.status, 200)
+    // Apps are off unless APPS is on: the session says so, and their
+    // endpoints don't exist.
+    assert.equal((await signedIn.json()).apps, false)
+    for (const path of ['apps', 'app/commands', 'notifications', 'builder'])
+      assert.equal((await req(path)).status, 404, path)
+    assert.equal((await req('app/install', { id: 'scam-shield' })).status, 404)
     assert.equal((await req('edition/screens')).status, 404)
     assert.equal(
       (await req('edition/screens', {}, { origin: 'https://evil.example' }))

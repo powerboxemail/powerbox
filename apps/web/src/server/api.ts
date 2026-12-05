@@ -89,6 +89,7 @@ import type { Mail } from '../model'
 import { appsApi, uploadSource } from './apps/routes'
 import { appsRuntime } from './apps/runtime'
 import { beforeSend, wants } from './apps/dispatch'
+import { appsEnabled } from './apps/enabled'
 
 const draftSchema = z.object({
   id: z.uuid(),
@@ -172,6 +173,7 @@ async function dispatch(
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
     checkRole(await edition.identity(request, env), request)
+    if (!(await appsEnabled(env))) throw new Problem(404, 'Unknown action.')
     return uploadSource(appsRuntime(env, ctx), request)
   }
   if (!get) {
@@ -210,8 +212,14 @@ async function dispatch(
   checkRole(actor, request)
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
+  const appsOn = await appsEnabled(env)
   if (path.startsWith('/api/edition/')) {
-    const handled = await edition.api?.(request, { env, actor, apps })
+    const handled = await edition.api?.(request, {
+      env,
+      actor,
+      apps,
+      appsEnabled: appsOn,
+    })
     if (handled) return handled
     throw new Problem(404, 'Unknown action.')
   }
@@ -343,6 +351,7 @@ async function dispatch(
       ),
       cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
       mainAccount: main,
+      apps: appsOn,
     })
   }
   if (path === '/api/favicon' && get) {
@@ -1134,7 +1143,7 @@ async function dispatch(
     }
     const draft = await getDraft(db, actor.email, input.id)
     const owner = await accountForAddress(db, env, draft.from.toLowerCase())
-    if (!input.force) {
+    if (!input.force && appsOn) {
       const warnings = await beforeSend(apps, actor.email, input.id).catch(
         () => [],
       )
@@ -1157,7 +1166,7 @@ async function dispatch(
       input.id,
       transportFor(env, owner),
     )
-    if (await wants(apps, 'mail.sent', input.id).catch(() => false))
+    if (appsOn && (await wants(apps, 'mail.sent', input.id).catch(() => false)))
       await apps
         .enqueue({ type: 'mail.sent', messageId: input.id, draftId: input.id })
         .catch(() => console.error('powerbox could not queue mail.sent'))
@@ -1173,9 +1182,10 @@ async function dispatch(
     })
   }
   if (
-    path.startsWith('/api/app') ||
-    path.startsWith('/api/builder') ||
-    path.startsWith('/api/notifications')
+    appsOn &&
+    (path.startsWith('/api/app') ||
+      path.startsWith('/api/builder') ||
+      path.startsWith('/api/notifications'))
   ) {
     const builder = path === '/api/builder' && !get
     const handled = await appsApi(apps, request, {

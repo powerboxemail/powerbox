@@ -150,6 +150,8 @@ export type Session = {
    * main account. Without one, domains connect only through added accounts.
    */
   mainAccount: boolean
+  /** Whether apps are on for this workspace. Off, nothing of theirs shows. */
+  apps: boolean
 }
 export type Upload = { id: string; name: string; type: string; size: number }
 export type Draft = {

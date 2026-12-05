@@ -38,6 +38,11 @@ export type Template = {
 
 /** What an edition adds to Powerapps. Every part is optional. */
 export type EditionApps = {
+  /**
+   * Whether apps are on for a workspace. Without this, they're on only when
+   * the Worker's `APPS` variable is `on`. See `appsEnabled`.
+   */
+  enabled?(env: Settings): boolean | Promise<boolean>
   /** Permissions apps may ask for besides core's, like `ui.views`. */
   permissions?: readonly string[]
   /**
@@ -64,6 +69,8 @@ export type EditionRequest = {
   env: Settings
   actor: Actor
   apps: AppsRuntime
+  /** Whether apps are on for this workspace. Off, the edition shows none of theirs. */
+  appsEnabled: boolean
 }
 
 /**

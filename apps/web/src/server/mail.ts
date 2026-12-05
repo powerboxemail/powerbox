@@ -13,6 +13,7 @@ import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
 import { finishGate, runGate, type GateDecision } from './apps/dispatch'
 import type { AppsRuntime } from './apps/runner'
 import { appsRuntime } from './apps/runtime'
+import { appsEnabled } from './apps/enabled'
 import { isBlocked, isMuted, wakeSnoozed } from './actions'
 
 const parserOptions = {
@@ -196,7 +197,7 @@ export async function receive(
     env,
     { from: event.from, to: event.to, raw },
     HOME,
-    appsRuntime(env, ctx),
+    (await appsEnabled(env)) ? appsRuntime(env, ctx) : undefined,
   )
   if (result.reject) event.setReject(result.reject)
 }
