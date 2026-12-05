@@ -339,11 +339,14 @@ export const summarize = (o: Outcome) => ({ type: o.effect.type, status: o.statu
 const PANEL_TTL_MS = 10 * 60_000
 
 /** Cards apps show beside a conversation, cached briefly per message. */
+/** Who a panel group is from, as the reader shows it. */
+const about = (spec: AppSpec) => ({ app: spec.id, name: spec.name, icon: spec.manifest.icon ?? null, gate: !!spec.manifest.gate })
+
 export async function panelCards(rt: AppsRuntime, messageId: string) {
   const [row] = await rt.db.all<{ address: string }>('SELECT address FROM messages WHERE id=?', messageId)
   if (!row) throw new Problem(404, 'Message unavailable.')
   const { apps, settings } = await appsFor(rt, 'panel', row.address)
-  const out: { app: string; name: string; cards: Card[]; error: string | null }[] = []
+  const out: { app: string; name: string; icon: string | null; gate: boolean; cards: Card[]; error: string | null }[] = []
   await Promise.all(
     apps.map(async (spec) => {
       const [cached] = await rt.db.all<{ cards: string; hash: string; at: number }>(
@@ -353,7 +356,7 @@ export async function panelCards(rt: AppsRuntime, messageId: string) {
       )
       if (cached && cached.hash === spec.hash && Date.now() - cached.at < PANEL_TTL_MS) {
         const cards = JSON.parse(cached.cards) as Card[]
-        if (cards.length) out.push({ app: spec.id, name: spec.name, cards, error: null })
+        if (cards.length) out.push({ ...about(spec), cards, error: null })
         return
       }
       const mail = await mailFor(rt, spec, messageId)
@@ -370,7 +373,7 @@ export async function panelCards(rt: AppsRuntime, messageId: string) {
         Date.now(),
       )
       if (applied.cards.length || result.error)
-        out.push({ app: spec.id, name: spec.name, cards: applied.cards, error: result.error ?? null })
+        out.push({ ...about(spec), cards: applied.cards, error: result.error ?? null })
     }),
   )
   return out.sort((a, b) => a.name.localeCompare(b.name))

@@ -56,8 +56,9 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clientEdition from '#edition/client'
 import { LIST_PAGE_SIZE, type Mail } from '../model'
-import type { AppCommand, Card, Outcome, PanelGroup } from '../apps-model'
+import type { AppCommand, Card, Outcome } from '../apps-model'
 import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/apps'
+import { inScope, MessageApps, MessageCommands } from '../ui/message-apps'
 import {
   attachmentsOf,
   fileSize,
@@ -162,7 +163,6 @@ function Reader() {
       ]),
   )
   const inline = useInlineDraft(thread)
-  const [panel, setPanel] = useState<PanelGroup[]>([])
   const [commands, setCommands] = useState<AppCommand[]>([])
   const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
   const [result, setResult] = useState<{
@@ -189,48 +189,15 @@ function Reader() {
     )
   }, [thread, folder, latestId, latestAddress, latestSubject])
   useEffect(() => () => setOpenConversation(null), [])
-  // Apps whose cards the edition shows in its own way, for this message.
-  const [hidden, setHidden] = useState<{
-    message: string
-    apps: ReadonlySet<string>
-  } | null>(null)
-  const hide = useCallback(
-    (apps: readonly string[]) => {
-      if (latestId) setHidden({ message: latestId, apps: new Set(apps) })
-    },
-    [latestId],
-  )
-  const shownPanel =
-    hidden && hidden.message === latestId
-      ? panel.filter((g) => !hidden.apps.has(g.app))
-      : panel
+  // Message commands, offered on each open message whose address the app sees.
   useEffect(() => {
-    if (!latestId) return
     let live = true
-    setPanel([])
-    api<{ items: PanelGroup[] }>(
-      'app/panel?' + new URLSearchParams({ message: latestId }),
-    ).then(
-      (r) => live && setPanel(r.items),
-      () => {},
-    )
     api<{ items: AppCommand[]; knowledge: { id: string; name: string }[] }>(
       'app/commands',
     ).then(
       (r) => {
         if (!live) return
-        setCommands(
-          r.items.filter(
-            (c) =>
-              c.context === 'message' &&
-              c.addresses.some(
-                (s) =>
-                  s === '*' ||
-                  s === latestAddress ||
-                  (s.startsWith('@') && !!latestAddress?.endsWith(s)),
-              ),
-          ),
-        )
+        setCommands(r.items.filter((c) => c.context === 'message'))
         setTeachable(r.knowledge)
       },
       () => {},
@@ -238,7 +205,18 @@ function Reader() {
     return () => {
       live = false
     }
-  }, [latestId, latestAddress])
+  }, [thread])
+  const runCommand = async (c: AppCommand, messageId: string) => {
+    const out = await api<{
+      cards: Card[]
+      outcomes: Outcome[]
+      error: string | null
+    }>('app/command', { id: c.app, command: c.id, messageId }).catch(
+      (e: Error) => ({ cards: [], outcomes: [], error: e.message }),
+    )
+    setResult({ title: c.label, ...out })
+    await router.invalidate()
+  }
   const labels = [...new Set(messages.flatMap((m) => m.labels ?? []))]
   // Names for addresses, from who wrote in this conversation.
   const mine = new Set(session.addresses.map((a) => a.toLowerCase()))
@@ -514,85 +492,41 @@ function Reader() {
               fill={conversation.starred ? 'currentColor' : 'none'}
             />
           </Button>
-          {(commands.length > 0 || teachable.length > 0) && (
+          {teachable.length > 0 && (
             <Menu
               onAction={async (value) => {
-                const [kind, app, command] = String(value).split(':')
-                if (kind === 'teach') {
-                  await api('app/source', {
-                    id: app,
-                    kind: 'thread',
-                    url: thread,
-                  })
-                  toast(
-                    'Added to ' +
-                      (teachable.find((t) => t.id === app)?.name ?? 'the app') +
-                      '’s knowledge',
-                    { type: 'success' },
-                  )
-                  return
-                }
-                const c = commands.find(
-                  (x) => x.app === app && x.id === command,
-                )
-                const out = await api<{
-                  cards: Card[]
-                  outcomes: Outcome[]
-                  error: string | null
-                }>('app/command', {
+                const app = String(value)
+                await api('app/source', {
                   id: app,
-                  command,
-                  messageId: latest!.id,
-                }).catch((e: Error) => ({
-                  cards: [],
-                  outcomes: [],
-                  error: e.message,
-                }))
-                setResult({ title: c?.label ?? 'App command', ...out })
-                await router.invalidate()
+                  kind: 'thread',
+                  url: thread,
+                })
+                toast(
+                  'Added to ' +
+                    (teachable.find((t) => t.id === app)?.name ?? 'the app') +
+                    '’s knowledge',
+                  { type: 'success' },
+                )
               }}
             >
               <MenuTrigger
                 className="button ghost icon"
-                aria-label="Apps"
-                title="Apps"
+                aria-label="Teach an app"
+                title="Teach an app"
               >
                 <Blocks size={19} />
               </MenuTrigger>
               <MenuContent className="menu">
-                {commands.length > 0 && (
-                  <MenuGroup>
-                    <MenuGroupLabel className="menuLabel">
-                      Commands
-                    </MenuGroupLabel>
-                    {commands.map((c) => (
-                      <MenuItem
-                        key={c.app + c.id}
-                        value={'run:' + c.app + ':' + c.id}
-                      >
-                        <span className="menuText">
-                          {c.label}
-                          <small>{c.appName}</small>
-                        </span>
-                      </MenuItem>
-                    ))}
-                  </MenuGroup>
-                )}
-                {commands.length > 0 && teachable.length > 0 && (
-                  <MenuSeparator />
-                )}
-                {teachable.length > 0 && (
-                  <MenuGroup>
-                    <MenuGroupLabel className="menuLabel">
-                      Teach an app this conversation
-                    </MenuGroupLabel>
-                    {teachable.map((t) => (
-                      <MenuItem key={t.id} value={'teach:' + t.id}>
-                        <span className="menuText">{t.name}</span>
-                      </MenuItem>
-                    ))}
-                  </MenuGroup>
-                )}
+                <MenuGroup>
+                  <MenuGroupLabel className="menuLabel">
+                    Teach an app this conversation
+                  </MenuGroupLabel>
+                  {teachable.map((t) => (
+                    <MenuItem key={t.id} value={t.id}>
+                      <span className="menuText">{t.name}</span>
+                    </MenuItem>
+                  ))}
+                </MenuGroup>
               </MenuContent>
             </Menu>
           )}
@@ -826,6 +760,14 @@ function Reader() {
                           <Reply size={16} />
                         </Button>
                       )}
+                      <MessageCommands
+                        commands={commands.filter((c) =>
+                          inScope(c.addresses, m.address),
+                        )}
+                        name={name}
+                        disabled={busy}
+                        onRun={(c) => void run(() => runCommand(c, m.id))}
+                      />
                       <MenuTrigger
                         controller={menu}
                         payload={subject}
@@ -947,6 +889,7 @@ function Reader() {
                       })}
                     </div>
                   )}
+                  <MessageApps message={m.id} />
                 </section>
               ) : (
                 <MenuContextTrigger
@@ -983,29 +926,6 @@ function Reader() {
         })}
         {inline && !inlineAfter && (
           <InlineCompose key={inline.id} id={inline.id} session={session} />
-        )}
-        {shownPanel.length > 0 && (
-          <section className="appPanel" aria-label="From your apps">
-            {shownPanel.map((g) => (
-              <div key={g.app} className="appPanelGroup">
-                <h2>{g.name}</h2>
-                {g.error ? (
-                  <p className="hint">
-                    {g.name} couldn’t run: {g.error}
-                  </p>
-                ) : (
-                  g.cards.map((c, i) => <CardView key={i} card={c} />)
-                )}
-              </div>
-            ))}
-          </section>
-        )}
-        {clientEdition.ConversationPanel && latestId && (
-          <clientEdition.ConversationPanel
-            key={latestId}
-            message={latestId}
-            hide={hide}
-          />
         )}
       </div>
       <Menu

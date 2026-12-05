@@ -60,9 +60,9 @@ export type ClientEdition = {
   /** Pages under `/x/`, given the rest of the path. */
   Page?: ComponentType<{ path: string }>
   /**
-   * Below a conversation, after the cards apps show there. `message` is the
-   * newest message's id. `hide` takes the ids of apps whose cards it shows
-   * in its own way, so they don't show twice.
+   * Inside each open message of a conversation, after the cards apps show
+   * for it. `message` is that message's id. `hide` takes the ids of apps
+   * whose cards it shows in its own way, so they don't show twice.
    */
   ConversationPanel?: ComponentType<{
     message: string
