@@ -55,8 +55,9 @@ function summary(row: AppRow, stats?: { events: number; ai_calls: number; applie
   const { manifest } = codeOf(row)
   return {
     id: row.id,
-    name: row.name,
-    description: row.description,
+    // A built-in app reads as its current version does, not as it did when installed.
+    name: row.template ? manifest.name : row.name,
+    description: row.template ? manifest.description : row.description,
     icon: manifest.icon ?? null,
     template: row.template,
     version: row.version,

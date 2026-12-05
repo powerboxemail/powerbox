@@ -13,7 +13,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../mail-api'
 import {
   EVENT_TEXT,
+  modesFor,
   permissionText,
+  startMode,
   type AppDetail,
   type BuildSession,
   type Manifest,
@@ -303,6 +305,10 @@ function BuilderPage() {
   }
 
   const manifest = state.manifest
+  // A new app starts where it makes sense for what it does.
+  useEffect(() => {
+    if (manifest && !modesFor(manifest).includes(mode)) setMode(startMode(manifest))
+  }, [manifest])
   const latestChange = state.messages.findLastIndex((m) => m.changed)
   const ready = !streaming && !!manifest && !state.problem && code === (state.code ?? '')
   const newPermissions = app && manifest ? manifest.permissions.filter((p) => !app.requested.includes(p)) : []
@@ -321,7 +327,7 @@ function BuilderPage() {
           </Link>
           <div className="domainTitle">
             <h1>{app ? `Change ${app.name}` : 'Build an app'}</h1>
-            <small>Describe what you want. powerbox writes, checks and tests the app with Workers AI.</small>
+            <small>Describe what you want. powerbox writes the app, checks it runs and tests it on your mail.</small>
           </div>
         </div>
       </header>
@@ -475,7 +481,7 @@ function BuilderPage() {
               {!app && (
                 <>
                   <AddressPicker session={session} value={addresses} onChange={setAddresses} />
-                  <ModePicker label="Start in" value={mode} onChange={setMode} />
+                  <ModePicker label="Start in" value={mode} onChange={setMode} app={manifest} />
                 </>
               )}
               <div>

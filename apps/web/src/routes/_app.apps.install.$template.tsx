@@ -3,7 +3,7 @@ import { Button } from '@ui-sdk/react/button'
 import { ArrowLeft, Globe, KeyRound, Mail, Settings2, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../mail-api'
-import { EVENT_TEXT, type AppDetail, type AppsOverview, type Mode, type Permission } from '../apps-model'
+import { EVENT_TEXT, modesFor, startMode, type AppDetail, type AppsOverview, type Mode, type Permission } from '../apps-model'
 import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, SettingsForm } from '../ui/apps'
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
@@ -29,7 +29,7 @@ function InstallPage() {
   const [granted, setGranted] = useState<Permission[]>(template.permissions)
   const [addresses, setAddresses] = useState<string[]>(['*'])
   const [settings, setSettings] = useState<Record<string, unknown>>(defaultsOf(template.settings))
-  const [mode, setMode] = useState<Mode>('dry-run')
+  const [mode, setMode] = useState<Mode>(() => startMode(template))
   const [busy, setBusy] = useState(false)
   const install = async () => {
     setBusy(true)
@@ -79,7 +79,7 @@ function InstallPage() {
           <h2>
             <KeyRound size={18} /> Permissions
           </h2>
-          <p className="hint">Untick anything you don’t want it to do. It can’t do anything else.</p>
+          <p className="hint">Turn off anything you don’t want it to do. It can’t do anything you haven’t allowed.</p>
           <PermissionPicker requested={template.permissions} granted={granted} onChange={setGranted} />
           {template.network.length > 0 && (
             <p className="hint">
@@ -103,8 +103,10 @@ function InstallPage() {
           </section>
         )}
         <section className="card">
-          <ModePicker label="Start in" value={mode} onChange={setMode} />
-          <p className="hint">Dry run is a safe start: check its Activity tab, then switch it on.</p>
+          <ModePicker label="Start in" value={mode} onChange={setMode} app={template} />
+          {modesFor(template).includes('dry-run') && (
+            <p className="hint">Test only is a safe start: see what it would do in its Activity tab, then turn it on.</p>
+          )}
           <div>
             <Button
               type="submit"

@@ -6,7 +6,7 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { Blocks, ChevronRight, MessageSquareCode, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../mail-api'
-import { MODE_TEXT, type AppsOverview, type TemplateSummary } from '../apps-model'
+import { appsCopy, modeText, type AppsOverview, type TemplateSummary } from '../apps-model'
 import { scopeText } from '../ui/apps'
 import { AppIcon } from '../ui/app-icon'
 import { ago } from '../ui/data'
@@ -158,7 +158,7 @@ function AppsPage() {
             <div>
               <h2>Your apps</h2>
               <p className="hint">
-                Each runs in its own sandboxed Worker on your Cloudflare account, and only does what you allow.
+                {appsCopy.runtime}
               </p>
             </div>
             {admin && overview.apps.length > 0 && (
@@ -202,8 +202,11 @@ function AppsPage() {
                           Failing
                         </span>
                       )}
-                      <span className="status" data-state={paused || a.mode === 'off' ? undefined : 'ready'}>
-                        {paused ? 'Paused' : MODE_TEXT[a.mode].label}
+                      <span
+                        className="status"
+                        data-state={paused || a.mode === 'off' || a.mode === 'dry-run' ? undefined : 'ready'}
+                      >
+                        {paused ? 'Paused' : modeText(a.mode, a).label}
                       </span>
                     </span>
                     <ChevronRight size={18} className="appRowChevron" aria-hidden="true" />
@@ -274,7 +277,7 @@ function AppsPage() {
         <section className="appsDiscover">
           <div>
             <h2>Add an app</h2>
-            <p className="hint">Ready-made apps you can try in Dry run first, so nothing changes until you’re happy.</p>
+            <p className="hint">Ready-made apps. Most start in Test only, so nothing changes until you’re happy.</p>
           </div>
           <ul className="gallery">
             {gallery.map((t) => (

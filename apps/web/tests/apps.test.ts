@@ -424,3 +424,37 @@ test('on the Workers Free plan (no Worker Loader) mail still arrives and apps st
     h.file.close()
   }
 })
+
+test('apps offer only the modes that mean something, and settings keep old values through a new field type', async () => {
+  const { modesFor, modeText, startMode } = await import('../src/apps-model')
+  const { normalizeSettings } = await import('../src/server/apps/store')
+  const sender = { requested: ['mail.read', 'mail.send'] as never, events: ['mail.received'] as never }
+  const organizer = { requested: ['mail.organize'] as never, events: ['mail.received'] as never }
+  const panel = { requested: ['mail.read'] as never, events: ['panel', 'command'] as never }
+  assert.deepEqual(modesFor(sender), ['off', 'dry-run', 'draft', 'autopilot'])
+  assert.deepEqual(modesFor(organizer), ['off', 'dry-run', 'autopilot'])
+  assert.deepEqual(modesFor(panel), ['off', 'autopilot'])
+  assert.equal(modeText('autopilot', sender).label, 'Autopilot')
+  assert.equal(modeText('autopilot', organizer).label, 'On')
+  assert.equal(modeText('dry-run', organizer).label, 'Test only')
+  assert.equal(startMode(organizer), 'dry-run')
+  assert.equal(startMode(panel), 'autopilot')
+
+  // Scam Shield's strictness was a number; the stored 6 is still Balanced.
+  const field = { key: 'quarantineAt', label: 'How strict', type: 'select', default: '6', options: [{ value: '8', label: 'Relaxed' }, { value: '6', label: 'Balanced' }, { value: '4', label: 'Strict' }] }
+  const out = await normalizeSettings({} as never, 'scam-shield', [field] as never, { quarantineAt: 4 }, {})
+  assert.equal(out.quarantineAt, '4')
+})
+
+test('a built-in app reads as its current version, not as it did when installed', async () => {
+  const h = setup()
+  try {
+    await call(h.rt, 'app/install', { template: 'scam-shield', granted: [], mode: 'off' })
+    await h.db.run("UPDATE apps SET name='Old name', description='Old description' WHERE id='scam-shield'")
+    const app = await call<{ name: string; description: string }>(h.rt, 'app?id=scam-shield')
+    assert.equal(app.name, 'Scam Shield')
+    assert.match(app.description, /passwords or codes/)
+  } finally {
+    h.file.close()
+  }
+})

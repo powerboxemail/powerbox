@@ -207,7 +207,8 @@ export async function normalizeSettings(
         .slice(0, 200)
         .map((x) => x.slice(0, 300))
     else if (f.type === 'select')
-      v = f.options?.some((o) => o.value === v) ? v : (f.default ?? f.options?.[0]?.value ?? null)
+      // Values stored before a field became a choice (a number, say) still match.
+      v = f.options?.find((o) => o.value === String(v))?.value ?? f.default ?? f.options?.[0]?.value ?? null
     else v = v === undefined || v === null ? null : String(v).slice(0, f.type === 'textarea' ? 8000 : 500)
     if (f.required && (v === null || v === '' || (Array.isArray(v) && !v.length)) && has)
       throw new Problem(400, `${f.label} is required.`)

@@ -70,7 +70,7 @@ test('app setup controls are named, and an agent can configure an app but needs 
       h(PermissionPicker, { requested: autoreply.permissions, granted: granted as never, onChange: setGranted as never }),
       h(AddressPicker, { session, value: addresses, onChange: setAddresses }),
       h(SettingsForm, { fields: autoreply.settings ?? [], values: settings, onChange: setSettings, session }),
-      h(ModePicker, { value: mode as never, onChange: setMode }),
+      h(ModePicker, { value: mode as never, onChange: setMode, app: autoreply }),
     )
   }
 
@@ -89,7 +89,7 @@ test('app setup controls are named, and an agent can configure an app but needs 
         { ref: 'Business name', action: 'setValue', args: ['Acme'] },
         { ref: 'Tone', action: 'setValue', args: ['Formal'] },
         { ref: 'Send replies', action: 'setChecked', args: [false] },
-        { ref: 'Mode', action: 'setValue', args: ['Draft'] },
+        { ref: 'Mode', action: 'setValue', args: ['Drafts'] },
       ],
     })
     assert.equal(configure.ok, true, configure.error?.message)
