@@ -3,7 +3,7 @@ import edition from '#edition'
 import { guide } from '@powerbox/powerapps/bundle'
 import { Problem } from '../access'
 import { countAiCall } from '../limits'
-import { chat } from './ai'
+import { chatStream } from './ai'
 import { config, countUsage } from './config'
 import { applyEffects } from './effects'
 import { loadMailEvents } from './events'
@@ -160,10 +160,12 @@ Rules:
 - Handlers return effects built with pb (pb.label, pb.reply, …). Return [] when there's nothing to do.
 - The owner's addresses: ${owner.addresses.join(', ') || '(none yet)'}. Domains: ${owner.domains.join(', ') || '(none yet)'}.
 
-Answer ONLY with JSON:
-{"message": "what you did or the question you have, in a few friendly sentences of plain text, no Markdown", "code": "the full module source, or null if you are only asking a question or no change is needed"}
+How to answer, in this order:
+1. A few friendly sentences of plain text for the owner: what you did, or the question you have. No Markdown.
+2. Only if you write or change the app: the whole module in one fenced block that starts with \`\`\`js on its own line and ends with \`\`\` on its own line. Never a diff, and no other code blocks.
+3. Last, on its own line: "Next: " and then two or three short things the owner might ask for next, separated by " | ". Write each as the owner would say it, under 60 characters, like "Draft replies instead of sending them".
 
-When you change an existing app, always return the whole module, not a diff. Bump manifest.version when you change behavior.
+When you change an existing app, always return the whole module. Bump manifest.version when you change behavior.
 
 # Reference
 
@@ -174,11 +176,126 @@ ${guide}${edition.apps?.guide ? '\n\n' + edition.apps.guide : ''}
 ${examples}`
 }
 
-/** One builder turn: the conversation so far in, the reply and new code out. */
-export async function buildTurn(
+/** A builder chat message as it's saved, with what the turn did. */
+export type BuildMessage = ChatMessage & {
+  /** The turn changed the code. */
+  changed?: boolean
+  /** It fixed code that didn't load, for this reason. */
+  fix?: string
+  /** What the owner might ask for next. */
+  next?: string[]
+}
+
+export type BuildEvent =
+  | { type: 'phase'; phase: 'thinking' | 'replying' | 'coding' | 'checking' }
+  | { type: 'thinking'; text: string }
+  | { type: 'message'; text: string }
+  | { type: 'code'; text: string }
+  | { type: 'fix'; problem: string }
+
+/**
+ * Splits a streamed answer into its message, code block and Next line,
+ * passing text on as soon as it can't be the start of a marker.
+ */
+export class ReplyParser {
+  part: 'message' | 'code' | 'after' = 'message'
+  message = ''
+  code: string | null = null
+  next: string[] = []
+  private line = ''
+  private sent = 0
+
+  constructor(private out: (part: 'message' | 'code', text: string) => void) {}
+
+  push(text: string) {
+    for (const piece of text.split(/(\n)/)) {
+      if (piece === '\n') this.endLine()
+      else if (piece) {
+        this.line += piece
+        if (!this.marker(this.line)) this.flush()
+      }
+    }
+  }
+
+  end() {
+    if (this.line) this.endLine()
+    this.message = this.message.trim()
+    if (this.code !== null) this.code = this.code.trim()
+    // Some models still answer with the old JSON shape.
+    if (this.code === null && this.message.startsWith('{'))
+      try {
+        const parsed = JSON.parse(this.message) as { message?: unknown; code?: unknown }
+        this.message = String(parsed.message ?? '').trim()
+        if (typeof parsed.code === 'string') this.code = parsed.code.trim()
+      } catch {
+        // Plain text that happens to start with a brace.
+      }
+    // The chat shows plain text, so drop Markdown emphasis models add anyway.
+    this.message = this.message.replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/`([^`\n]+)`/g, '$1').slice(0, 8000)
+    if (this.code !== null && !this.code.includes('export')) this.code = null
+  }
+
+  private marker(line: string) {
+    const start = line.trimStart()
+    if (this.part === 'after') return true
+    if ('```'.startsWith(start) || start.startsWith('```')) return true
+    return this.part === 'message' && 'next:'.startsWith(start.toLowerCase().slice(0, 5))
+  }
+
+  private flush() {
+    const text = this.line.slice(this.sent)
+    if (!text || this.part === 'after') return
+    this.sent = this.line.length
+    if (this.part === 'message') this.message += text
+    else this.code += text
+    this.out(this.part, text)
+  }
+
+  private endLine() {
+    const start = this.line.trim()
+    if (this.part !== 'code' && /^next:/i.test(start)) {
+      this.next = start
+        .slice(5)
+        .split('|')
+        .map((s) => s.trim().replace(/^["“]|["”]$/g, ''))
+        .filter((s) => s && s.length <= 80)
+        .slice(0, 3)
+      this.part = 'after'
+    } else if (this.part === 'message' && start.startsWith('```')) {
+      this.part = 'code'
+      this.code = ''
+    } else if (this.part === 'code' && start.startsWith('```')) this.part = 'after'
+    else if (this.part !== 'after') {
+      this.flush()
+      this.line += '\n'
+      this.flush()
+    }
+    this.line = ''
+    this.sent = 0
+  }
+}
+
+export type TurnResult = {
+  message: string
+  code: string | null
+  manifest: Manifest | null
+  problem: string | null
+  next: string[]
+  /** When the first code didn't load: why, and the reply to fixing it. */
+  fix: { problem: string; message: string } | null
+}
+
+/**
+ * One builder turn, streamed: the conversation so far in, events out as the
+ * model writes, then the reply and new code. Code that doesn't load gets one
+ * automatic fix. `live()` turns false once nobody is listening.
+ */
+export async function streamTurn(
   rt: AppsRuntime,
   input: { messages: ChatMessage[]; code: string | null; owner: { addresses: string[]; domains: string[] } },
-) {
+  emit: (event: BuildEvent) => void,
+  live: () => boolean,
+): Promise<TurnResult | null> {
   const { 'model.code': model } = await config(rt.db)
   const history = input.messages.slice(-16).map((m) => ({ role: m.role, content: m.content.slice(0, 20_000) }))
   if (!history.length || history[history.length - 1].role !== 'user') throw new Problem(400, 'Describe what the app should do.')
@@ -189,36 +306,71 @@ export async function buildTurn(
       content: `The app's current code:\n\`\`\`js\n${input.code.slice(0, MAX_CODE)}\n\`\`\`\n\n${last.content}`,
     }
   }
-  await countAiCall(rt.env, rt.db, 'builder')
-  const result = await chat(rt.env, model, {
-    system: systemPrompt(input.owner),
-    messages: history as ChatMessage[],
-    json: true,
-    maxTokens: 8192,
-    temperature: 0.2,
-  })
-  await countUsage(rt.db, 'builder', { tokens: result.tokens })
-  let parsed: { message?: unknown; code?: unknown } = {}
+  const system = systemPrompt(input.owner)
+
+  const ask = async (messages: ChatMessage[]) => {
+    const usage = { tokens: 0 }
+    const reply = new ReplyParser((part, text) => {
+      if (part === 'code' && reply.code === text) emit({ type: 'phase', phase: 'coding' })
+      if (part === 'message' && reply.message === text) emit({ type: 'phase', phase: 'replying' })
+      emit({ type: part, text })
+    })
+    emit({ type: 'phase', phase: 'thinking' })
+    try {
+      for await (const chunk of chatStream(rt.env, model, { system, messages, maxTokens: 8192, temperature: 0.2 }, usage)) {
+        if (!live()) return null
+        if (chunk.reasoning) emit({ type: 'thinking', text: chunk.reasoning })
+        if (chunk.text) reply.push(chunk.text)
+      }
+    } finally {
+      await countUsage(rt.db, 'builder', { tokens: usage.tokens })
+    }
+    reply.end()
+    return reply
+  }
+  const check = async (code: string) => {
+    emit({ type: 'phase', phase: 'checking' })
+    try {
+      return { manifest: (await inspectCode(rt, code)).manifest, problem: null }
+    } catch (error) {
+      return { manifest: null, problem: error instanceof Problem ? error.message : 'The code didn’t load.' }
+    }
+  }
+
+  const first = await ask(history as ChatMessage[])
+  if (!first) return null
+  const result: TurnResult = {
+    message: first.message || (first.code ? 'Here is the app.' : 'Done.'),
+    code: first.code,
+    manifest: null,
+    problem: null,
+    next: first.next,
+    fix: null,
+  }
+  if (!first.code) return result
+  Object.assign(result, await check(first.code))
+  if (!result.problem || !live()) return result
+
+  // One automatic fix, counted like any other builder call.
+  const problem = result.problem
   try {
-    const text = result.text.trim()
-    parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
+    await countAiCall(rt.env, rt.db, 'builder')
   } catch {
-    // Some models answer with a code fence instead of JSON.
-    const fence = /```(?:js|javascript)?\s*([\s\S]*?export default[\s\S]*?)```/.exec(result.text)
-    parsed = { message: result.text.replace(/```[\s\S]*?```/g, '').trim() || 'Here is the app.', code: fence?.[1] ?? null }
+    return result
   }
-  // The chat shows plain text, so drop Markdown emphasis models add anyway.
-  const message =
-    String(parsed.message ?? '')
-      .replace(/(\*\*|__)(.+?)\1/g, '$2')
-      .replace(/`([^`\n]+)`/g, '$1')
-      .slice(0, 8000) || 'Done.'
-  const code = typeof parsed.code === 'string' && parsed.code.includes('export') ? parsed.code.trim() : null
-  if (!code) return { message, code: null, manifest: null, problem: null }
-  try {
-    const { manifest } = await inspectCode(rt, code)
-    return { message, code, manifest, problem: null }
-  } catch (error) {
-    return { message, code, manifest: null, problem: error instanceof Problem ? error.message : 'The code didn’t load.' }
-  }
+  emit({ type: 'fix', problem })
+  const second = await ask([
+    ...(history as ChatMessage[]),
+    { role: 'assistant', content: `${first.message}\n\n\`\`\`js\n${first.code}\n\`\`\`` },
+    {
+      role: 'user',
+      content: `That code didn’t load: ${problem}\nFix it. Answer with one short sentence, then the whole fixed module, then the Next line.`,
+    },
+  ])
+  if (!second?.code) return result
+  result.fix = { problem, message: second.message || 'Fixed it.' }
+  result.code = second.code
+  if (second.next.length) result.next = second.next
+  Object.assign(result, await check(second.code))
+  return result
 }

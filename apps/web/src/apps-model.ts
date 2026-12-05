@@ -147,11 +147,22 @@ export type Notification = {
 export type BuildSession = {
   id: string
   appId: string | null
-  messages: { role: 'user' | 'assistant'; content: string }[]
+  messages: BuildMessage[]
   code: string | null
   manifest: Manifest | null
   problem: string | null
   changed?: boolean
+}
+
+export type BuildMessage = {
+  role: 'user' | 'assistant'
+  content: string
+  /** The turn changed the code. */
+  changed?: boolean
+  /** It fixed code that didn't load, for this reason. */
+  fix?: string
+  /** What the owner might ask for next. */
+  next?: string[]
 }
 
 export type PanelGroup = { app: string; name: string; cards: Card[]; error: string | null }

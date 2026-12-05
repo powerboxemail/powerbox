@@ -8,8 +8,8 @@ import {
 } from '@ui-sdk/react/segmented-control'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { Textarea } from '@ui-sdk/react/textarea'
-import { ArrowLeft, Bot, CheckCircle2, FlaskConical, Play, Send, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Bot, CheckCircle2, FlaskConical, Play, Sparkles } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../mail-api'
 import {
   EVENT_TEXT,
@@ -23,6 +23,8 @@ import {
 } from '../apps-model'
 import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, ReplayResults, SettingsForm } from '../ui/apps'
 import { toast } from '../ui/toast'
+import { ChatMessage, Composer, freshTurn, LiveChatTurn, Suggestions, type LiveTurn } from '../ui/builder-chat'
+import { streamBuild, type BuildEvent } from '../ui/builder-stream'
 
 type Search = { id?: string; app?: string }
 
@@ -113,11 +115,38 @@ function BuilderPage() {
   const [mode, setMode] = useState<Mode>('dry-run')
   const [replay, setReplay] = useState<ReplayItem[] | null>(null)
   const [limit, setLimit] = useState('15')
+  const [live, setLive] = useState<LiveTurn | null>(null)
   const log = useRef<HTMLOListElement>(null)
+  const codeBox = useRef<HTMLTextAreaElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const turn = useRef<{ live: LiveTurn; frame: number; abort: AbortController; retry: { message?: string } } | null>(null)
+  const streaming = !!live && !live.stopped && !live.error
+  // Follow the conversation as it grows, unless someone scrolled up to read.
+  const pinned = useRef(true)
 
+  useLayoutEffect(() => {
+    const el = log.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [state.messages.length, live])
+  // The prompt box and suggestions resize the log after it scrolled.
   useEffect(() => {
-    log.current?.lastElementChild?.scrollIntoView({ block: 'end', behavior: 'smooth' })
-  }, [state.messages.length, busy])
+    const el = log.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  // The code box follows the code as it's written.
+  useLayoutEffect(() => {
+    const el = codeBox.current
+    if (el && live?.code != null) el.scrollTop = el.scrollHeight
+  }, [live?.code])
+  useEffect(() => {
+    input.current?.focus()
+    return () => turn.current?.abort.abort()
+  }, [])
 
   const adopt = (next: BuildSession) => {
     setState(next)
@@ -130,28 +159,101 @@ function BuilderPage() {
     if (next.id && next.id !== search.id) void navigate({ search: { id: next.id }, replace: true })
   }
 
-  const send = async (text: string) => {
+  /** Paints streamed text once a frame, however fast it arrives. */
+  const paint = () => {
+    const t = turn.current
+    if (!t || t.frame) return
+    t.frame = requestAnimationFrame(() => {
+      t.frame = 0
+      if (turn.current === t) setLive({ ...t.live })
+    })
+  }
+
+  const onEvent = (event: BuildEvent) => {
+    const t = turn.current
+    if (!t) return
+    const l = t.live
+    switch (event.type) {
+      case 'start':
+        // Saved on the server now: Try again answers it without sending it twice.
+        t.retry = {}
+        if (event.id !== state.id) {
+          setState((s) => ({ ...s, id: event.id }))
+          if (event.id !== search.id) void navigate({ search: { id: event.id }, replace: true })
+        }
+        break
+      case 'phase':
+        if (event.phase !== 'thinking' && l.thoughtMs === null) l.thoughtMs = Date.now() - l.started
+        if (event.phase === 'coding') {
+          l.code = ''
+          setTab('code')
+        }
+        l.phase = event.phase
+        break
+      case 'thinking':
+        if (l.fix === null) l.thinking += event.text
+        break
+      case 'message':
+        if (l.fix === null) l.message += event.text
+        else l.fixMessage += event.text
+        break
+      case 'code':
+        l.code = (l.code ?? '') + event.text
+        break
+      case 'fix':
+        l.fix = event.problem
+        l.code = null
+        break
+      case 'done': {
+        cancelAnimationFrame(t.frame)
+        turn.current = null
+        setLive(null)
+        adopt(event.session)
+        if (event.session.changed) setTab(event.session.problem ? 'code' : 'summary')
+        requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+        return
+      }
+    }
+    paint()
+  }
+
+  const run = async (body: { message?: string }) => {
+    turn.current?.abort.abort()
+    const t = { live: freshTurn(), frame: 0, abort: new AbortController(), retry: body }
+    turn.current = t
+    pinned.current = true
+    setLive(t.live)
+    try {
+      await streamBuild(
+        {
+          id: state.id || undefined,
+          appId: state.appId ?? undefined,
+          message: body.message,
+          code: code !== (state.code ?? '') ? code : undefined,
+        },
+        onEvent,
+        t.abort.signal,
+      )
+    } catch (e) {
+      if (turn.current !== t) return
+      cancelAnimationFrame(t.frame)
+      t.frame = 0
+      if (t.abort.signal.aborted) t.live.stopped = true
+      else t.live.error = (e as Error).message
+      setLive({ ...t.live })
+    }
+  }
+
+  const send = (text: string) => {
     const message = text.trim()
-    if (!message || busy) return
-    setBusy('chat')
+    if (!message || streaming) return
     setDraft('')
     setState((s) => ({ ...s, messages: [...s.messages, { role: 'user', content: message }] }))
-    try {
-      const next = await api<BuildSession>('builder', {
-        id: state.id || undefined,
-        appId: state.appId ?? undefined,
-        message,
-        code: code !== (state.code ?? '') ? code : undefined,
-      })
-      adopt(next)
-      if (next.changed) setTab(next.problem ? 'code' : 'summary')
-    } catch (e) {
-      setState((s) => ({ ...s, messages: s.messages.slice(0, -1) }))
-      setDraft(message)
-      toast((e as Error).message, { type: 'error' })
-    } finally {
-      setBusy('')
-    }
+    void run({ message })
+  }
+  const stop = () => turn.current?.abort.abort()
+  const retry = () => {
+    if (turn.current) void run(turn.current.retry)
   }
 
   const check = async () => {
@@ -201,7 +303,8 @@ function BuilderPage() {
   }
 
   const manifest = state.manifest
-  const ready = !!manifest && !state.problem && code === (state.code ?? '')
+  const latestChange = state.messages.findLastIndex((m) => m.changed)
+  const ready = !streaming && !!manifest && !state.problem && code === (state.code ?? '')
   const newPermissions = app && manifest ? manifest.permissions.filter((p) => !app.requested.includes(p)) : []
   const newHosts =
     app && manifest
@@ -224,7 +327,15 @@ function BuilderPage() {
       </header>
       <div className="builder">
         <section className="builderChat" aria-label="Conversation with the builder">
-          <ol ref={log} className="chatLog" aria-live="polite">
+          <ol
+            ref={log}
+            className="chatLog"
+            aria-live="polite"
+            onScroll={(e) => {
+              const el = e.currentTarget
+              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+            }}
+          >
             {state.messages.length === 0 && (
               <li className="chatIntro">
                 <Bot size={22} aria-hidden="true" />
@@ -233,7 +344,7 @@ function BuilderPage() {
                   {!app && (
                     <div className="ideas">
                       {IDEAS.map((idea) => (
-                        <Button key={idea} className="idea" onClick={() => void send(idea)} disabled={!!busy}>
+                        <Button key={idea} className="idea" onClick={() => send(idea)} disabled={streaming}>
                           {idea}
                         </Button>
                       ))}
@@ -243,42 +354,34 @@ function BuilderPage() {
               </li>
             )}
             {state.messages.map((m, i) => (
-              <li key={i} className="chatMessage" data-role={m.role}>
-                {m.content}
-              </li>
-            ))}
-            {busy === 'chat' && (
-              <li className="chatMessage" data-role="assistant" aria-busy="true">
-                Writing…
-              </li>
-            )}
-          </ol>
-          <form
-            className="chatComposer"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void send(draft)
-            }}
-          >
-            <Field>
-              <FieldLabel className="visuallyHidden">Message</FieldLabel>
-              <Textarea
-                value={draft}
-                onValueChange={setDraft}
-                rows={3}
-                placeholder={state.messages.length ? 'Ask for a change…' : 'Describe your app…'}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault()
-                    void send(draft)
-                  }
-                }}
+              <ChatMessage
+                key={i}
+                message={m}
+                code={i === latestChange ? code : null}
+                problem={i === latestChange && !live ? state.problem : null}
+                onShowCode={() => setTab('code')}
+                onFix={() => send(`The code doesn’t load: ${state.problem} Fix it.`)}
               />
-            </Field>
-            <Button type="submit" className="primary" disabled={!!busy || !draft.trim()} aria-label="Send">
-              <Send size={16} />
-            </Button>
-          </form>
+            ))}
+            {live && <LiveChatTurn turn={live} onShowCode={() => setTab('code')} onRetry={retry} />}
+          </ol>
+          <div className="chatFoot">
+            {!live && (
+              <Suggestions
+                items={state.messages.at(-1)?.role === 'assistant' ? (state.messages.at(-1)?.next ?? []) : []}
+                onPick={send}
+              />
+            )}
+            <Composer
+              input={input}
+              value={draft}
+              onChange={setDraft}
+              onSend={() => send(draft)}
+              onStop={stop}
+              streaming={streaming}
+              placeholder={state.messages.length ? 'Ask for a change…' : 'Describe your app…'}
+            />
+          </div>
         </section>
 
         <section className="builderPreview" aria-label="The app">
@@ -302,11 +405,20 @@ function BuilderPage() {
               <div className="card">
                 <Field>
                   <FieldLabel>app.js</FieldLabel>
-                  <Textarea value={code} onValueChange={setCode} rows={22} spellCheck={false} className="codeEditor" placeholder="export const manifest = { … }" />
+                  <Textarea
+                    ref={codeBox}
+                    value={live?.code ?? code}
+                    onValueChange={setCode}
+                    readOnly={live?.code != null}
+                    rows={22}
+                    spellCheck={false}
+                    className="codeEditor"
+                    placeholder="export const manifest = { … }"
+                  />
                 </Field>
                 {state.problem && <p className="error">{state.problem}</p>}
                 <div className="inlineForm">
-                  <Button disabled={!!busy || !code.trim()} onClick={check}>
+                  <Button disabled={!!busy || streaming || !code.trim()} onClick={check}>
                     <CheckCircle2 size={16} /> {busy === 'check' ? 'Checking…' : 'Check code'}
                   </Button>
                   {code !== (state.code ?? '') && <span className="hint">Edited. Check it before installing.</span>}
