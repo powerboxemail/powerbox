@@ -16,25 +16,29 @@ const CORE = {
 }
 export type ConfigKey = keyof typeof CORE
 
-/** Core's defaults, with the edition's models in place of its own. */
-export const DEFAULTS: Record<ConfigKey, string> = {
+/**
+ * Core's defaults, with the edition's models in place of its own. Read when
+ * called, since an edition may load this module before it's defined.
+ */
+export const defaults = (): Record<ConfigKey, string> => ({
   ...CORE,
   'model.text': edition.apps?.models?.text ?? CORE['model.text'],
   'model.code': edition.apps?.models?.code ?? CORE['model.code'],
-}
+})
 
 export async function config(db: Store) {
   const rows = await db.all<{ key: string; value: string }>('SELECT key,value FROM app_config')
-  const out = { ...DEFAULTS }
+  const out = defaults()
   for (const r of rows) if (r.key in out) out[r.key as ConfigKey] = r.value
   return out
 }
 
 /** Saves settings. One set to its default follows the default from then on. */
 export async function setConfig(db: Store, values: Partial<Record<ConfigKey, string>>) {
+  const fallback = defaults()
   for (const [key, value] of Object.entries(values)) {
-    if (!(key in DEFAULTS) || value === undefined) continue
-    if (value === DEFAULTS[key as ConfigKey]) await db.run('DELETE FROM app_config WHERE key=?', key)
+    if (!(key in fallback) || value === undefined) continue
+    if (value === fallback[key as ConfigKey]) await db.run('DELETE FROM app_config WHERE key=?', key)
     else
       await db.run(
         'INSERT INTO app_config(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
