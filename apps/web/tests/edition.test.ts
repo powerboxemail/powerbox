@@ -4,6 +4,7 @@ import { appsRuntime } from '../src/server/apps/runtime'
 import { loaderRunner, type Queued } from '../src/server/apps/runner'
 import type { AppSpec } from '../src/server/apps/store'
 import type { Settings } from '../src/server/access'
+import { hasMainAccount } from '../src/server/accounts'
 import selfHosted from '../src/self-hosted'
 
 const ctx = (exports: object = {}) =>
@@ -18,6 +19,22 @@ test('the self-hosted edition is the Worker itself, as its one workspace', async
   const all = []
   for await (const workspace of selfHosted.workspaces(env)) all.push(workspace)
   assert.deepEqual(all, [env])
+})
+
+test('an edition decides whether a workspace has a main account, for all of them or per workspace', () => {
+  const house = { WORKSPACE_ID: 'hq' } as unknown as Settings
+  const other = { WORKSPACE_ID: 'acme' } as unknown as Settings
+  const before = selfHosted.mainAccount
+  try {
+    assert.equal(hasMainAccount(other), true)
+    selfHosted.mainAccount = false
+    assert.equal(hasMainAccount(other), false)
+    selfHosted.mainAccount = (env) => env.WORKSPACE_ID === 'hq'
+    assert.equal(hasMainAccount(house), true)
+    assert.equal(hasMainAccount(other), false)
+  } finally {
+    selfHosted.mainAccount = before
+  }
 })
 
 test('queued jobs carry the workspace they came from, and only when it has an ID', async () => {

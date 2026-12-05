@@ -123,6 +123,9 @@ export interface Edition {
    * EMAIL binding. True when omitted. An edition that hosts workspaces on
    * its own account sets it false: that account isn't theirs, so they
    * connect domains only through Cloudflare accounts they add.
+   *
+   * A function decides it per workspace: an edition can give the one
+   * workspace that runs its own domain a main account, and no other.
    */
-  mainAccount?: boolean
+  mainAccount?: boolean | ((env: Settings) => boolean)
 }
