@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { MODES, type ChatMessage, type Manifest, type Permission } from '@powerbox/powerapps'
 import { Problem } from '../access'
-import { checkLimit } from '../limits'
-import { codeHash, buildTurn, inspectCode, previewSpec, replay, MAX_CODE } from './builder'
+import { checkLimit, countAiCall } from '../limits'
+import { codeHash, inspectCode, previewSpec, replay, streamTurn, MAX_CODE, type BuildMessage } from './builder'
+import { AiUnavailable } from './ai'
 import { config, setConfig, DEFAULTS } from './config'
 import { undoActivity } from './effects'
 import { allTemplates, permissionList } from './extensions'
@@ -692,34 +693,70 @@ export async function appsApi(
       z.object({
         id: z.string().uuid().optional(),
         appId: appId.optional(),
-        message: z.string().trim().min(1).max(8000),
+        // Without a message, it answers the last one again.
+        message: z.string().trim().min(1).max(8000).optional(),
         code: z.string().max(MAX_CODE).nullable().optional(),
       }),
     )
-    const now = Date.now()
     let build: { id: string; app_id: string | null; messages: string; code: string | null } | undefined
     if (input.id) [build] = await db.all('SELECT id,app_id,messages,code FROM app_builds WHERE id=?', input.id)
+    const messages = parse<BuildMessage[]>(build?.messages ?? '[]', [])
+    if (input.message) messages.push({ role: 'user', content: input.message })
+    if (messages[messages.length - 1]?.role !== 'user') throw new Problem(400, 'Describe what the app should do.')
+    // Limits and a missing AI binding answer as plain errors, before the stream.
+    await countAiCall(env, db, 'builder')
+    if (!env.AI) throw new AiUnavailable()
+    const now = Date.now()
     if (!build) {
       const start = input.appId ? codeOf(await appRow(db, input.appId)).code : null
       build = { id: input.id ?? crypto.randomUUID(), app_id: input.appId ?? null, messages: '[]', code: start }
       await db.run('INSERT INTO app_builds(id,app_id,messages,code,created_at,updated_at) VALUES (?,?,?,?,?,?)', build.id, build.app_id, '[]', start, now, now)
     }
-    const messages = parse<ChatMessage[]>(build.messages, [])
-    messages.push({ role: 'user', content: input.message })
     const code = input.code !== undefined ? input.code : build.code
-    const turn = await buildTurn(rt, { messages, code, owner })
-    messages.push({ role: 'assistant', content: turn.message })
-    const nextCode = turn.code ?? code
-    await db.run('UPDATE app_builds SET messages=?, code=?, updated_at=? WHERE id=?', JSON.stringify(messages.slice(-40)), nextCode, now, build.id)
-    let manifest = turn.manifest
-    let problem = turn.problem
-    if (!turn.code && nextCode)
+    // The question is saved now, so a reload or Stop keeps it.
+    await db.run('UPDATE app_builds SET messages=?, code=?, updated_at=? WHERE id=?', JSON.stringify(messages.slice(-40)), code, now, build.id)
+    const { id, app_id } = build
+
+    const encoder = new TextEncoder()
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+    const writer = writable.getWriter()
+    let open = true
+    const send = (event: string, data: unknown) => {
+      if (!open) return
+      writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(() => (open = false))
+    }
+    const work = async () => {
+      send('start', { id })
       try {
-        manifest = (await inspectCode(rt, nextCode)).manifest
+        const turn = await streamTurn(rt, { messages, code, owner }, (e) => send(e.type, e), () => open)
+        if (!turn) return
+        const reply: BuildMessage = { role: 'assistant', content: turn.message }
+        if (turn.next.length) reply.next = turn.next
+        if (turn.code && !turn.fix) reply.changed = true
+        messages.push(reply)
+        if (turn.fix) messages.push({ role: 'assistant', content: turn.fix.message, fix: turn.fix.problem, changed: true, next: reply.next })
+        const nextCode = turn.code ?? code
+        await db.run('UPDATE app_builds SET messages=?, code=?, updated_at=? WHERE id=?', JSON.stringify(messages.slice(-40)), nextCode, Date.now(), id)
+        let { manifest, problem } = turn
+        if (!turn.code && nextCode)
+          try {
+            manifest = (await inspectCode(rt, nextCode)).manifest
+          } catch (error) {
+            problem = error instanceof Problem ? error.message : 'The code didn’t load.'
+          }
+        send('done', { id, appId: app_id, messages, code: nextCode, manifest, problem, changed: !!turn.code })
       } catch (error) {
-        problem = error instanceof Problem ? error.message : 'The code didn’t load.'
+        if (!(error instanceof Problem)) console.error('powerbox builder turn failed')
+        send('error', { error: error instanceof Problem ? error.message : 'The builder stopped. Try again.' })
+      } finally {
+        open = false
+        await writer.close().catch(() => {})
       }
-    return Response.json({ id: build.id, appId: build.app_id, messages, code: nextCode, manifest, problem, changed: !!turn.code })
+    }
+    void work()
+    return new Response(readable, {
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' },
+    })
   }
 
   if (path === '/api/builder/inspect' && !get) {
