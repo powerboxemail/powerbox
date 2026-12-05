@@ -7,9 +7,9 @@ export const manifest = {
   id: 'scam-shield',
   name: 'Scam Shield',
   description:
-    'Checks every message before it reaches your inbox for spoofing, look-alike domains, mismatched links and payment pressure. Risky mail goes to Quarantine with an explanation.',
+    'Checks every message before it reaches your inbox for spoofing, look-alike domains, mismatched links, payment pressure and requests for passwords or codes. Risky mail goes to Quarantine with an explanation.',
   icon: 'shield',
-  version: '1.0.0',
+  version: '1.1.0',
   events: ['mail.received', 'panel'],
   gate: true,
   permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'ai', 'notify'],
@@ -60,6 +60,26 @@ const MONEY = [
   /\bupdate (your )?(payment|billing|bank) (details|information|info)\b/i,
   /\bbank (account )?details\b/i,
 ]
+
+// Asking you to send back a password, code or card. Only verbs that want an
+// answer: sign-in mail legitimately says "enter this code".
+// Security advice ("never share your password") isn't a request.
+const SECRETS = [
+  /\b(share|send|confirm|provide|give|tell|reply with|email)\b[^.?!\n]{0,60}\b(passwords?|passcodes?|log-?in (details|credentials|info(rmation)?)|credentials|pin( code)?|one[- ]time (codes?|passwords?)|otp|verification codes?|security codes?|2fa codes?|social security( number)?|ssn|card numbers?|cvv|cvc)\b/i,
+  /\b(bank|banking|account|apple id|paypal)\s+(log-?in|sign-?in) (details|credentials|info(rmation)?)\b/i,
+]
+
+/** @param {string} text */
+function asksForSecrets(text) {
+  for (const pattern of SECRETS) {
+    const all = new RegExp(pattern.source, 'gi')
+    for (const match of text.matchAll(all)) {
+      const before = text.slice(Math.max(0, (match.index ?? 0) - 24), match.index).toLowerCase()
+      if (!/\b(never|not|don[’']t|won[’']t|nobody|no one)\b[^.?!\n]*$/.test(before)) return true
+    }
+  }
+  return false
+}
 
 /** @param {string} address */
 const domainOf = (address) => (address.split('@')[1] ?? '').toLowerCase()
@@ -139,6 +159,8 @@ export function assess(mail, settings) {
   const text = mail.subject + '\n' + mail.text
   if (URGENT.some((r) => r.test(text))) add(1, 'It pressures you to act quickly.')
   if (MONEY.some((r) => r.test(text))) add(2, 'It asks about payments, bank details, gift cards or crypto.')
+  if (asksForSecrets(text))
+    add(3, 'It asks you to send a password, sign-in details, a code or card details. Real companies never ask for these by email.')
   if (mail.attachments.some((a) => /\.(exe|scr|js|vbs|bat|cmd|iso|img|html?|lnk)$/i.test(a.name)))
     add(3, 'It has an attachment type often used to deliver malware.')
   return {
@@ -196,17 +218,26 @@ export default {
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onPanel(mail, pb) {
-    if (mail.outgoing) return []
+    // Your own mail and mail your apps put in the inbox need no verdict.
+    if (mail.outgoing || mail.signals.fromApp) return []
     const { score, reasons } = assess(mail, pb.settings)
     const s = mail.signals
+    const limit = Number(pb.settings.quarantineAt) || 6
+    const checks = /** @type {const} */ ([['DMARC', s.dmarc], ['DKIM', s.dkim], ['SPF', s.spf]])
+    const verified = s.dmarc === 'pass' || (s.dkim === 'pass' && s.spf === 'pass')
     return pb.card({
-      title: score >= 3 ? `Risk score ${score}` : 'No warning signs found',
-      tone: score >= (Number(pb.settings.quarantineAt) || 6) ? 'danger' : score >= 3 ? 'warning' : 'success',
+      title: score >= limit ? 'This looks like a scam' : score >= 3 ? 'Be careful with this message' : 'No warning signs found',
+      tone: score >= limit ? 'danger' : score >= 3 ? 'warning' : 'success',
       body: reasons.join('\n') || undefined,
       fields: [
-        { label: 'SPF', value: s.spf },
-        { label: 'DKIM', value: s.dkim },
-        { label: 'DMARC', value: s.dmarc },
+        {
+          label: 'Sender',
+          value: verified
+            ? `Really from ${domainOf(mail.from.address)}`
+            : `Can’t confirm it’s from ${domainOf(mail.from.address)}`,
+        },
+        { label: 'Checks', value: checks.map(([name, result]) => `${name} ${result ?? 'none'}`).join(' · ') },
+        ...(score ? [{ label: 'Risk', value: `${score} of ${limit} to quarantine` }] : []),
       ],
     })
   },

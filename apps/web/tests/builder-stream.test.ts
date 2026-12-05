@@ -1,7 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatStream } from '../src/server/apps/ai'
-import { ReplyParser } from '../src/server/apps/builder'
+import { chat, chatStream } from '../src/server/apps/ai'
+import {
+  ReplyParser,
+  streamTurn,
+  type BuildEvent,
+} from '../src/server/apps/builder'
+import { allTemplates } from '../src/server/apps/extensions'
+import { setup } from './apps-harness'
 import type { Settings } from '../src/server/access'
 
 const ANSWER = [
@@ -131,4 +137,127 @@ test('chatStream moves <think> at the start of the answer into reasoning', async
   const r = await collect(fakeAi(pieces.map((p) => ({ response: p }))))
   assert.equal(r.reasoning, 'Let me see.')
   assert.equal(r.text, 'Done <think> stays')
+})
+
+test('chatStream says when the model stopped at the token limit', async () => {
+  const usage = { tokens: 0 }
+  const chunks = []
+  for await (const c of chatStream(
+    fakeAi([
+      { choices: [{ delta: { content: 'export const a' } }] },
+      { choices: [{ delta: { content: ' =' }, finish_reason: 'length' }] },
+    ]),
+    'm',
+    { prompt: 'hi' },
+    usage,
+  ))
+    chunks.push(c)
+  assert.deepEqual(chunks.at(-1), { cut: true })
+})
+
+test('a builder reply cut off mid-code is written again, complete, not "fixed"', async () => {
+  const code = allTemplates().find((t) => t.id === 'sign-in-codes')!.code
+  const answers = [
+    // Thinking, a message, then code that stops at the limit.
+    [
+      { choices: [{ delta: { reasoning_content: 'Planning…' } }] },
+      {
+        choices: [
+          { delta: { content: 'Here it is.\n```js\n' + code.slice(0, 400) } },
+        ],
+      },
+      { choices: [{ delta: {}, finish_reason: 'length' }] },
+    ],
+    [
+      {
+        choices: [
+          {
+            delta: {
+              content:
+                'Shorter now.\n```js\n' + code + '\n```\nNext: Add a label',
+            },
+          },
+        ],
+      },
+    ],
+  ]
+  const prompts: string[] = []
+  const ai = {
+    async run(
+      _model: string,
+      inputs: { messages: { role: string; content: string }[] },
+    ) {
+      prompts.push(inputs.messages.at(-1)!.content)
+      const chunks = answers.shift()!
+      const body =
+        chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') +
+        'data: [DONE]\n\n'
+      return new Response(body).body
+    },
+  }
+  const h = setup({ ai: ai as never })
+  const events: BuildEvent[] = []
+  const turn = await streamTurn(
+    h.rt,
+    {
+      messages: [{ role: 'user', content: 'Copy sign-in codes' }],
+      code: null,
+      owner: { addresses: [], domains: [] },
+    },
+    (e) => events.push(e),
+    () => true,
+  )
+  assert.ok(turn)
+  assert.equal(
+    turn.fix?.problem,
+    'The reply ran out of room before the code ended.',
+  )
+  assert.match(prompts[1], /cut off before the module ended/)
+  assert.equal(turn.problem, null)
+  assert.equal(turn.manifest?.id, 'sign-in-codes')
+  assert.equal(turn.code, code.trim())
+  assert.ok(events.some((e) => e.type === 'fix'))
+})
+
+test('pb.ai gives a reasoning model that ran out while thinking room to answer', async () => {
+  const limits: number[] = []
+  const env = {
+    AI: {
+      async run(_m: string, inputs: { max_tokens: number }) {
+        limits.push(inputs.max_tokens)
+        return limits.length === 1
+          ? {
+              choices: [
+                {
+                  message: { content: null, reasoning_content: 'Thinking…' },
+                  finish_reason: 'length',
+                },
+              ],
+              usage: { total_tokens: 16 },
+            }
+          : {
+              choices: [
+                { message: { content: 'PONG' }, finish_reason: 'stop' },
+              ],
+              usage: { total_tokens: 90 },
+            }
+      },
+    },
+  } as unknown as Settings
+  assert.deepEqual(
+    await chat(env, 'm', { prompt: 'Say PONG', maxTokens: 10 }),
+    { text: 'PONG', tokens: 106 },
+  )
+  assert.deepEqual(limits, [16, 16 + 2048])
+  const stuck = {
+    AI: {
+      run: async () => ({
+        choices: [{ message: { content: '' }, finish_reason: 'length' }],
+      }),
+    },
+  } as unknown as Settings
+  await assert.rejects(
+    chat(stuck, 'm', { prompt: 'x', maxTokens: 10 }),
+    /used up maxTokens/,
+  )
 })
