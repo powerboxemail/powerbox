@@ -108,6 +108,28 @@ export function openInline(draft: InlineDraft) {
 /** Moves an inline draft to the dock. */
 export const popOut = (id: string) => openDraft(id)
 
+/** Where a draft is open, to put it back there later (see send-queue.ts). */
+export type Placement =
+  { id: string; inline: InlineDraft } | { id: string; inline?: undefined }
+
+export function placementOf(id: string): Placement {
+  const found = inline.find((d) => d.id === id)
+  return found ? { id, inline: found } : { id }
+}
+
+/** Opens a draft where it was: inline in its conversation, or in the dock. */
+export function restoreDraft(placement: Placement) {
+  if (placement.inline) openInline(placement.inline)
+  else openDraft(placement.id)
+}
+
+/** Whether a draft is open anywhere. */
+export const isOpen = (id: string) =>
+  open.some((d) => d.id === id) || inline.some((d) => d.id === id)
+
+/** Hears every change to which drafts are open. */
+export const watchOpen = subscribe
+
 export function closeDraft(id: string) {
   set(
     open.filter((d) => d.id !== id),

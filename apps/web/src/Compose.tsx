@@ -18,10 +18,12 @@ import type { Draft, Session, Upload } from './model'
 import { api, ApiError } from './mail-api'
 import {
   closeDraft,
+  placementOf,
   popOut,
   setMinimized,
   useOpenDrafts,
 } from './ui/compose-store'
+import { queueSend, takeFailure } from './ui/send-queue'
 import clientEdition from '#edition/client'
 import type { ComposeDraft } from './client-edition'
 import { cleanHtml, RichEditor, type EditorHandle } from './ui/editor'
@@ -35,6 +37,12 @@ import {
 } from '@tanstack/react-hotkeys'
 
 const MAX_BYTES = 18 * 1024 * 1024
+
+/** Whether a message body has text or an image, as the server checks before sending. */
+function hasContent(html: string) {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  return !!doc.body.textContent?.trim() || !!doc.querySelector('img')
+}
 const AUTOSAVE_MS = 1200
 
 const size = (n: number) =>
@@ -201,8 +209,10 @@ function ComposeWindow({
   const [showCopies, setShowCopies] = useState(false)
   const [state, setState] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<'' | 'send' | 'discard'>('')
-  const [error, setError] = useState('')
-  const [flagged, setFlagged] = useState(false)
+  // A background send that failed reopens the draft with its reason.
+  const [failure] = useState(() => takeFailure(id))
+  const [error, setError] = useState(failure?.message ?? '')
+  const [flagged, setFlagged] = useState(!!failure?.flagged)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -389,19 +399,24 @@ function ComposeWindow({
     try {
       if (uploading.length)
         throw new Error('Wait for attachments to finish uploading.')
+      // What the server would refuse anyway is caught here, before the
+      // window closes, instead of after the Undo send delay.
+      if (!fieldsRef.current.to.trim())
+        throw new Error('Add at least one recipient.')
+      if (!attachments.length && !hasContent(html.current))
+        throw new Error('Write a message before sending.')
       if (!(await save())) throw new Error(error || 'Couldn’t save the draft.')
-      try {
-        await api('send', { id, force })
-      } catch (e) {
-        // An app's beforeSend check flagged it; the owner decides.
-        if (e instanceof ApiError && e.status === 409 && !force)
-          setFlagged(Array.isArray(e.data.warnings))
-        throw e
-      }
+      // The window closes now; the message goes after the Undo send delay
+      // (see send-queue.ts), and comes back here if it can't be sent.
+      const placement = placementOf(id)
       closeDraft(id)
-      toast('Message sent', { type: 'success' })
-      await router.invalidate()
-      void refreshCounts()
+      queueSend(placement, {
+        force,
+        onSent: () => {
+          void router.invalidate()
+          void refreshCounts()
+        },
+      })
     } catch (e) {
       setError((e as Error).message)
     } finally {

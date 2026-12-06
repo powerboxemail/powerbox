@@ -45,11 +45,12 @@ Values already set in your shell take precedence over the file.
 
 Defined in `apps/web/wrangler.jsonc`:
 
-| Binding | Type       | Purpose                                     |
-| ------- | ---------- | ------------------------------------------- |
-| `DB`    | D1         | Message index, addresses, domains, sessions |
-| `MAIL`  | R2         | Raw MIME of every received message          |
-| `EMAIL` | Send Email | Outgoing mail through Email Sending         |
+| Binding | Type           | Purpose                                                                                       |
+| ------- | -------------- | --------------------------------------------------------------------------------------------- |
+| `DB`    | D1             | Message index, addresses, domains, sessions                                                   |
+| `MAIL`  | R2             | Raw MIME of every received message                                                            |
+| `EMAIL` | Send Email     | Outgoing mail through Email Sending                                                           |
+| `LIVE`  | Durable Object | Tells open tabs about new mail and changes at once. Without it, tabs refresh every 45 seconds |
 
 ## npm scripts
 

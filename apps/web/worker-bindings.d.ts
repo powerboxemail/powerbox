@@ -8,10 +8,12 @@ interface __BaseEnv_Env {
 	APP_EVENTS: Queue;
 	LOADER: WorkerLoader;
 	AI: Ai;
+	LIVE: DurableObjectNamespace<import("./src/worker").LiveHub>;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/worker");
+		durableNamespaces: "LiveHub";
 	}
 	interface Env extends __BaseEnv_Env {}
 }

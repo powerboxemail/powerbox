@@ -28,6 +28,7 @@ import { folders, groupByDomain, loadSession } from '../ui/data'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { toast, Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
+import { listen } from '../ui/live'
 import { ComposeDock } from '../Compose'
 import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
@@ -169,14 +170,31 @@ function useLiveRefresh() {
       void router
         .preloadRoute({ to: '/mail/$folder', params: { folder: f.key } })
         .catch(() => {})
+    // New mail and changes from other tabs arrive over a live connection;
+    // polling stands in while it's down. A change while the tab is hidden
+    // waits until it's back in view.
+    let connected = false
+    let missed = false
     const refresh = () => {
-      if (document.visibilityState === 'visible') void router.invalidate()
+      if (document.visibilityState !== 'visible') {
+        missed = true
+        return
+      }
+      missed = false
+      void router.invalidate()
     }
-    const timer = setInterval(refresh, 45_000)
-    document.addEventListener('visibilitychange', refresh)
+    const live = listen(refresh, (value) => (connected = value))
+    const timer = setInterval(() => !connected && refresh(), 45_000)
+    const visible = () => {
+      if (document.visibilityState !== 'visible') return
+      live.wake()
+      if (missed || !connected) refresh()
+    }
+    document.addEventListener('visibilitychange', visible)
     return () => {
+      live.stop()
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
+      document.removeEventListener('visibilitychange', visible)
     }
   }, [router])
 }
