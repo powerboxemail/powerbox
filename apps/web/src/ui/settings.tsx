@@ -29,7 +29,14 @@ import { AccountList } from './accounts'
 import { BlockedSenders } from './blocked'
 import { initials } from './data'
 import { DomainList } from './domains'
-import { colorScheme, theme, themes, type Theme } from './preferences'
+import {
+  colorScheme,
+  theme,
+  themes,
+  undoSend,
+  undoSendSeconds,
+  type Theme,
+} from './preferences'
 import { ShortcutSettings } from './shortcuts'
 import { Signatures } from './signatures'
 import { toast } from './toast'
@@ -52,7 +59,7 @@ export const sections = [
   {
     id: 'mail',
     label: 'Mail',
-    hint: 'Signatures, blocked senders',
+    hint: 'Sending, signatures, blocking',
     Icon: Mail,
   },
   {
@@ -108,6 +115,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
           </>
         ) : id === 'mail' ? (
           <>
+            <Sending />
             {session.admin && <Signatures session={session} />}
             <BlockedSenders />
           </>
@@ -173,6 +181,35 @@ function Appearance() {
             </label>
           ))}
         </RadioGroup>
+      </Field>
+    </section>
+  )
+}
+
+function Sending() {
+  const delay = usePreference(undoSend)
+  return (
+    <section className="card">
+      <h2>Sending</h2>
+      <p className="hint">
+        After you press Send, the message waits this long before it goes, so you
+        can undo it. On this device.
+      </p>
+      <Field className="settingRow">
+        <FieldLabel>Undo send</FieldLabel>
+        <SegmentedControl
+          value={delay.value}
+          onValueChange={(value) =>
+            value && undoSend.set(value as (typeof undoSendSeconds)[number])
+          }
+        >
+          <SegmentedControlIndicator />
+          {undoSendSeconds.map((s) => (
+            <SegmentedControlItem key={s} value={s}>
+              {s === '0' ? 'Off' : s + 's'}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
       </Field>
     </section>
   )

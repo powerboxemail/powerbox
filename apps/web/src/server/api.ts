@@ -65,6 +65,7 @@ import {
   type AccountRow,
 } from './accounts'
 import { relayEndpoint } from './relay'
+import { announce, connectLive, tabOf } from './live'
 import { avatar } from './avatar'
 import { favicon, publicHost } from './favicon'
 import { cloud, listAccounts, subdomainPattern } from './cloudflare'
@@ -211,6 +212,13 @@ async function dispatch(
   if (path.startsWith('/api/auth/')) return edition.auth(request, env)
   const actor = await edition.identity(request, env)
   checkRole(actor, request)
+  if (path === '/api/live' && get) {
+    // Browsers send Origin with WebSocket handshakes; another site's page
+    // can't open one with this person's cookies.
+    if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
+      throw new Problem(403, 'Origin mismatch.')
+    return connectLive(request, env)
+  }
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
   const appsOn = await appsEnabled(env)
@@ -1249,24 +1257,35 @@ function peopleAndFiles(meta: string | null | undefined) {
   }
 }
 
+/** Changes other open tabs should see at once (see live.ts). Draft autosaves aren't among them. */
+const LIVE_CHANGES = new Set([
+  '/api/flag',
+  '/api/act',
+  '/api/trash/empty',
+  '/api/label',
+  '/api/send',
+  '/api/outbox',
+  '/api/draft/new',
+  '/api/draft/delete',
+])
+
 export async function api(
   request: Request,
   env: Settings,
   ctx: ExecutionContext,
 ) {
-  if (new URL(request.url).pathname.startsWith('/api/relay/'))
-    return relayEndpoint(request, env, ctx)
+  const path = new URL(request.url).pathname
+  if (path.startsWith('/api/relay/')) return relayEndpoint(request, env, ctx)
   let response
   try {
     response = await dispatch(request, env, ctx)
+    if (response.webSocket) return response
+    if (request.method === 'POST' && response.ok && LIVE_CHANGES.has(path))
+      ctx.waitUntil(announce(env, 'change', tabOf(request)))
   } catch (error) {
     const known = error instanceof Problem
     const invalid = error instanceof z.ZodError || error instanceof SyntaxError
-    if (!known && !invalid)
-      console.error(
-        'powerbox API operation failed',
-        new URL(request.url).pathname,
-      )
+    if (!known && !invalid) console.error('powerbox API operation failed', path)
     response = Response.json(
       {
         error: known

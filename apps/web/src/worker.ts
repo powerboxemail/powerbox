@@ -11,6 +11,7 @@ import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
 import { BUILD } from './build'
 
 export { AppEgress, AppHost } from './server/apps/entrypoints'
+export { LiveHub } from './server/live-hub'
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {

@@ -15,6 +15,9 @@
   ],
   "r2_buckets": [{ "binding": "MAIL", "bucket_name": "powerbox-mail" }],
   "send_email": [{ "name": "EMAIL" }],
+  // Pushes "something changed" to open tabs (src/server/live-hub.ts).
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LiveHub"] }],
   // Powerapps: each app runs in its own Dynamic Worker (Workers Paid plan),
   // with Workers AI, a Vectorize index for knowledge and a queue for work
   // that shouldn't hold up mail. See docs/powerapps.md.

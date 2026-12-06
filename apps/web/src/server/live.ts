@@ -1,0 +1,41 @@
+import type { Settings } from './access'
+import type { LiveHub } from './live-hub'
+
+type WithLive = { LIVE?: DurableObjectNamespace<LiveHub> }
+
+/** The workspace's hub, when the Worker has the LIVE binding. */
+function hubOf(env: Settings) {
+  const namespace = (env as WithLive).LIVE
+  return namespace
+    ? namespace.get(namespace.idFromName(env.WORKSPACE_ID || 'default'))
+    : null
+}
+
+/** A tab's ID from its request, so the tab that made a change can skip its own notice. */
+export const tabOf = (request: Request) =>
+  request.headers.get('x-powerbox-tab')?.slice(0, 64) || undefined
+
+/**
+ * Tells the workspace's open tabs that something changed: `mail` when a
+ * message arrives, `change` after anything else. Never throws: without the
+ * binding, or if the hub is unreachable, tabs refresh on their next poll.
+ */
+export async function announce(
+  env: Settings,
+  kind: 'mail' | 'change',
+  tab?: string,
+) {
+  try {
+    await hubOf(env)?.announce({ kind, ...(tab ? { tab } : {}) })
+  } catch {
+    console.error('powerbox could not tell open tabs about a change')
+  }
+}
+
+/** Connects a signed-in tab's WebSocket to the workspace's hub. */
+export function connectLive(request: Request, env: Settings) {
+  const hub = hubOf(env)
+  if (!hub)
+    return new Response('Live updates are off on this Worker.', { status: 404 })
+  return hub.fetch(request)
+}

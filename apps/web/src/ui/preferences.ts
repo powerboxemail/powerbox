@@ -27,3 +27,13 @@ export const colorScheme = createColorScheme({
   global: true,
   storage: createLocalStorage('powerbox-color-scheme'),
 })
+
+/** Seconds a sent message waits, with Undo, before it goes; 0 sends at once. */
+export const undoSendSeconds = ['0', '5', '10', '20', '30'] as const
+export const undoSend = createPreference({
+  values: undoSendSeconds,
+  defaultValue: '5',
+  attribute: 'data-undo-send',
+  global: true,
+  storage: createLocalStorage('powerbox-undo-send'),
+})

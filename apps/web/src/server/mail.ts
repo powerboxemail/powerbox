@@ -8,7 +8,8 @@ import {
 } from './transport'
 import { HOME } from './accounts'
 import { htmlToText } from './html'
-import { Problem } from './access'
+import { Problem, type Settings } from './access'
+import { announce } from './live'
 import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
 import { finishGate, runGate, type GateDecision } from './apps/dispatch'
 import type { AppsRuntime } from './apps/runner'
@@ -173,6 +174,8 @@ export async function ingest(
   // A new message in a snoozed conversation brings it back now.
   if (inserted && folder === 'inbox' && parent)
     await wakeSnoozed(db, record.created_at, record.thread_id)
+  // Open tabs show it now, instead of on their next refresh.
+  if (inserted) await announce(env as Settings, 'mail')
   if (inserted && apps && !blocked) {
     try {
       if (gate) await finishGate(apps, { ...event, folder }, gate)
