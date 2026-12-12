@@ -1179,6 +1179,7 @@ fn outbox_kind_to_str(kind: &OutboxKind) -> &'static str {
         OutboxKind::SendDraft => "send_draft",
         OutboxKind::SaveDraft => "save_draft",
         OutboxKind::DeleteDraft => "delete_draft",
+        OutboxKind::ComposeAndSend => "compose_and_send",
     }
 }
 
@@ -1187,6 +1188,7 @@ fn outbox_kind_from_str(s: &str) -> OutboxKind {
         "send_draft" => OutboxKind::SendDraft,
         "save_draft" => OutboxKind::SaveDraft,
         "delete_draft" => OutboxKind::DeleteDraft,
+        "compose_and_send" => OutboxKind::ComposeAndSend,
         _ => OutboxKind::Action,
     }
 }

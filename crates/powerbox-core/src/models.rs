@@ -256,6 +256,23 @@ pub enum OutboxKind {
     SendDraft,
     SaveDraft,
     DeleteDraft,
+    ComposeAndSend,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComposePayload {
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub cc: String,
+    #[serde(default)]
+    pub bcc: String,
+    pub subject: String,
+    pub body: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

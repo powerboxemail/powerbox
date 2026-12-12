@@ -41,10 +41,35 @@ pub fn new_uuid_v4() -> String {
     )
 }
 
+use url::Url;
+
+use crate::PowerboxError;
+
 pub fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+pub fn build_authorize_url(
+    base_url: &str,
+    client_id: &str,
+    device_name: &str,
+    redirect_uri: &str,
+    code_challenge: &str,
+    state: &str,
+) -> Result<Url, PowerboxError> {
+    let mut url = Url::parse(base_url)?;
+    url.set_path("/authorize");
+    url.query_pairs_mut()
+        .clear()
+        .append_pair("client_id", client_id)
+        .append_pair("device_name", device_name)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("code_challenge", code_challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", state);
+    Ok(url)
 }

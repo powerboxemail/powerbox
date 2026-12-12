@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use crate::auth::now_ms;
 use crate::client::PowerboxClient;
-use crate::models::{ActInput, OutboxItem, OutboxKind, SyncEntity};
+use crate::models::{ActInput, ComposePayload, OutboxItem, OutboxKind, SyncEntity};
 use crate::store::MailStore;
 use crate::PowerboxError;
 
@@ -194,6 +194,17 @@ impl SyncEngine {
         store.enqueue_outbox(kind, payload.to_string())
     }
 
+    /// Queues a new message or reply to be created as a server draft, saved, and
+    /// sent via `/api/v1/send` with an idempotency key.
+    pub fn queue_compose_and_send(
+        &self,
+        payload: &ComposePayload,
+    ) -> Result<OutboxItem, PowerboxError> {
+        let store = self.store.lock().expect("store lock");
+        let serialized = serde_json::to_string(payload)?;
+        store.enqueue_outbox(OutboxKind::ComposeAndSend, serialized)
+    }
+
     /// Flushes all due outbox items in FIFO order, sending each item's durable
     /// `Idempotency-Key` so retries never duplicate mutations or outbound mail.
     pub async fn flush_outbox(&self) -> Result<FlushReport, PowerboxError> {
@@ -222,6 +233,56 @@ impl SyncEngine {
                     self.client.draft_op(&val, &item.idempotency_key).await?;
                     Ok(())
                 }
+                OutboxKind::ComposeAndSend => {
+                    let payload: ComposePayload = serde_json::from_str(&item.payload_json)?;
+                    let new_key = format!("{}:new", item.idempotency_key);
+                    let mut new_req = json!({
+                        "op": "new",
+                        "from": payload.from,
+                        "to": payload.to,
+                        "subject": payload.subject,
+                    });
+                    if let Some(parent) = &payload.parent {
+                        new_req["parent"] = json!(parent);
+                    }
+                    if let Some(mode) = &payload.mode {
+                        new_req["mode"] = json!(mode);
+                    }
+                    let created = self.client.draft_op(&new_req, &new_key).await?;
+                    let draft = created
+                        .get("draft")
+                        .ok_or_else(|| PowerboxError::Protocol("missing draft in response".into()))?;
+                    let draft_id = draft
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| PowerboxError::Protocol("missing draft.id".into()))?;
+                    let version = draft
+                        .get("version")
+                        .and_then(Value::as_i64)
+                        .unwrap_or(1);
+
+                    let html = plain_text_to_html(&payload.body);
+                    let save_key = format!("{}:save", item.idempotency_key);
+                    let mut save_req = json!({
+                        "op": "save",
+                        "id": draft_id,
+                        "from": payload.from,
+                        "to": payload.to,
+                        "cc": payload.cc,
+                        "bcc": payload.bcc,
+                        "subject": payload.subject,
+                        "html": html,
+                        "version": version,
+                    });
+                    if let Some(parent) = &payload.parent {
+                        save_req["parent"] = json!(parent);
+                    }
+                    self.client.draft_op(&save_req, &save_key).await?;
+                    self.client
+                        .send_draft(draft_id, &item.idempotency_key)
+                        .await?;
+                    Ok(())
+                }
             };
 
             let store = self.store.lock().expect("store lock");
@@ -241,4 +302,17 @@ impl SyncEngine {
 
         Ok(FlushReport { succeeded, failed })
     }
+}
+
+fn plain_text_to_html(body: &str) -> String {
+    let escaped = body
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    escaped
+        .split("\n\n")
+        .map(|para| format!("<p>{}</p>", para.replace('\n', "<br>")))
+        .collect::<Vec<_>>()
+        .join("")
 }
