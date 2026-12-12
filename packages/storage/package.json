@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./sqlite": "./src/sqlite.ts"
+    "./sqlite": "./src/sqlite.ts",
+    "./do-sqlite": "./src/do-sqlite.ts",
+    "./prefixed-r2": "./src/prefixed-r2.ts"
   }
 }
