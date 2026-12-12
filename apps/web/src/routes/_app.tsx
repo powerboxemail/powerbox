@@ -29,6 +29,11 @@ import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { toast, Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
 import { listen } from '../ui/live'
+import {
+  applyPresenceNotice,
+  clearPresence,
+  registerPresenceSender,
+} from '../ui/presence'
 import { ComposeDock } from '../Compose'
 import { compose } from '../ui/compose-store'
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
@@ -183,7 +188,15 @@ function useLiveRefresh() {
       missed = false
       void router.invalidate()
     }
-    const live = listen(refresh, (value) => (connected = value))
+    const live = listen(
+      refresh,
+      (value) => {
+        connected = value
+        if (!value) clearPresence()
+      },
+      applyPresenceNotice,
+    )
+    registerPresenceSender((threadId, state) => live.presence(threadId, state))
     const timer = setInterval(() => !connected && refresh(), 45_000)
     const visible = () => {
       if (document.visibilityState !== 'visible') return
@@ -192,6 +205,8 @@ function useLiveRefresh() {
     }
     document.addEventListener('visibilitychange', visible)
     return () => {
+      registerPresenceSender(null)
+      clearPresence()
       live.stop()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', visible)

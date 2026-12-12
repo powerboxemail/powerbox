@@ -5368,6 +5368,31 @@ kbd,
   gap: 0.6rem;
   flex-wrap: wrap;
 }
+.assignTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.presencePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.sentBy {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.assignFilter {
+  margin-top: 0.5rem;
+  width: fit-content;
+}
+.assigneeTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
 .mutedChip {
   cursor: pointer;
   color: var(--text-2);

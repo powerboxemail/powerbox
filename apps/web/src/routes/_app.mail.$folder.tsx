@@ -38,6 +38,7 @@ import {
   Star,
   Trash2,
   Undo2,
+  UserCheck,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -70,6 +71,7 @@ import {
   type MailSubject,
 } from '../ui/mail-actions'
 import { searchField, useShortcutOn } from '../ui/shortcuts'
+import { AssignFilterBar, shortPerson } from '../ui/team'
 import { toast } from '../ui/toast'
 
 type ListSearch = { q?: string; page?: number; in?: string }
@@ -122,6 +124,7 @@ const TIPS: [string, string][] = [
   ['has:attachment', 'With files'],
   ['is:unread', 'Also read, starred, muted'],
   ['label:', 'A label you or an app added'],
+  ['assigned:', 'me, unassigned, or email'],
   ['after:2026-01-31', 'Also before:'],
   ['newer_than:7d', 'd, w, m, y'],
   ['in:all', 'Every folder'],
@@ -841,6 +844,24 @@ function MailList() {
               onLeave={nav.enter}
             />
           )}
+          {folder !== 'drafts' &&
+            (folder === 'inbox' ||
+              (search.q ?? '').toLowerCase().includes('assigned:')) && (
+              <AssignFilterBar
+                query={search.q ?? ''}
+                onQueryChange={(q) =>
+                  void navigate({
+                    search: (prev) => ({
+                      ...prev,
+                      q: q || undefined,
+                      page: undefined,
+                    }),
+                    params: { folder },
+                    replace: true,
+                  })
+                }
+              />
+            )}
           {search.q && folder !== 'drafts' && (
             <p className="searchSummary" aria-live="polite">
               {items.length
@@ -1007,6 +1028,20 @@ function MailList() {
                           )
                         )}
                         {showVia && <Via address={m.address} />}
+                        {m.assignee && (
+                          <span
+                            className="via assigneeTag"
+                            title={'Assigned to ' + m.assignee}
+                          >
+                            <UserCheck size={12} aria-hidden="true" />
+                            <span>
+                              {m.assignee.toLowerCase() ===
+                              session.email.toLowerCase()
+                                ? 'Me'
+                                : shortPerson(m.assignee)}
+                            </span>
+                          </span>
+                        )}
                         <LabelChips labels={m.labels ?? []} />
                       </span>
                       <span className="snippet">

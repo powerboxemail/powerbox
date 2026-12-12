@@ -2,11 +2,11 @@ import type { Store, Value } from './index'
 
 /** Minimal subset of Cloudflare Durable Object `SqlStorage` used by powerbox. */
 export interface DurableSqlStorage {
-  exec<T extends Record<string, unknown> = Record<string, unknown>>(
+  exec(
     query: string,
     ...bindings: unknown[]
   ): {
-    toArray(): T[]
+    toArray(): unknown[]
     rowsWritten: number
   }
 }

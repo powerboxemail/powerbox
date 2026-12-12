@@ -93,6 +93,8 @@ export type Action =
   | 'unlabel'
   | 'block'
   | 'unblock'
+  | 'assign'
+  | 'unassign'
   | 'set'
 export type ActInput = {
   action: Action
@@ -102,6 +104,7 @@ export type ActInput = {
   label?: string
   pattern?: string
   existing?: boolean
+  assignee?: string
   states?: unknown[]
 }
 type ActResult = { changed: number; undo: ActInput[] }
@@ -522,6 +525,10 @@ function describe(input: ActInput, subject: MailSubject) {
       return `Blocked ${input.pattern}`
     case 'unblock':
       return `Unblocked ${input.pattern}`
+    case 'assign':
+      return `Assigned to ${input.assignee}`
+    case 'unassign':
+      return 'Unassigned'
     default:
       return 'Done'
   }
@@ -707,6 +714,10 @@ export function useMailActions() {
         toast((e as Error).message, { type: 'error' })
       }
       return { action: 'unblock', input: { action: 'unblock', pattern: email } }
+    } else if (value.startsWith('assign:')) {
+      input = { action: 'assign', ...target, assignee: value.slice(7) }
+    } else if (value === 'unassign') {
+      input = { action: 'unassign', ...target }
     } else input = { action: value as Action, ...target }
     const done = await perform(input, subject)
     return done ? { action: input.action, input } : null

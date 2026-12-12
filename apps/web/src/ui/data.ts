@@ -86,7 +86,10 @@ export const loadDrafts = () =>
     items: r.items,
     more: false,
   }))
-export type ThreadPage = Page<Mail> & { muted: boolean }
+export type ThreadPage = Page<Mail> & {
+  muted: boolean
+  assignee?: string | null
+}
 export const loadThread = (id: string, page: number, folder = '') =>
   api<ThreadPage>(
     'thread?' + new URLSearchParams({ id, page: String(page), folder }),
