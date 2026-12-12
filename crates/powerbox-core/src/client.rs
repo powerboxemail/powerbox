@@ -1,6 +1,7 @@
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
-use reqwest::{Method, Response, StatusCode};
+use reqwest::{redirect, Method, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -13,6 +14,31 @@ use crate::models::{
 use crate::PowerboxError;
 
 pub type TokenCallback = Arc<dyn Fn(&TokenBundle) + Send + Sync>;
+
+pub fn validate_server_url(raw: &str) -> Result<Url, PowerboxError> {
+    let mut parsed = Url::parse(raw.trim())?;
+    let host = parsed.host_str().unwrap_or("");
+    let is_loopback = matches!(host, "127.0.0.1" | "localhost" | "[::1]" | "::1");
+    match parsed.scheme() {
+        "https" => {}
+        "http" if is_loopback => {}
+        "http" => {
+            return Err(PowerboxError::Protocol(
+                "Refusing insecure http:// for remote server; use https://.".into(),
+            ));
+        }
+        other => {
+            return Err(PowerboxError::Protocol(format!(
+                "Unsupported server URL scheme: {other}"
+            )));
+        }
+    }
+    if !parsed.path().ends_with('/') {
+        let p = format!("{}/", parsed.path());
+        parsed.set_path(&p);
+    }
+    Ok(parsed)
+}
 
 #[derive(Clone)]
 pub struct PowerboxClient {
@@ -28,13 +54,15 @@ impl PowerboxClient {
         base_url: &str,
         client_id: impl Into<String>,
     ) -> Result<Self, PowerboxError> {
-        let mut parsed = Url::parse(base_url)?;
-        if !parsed.path().ends_with('/') {
-            let p = format!("{}/", parsed.path());
-            parsed.set_path(&p);
-        }
+        let parsed = validate_server_url(base_url)?;
+        // Never follow redirects on Bearer-authenticated API requests.
+        let http = reqwest::Client::builder()
+            .redirect(redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .build()?;
         Ok(Self {
-            http: reqwest::Client::new(),
+            http,
             base_url: parsed,
             client_id: client_id.into(),
             tokens: Arc::new(RwLock::new(None)),
@@ -340,4 +368,20 @@ async fn decode_json<T: DeserializeOwned>(resp: Response) -> Result<T, PowerboxE
         });
     }
     Ok(serde_json::from_str(&text)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_server_url_enforces_tls_for_remote_hosts() {
+        assert!(validate_server_url("https://app.powerbox.email").is_ok());
+        assert!(validate_server_url("http://127.0.0.1:3000").is_ok());
+        assert!(validate_server_url("http://localhost:8787").is_ok());
+        assert!(validate_server_url("http://[::1]:3000").is_ok());
+        assert!(validate_server_url("http://app.powerbox.email").is_err());
+        assert!(validate_server_url("javascript:alert(1)").is_err());
+        assert!(validate_server_url("file:///etc/passwd").is_err());
+    }
 }

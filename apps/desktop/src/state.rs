@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ use powerbox_core::models::{
     ActInput, Actor, AddressInfo, ComposePayload, ConversationSummary, DomainInfo, DraftSummary,
     Message, MetaSnapshot, OutboxKind, PresenceActor, PresenceState,
 };
-use powerbox_core::store::{ConversationQuery, MailStore};
+use powerbox_core::store::{ConversationQuery, FolderCounts, MailStore};
 use powerbox_core::sync::SyncEngine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +56,18 @@ impl FolderTab {
             FolderTab::Trash => "Trash",
         }
     }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            FolderTab::Inbox => "icons/inbox.svg",
+            FolderTab::Starred => "icons/star.svg",
+            FolderTab::Snoozed => "icons/clock.svg",
+            FolderTab::Sent => "icons/send.svg",
+            FolderTab::Drafts => "icons/file-pen.svg",
+            FolderTab::Archive => "icons/archive.svg",
+            FolderTab::Trash => "icons/trash.svg",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +95,13 @@ pub struct ComposeState {
     pub body: String,
     pub reply_to_thread: Option<String>,
     pub reply_to_message: Option<String>,
+    pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ToastState {
+    pub message: String,
+    pub undo: Option<ActInput>,
 }
 
 pub struct DesktopState {
@@ -96,12 +115,15 @@ pub struct DesktopState {
     pub domains: Vec<DomainInfo>,
     pub addresses: Vec<AddressInfo>,
     pub actor_email: String,
+    pub counts: FolderCounts,
     pub conversations: Vec<ConversationSummary>,
     pub drafts: Vec<DraftSummary>,
     pub selected_index: usize,
     pub selected_thread: Vec<Message>,
+    pub expanded_messages: HashSet<String>,
     pub presence: HashMap<String, Vec<PresenceActor>>,
     pub compose: Option<ComposeState>,
+    pub toast: Option<ToastState>,
     pub status: String,
     pub outbox_pending: usize,
     pub last_query_us: u128,
@@ -120,12 +142,15 @@ impl DesktopState {
             domains: Vec::new(),
             addresses: Vec::new(),
             actor_email: String::new(),
+            counts: FolderCounts::default(),
             conversations: Vec::new(),
             drafts: Vec::new(),
             selected_index: 0,
             selected_thread: Vec::new(),
+            expanded_messages: HashSet::new(),
             presence: HashMap::new(),
             compose: None,
+            toast: None,
             status: "Ready".into(),
             outbox_pending: 0,
             last_query_us: 0,
@@ -134,8 +159,8 @@ impl DesktopState {
         state
     }
 
-    /// Seeds a local sample workspace when the SQLite mirror is empty and no
-    /// remote server credentials are configured yet, so first launch is instant.
+    /// Seeds a realistic multi-domain workspace when the local mirror is empty
+    /// and no remote server credentials are configured yet.
     pub fn seed_demo_if_empty(&mut self) {
         let is_empty = {
             let s = self.store.lock().expect("store lock");
@@ -152,7 +177,7 @@ impl DesktopState {
         }
         let now = now_ms();
         let meta = MetaSnapshot {
-            cursor: 3,
+            cursor: 8,
             actor: Actor {
                 email: "alex@acme.dev".into(),
                 admin: true,
@@ -161,7 +186,7 @@ impl DesktopState {
                 name: Some("Alex Chen".into()),
                 addresses: None,
             },
-            storage_used: 48_120,
+            storage_used: 184_320,
             domains: vec![
                 DomainInfo {
                     name: "acme.dev".into(),
@@ -190,6 +215,13 @@ impl DesktopState {
                     signature: None,
                 },
                 AddressInfo {
+                    address: "billing@acme.dev".into(),
+                    display_name: Some("Acme Billing".into()),
+                    source: "manual".into(),
+                    active: true,
+                    signature: None,
+                },
+                AddressInfo {
                     address: "hello@sideproject.io".into(),
                     display_name: Some("Side Project".into()),
                     source: "manual".into(),
@@ -202,46 +234,46 @@ impl DesktopState {
         };
         let messages = vec![
             Message {
-                id: "demo-m1".into(),
+                id: "demo-m0".into(),
                 address: "support@acme.dev".into(),
                 folder: "inbox".into(),
-                sender: "maya@stripe-partner.example".into(),
+                sender: "maya@northstar.co".into(),
                 sender_name: Some("Maya Lin".into()),
                 recipient: "support@acme.dev".into(),
                 subject: "Upgrading to Powerbox Cloud Team (5 seats)".into(),
-                body: "Hi team,\n\nWe moved all four of our startup domains over from Google Workspace this morning. MX and DKIM verified in under two minutes and search feels instant.\n\nCan we enable catch-all on billing@acme.dev too?".into(),
-                created_at: now - 12 * 60_000,
-                unread: true,
-                starred: true,
+                body: "Hey Acme team — we're evaluating Powerbox Cloud for our 4-person engineering studio. Does Team include unlimited custom domains with any registrar?".into(),
+                created_at: now - 42 * 60_000,
+                unread: false,
+                starred: false,
                 thread_id: "demo-t1".into(),
                 reply_id: None,
                 reply_to: None,
-                internet_id: Some("<demo-m1@example>".into()),
+                internet_id: Some("<demo-m0@northstar.co>".into()),
                 delivery: "received".into(),
-                attachments: vec!["migration-checklist.pdf".into()],
-                raw_bytes: 14_200,
+                attachments: vec![],
+                raw_bytes: 1_800,
                 sent_by: None,
                 prior_folder: None,
                 snoozed_until: None,
                 woke_at: None,
-                labels: vec!["customers".into()],
+                labels: vec!["customers".into(), "priority".into()],
             },
             Message {
-                id: "demo-m2".into(),
+                id: "demo-m1".into(),
                 address: "support@acme.dev".into(),
                 folder: "sent".into(),
                 sender: "support@acme.dev".into(),
                 sender_name: Some("Acme Support".into()),
-                recipient: "maya@stripe-partner.example".into(),
+                recipient: "maya@northstar.co".into(),
                 subject: "Re: Upgrading to Powerbox Cloud Team (5 seats)".into(),
-                body: "Done! Catch-all is live on your Solo and Team domains — any address you hand out works right away.".into(),
-                created_at: now - 5 * 60_000,
+                body: "Yes! Team ($89/yr) includes 5 seats, unlimited custom domains across any registrar, catch-all routing, 100 GB pooled storage, and our isolated Paid sending pool.".into(),
+                created_at: now - 24 * 60_000,
                 unread: false,
                 starred: false,
                 thread_id: "demo-t1".into(),
-                reply_id: Some("demo-m1".into()),
+                reply_id: Some("demo-m0".into()),
                 reply_to: None,
-                internet_id: Some("<demo-m2@acme.dev>".into()),
+                internet_id: Some("<demo-m1@acme.dev>".into()),
                 delivery: "accepted".into(),
                 attachments: vec![],
                 raw_bytes: 2_100,
@@ -249,7 +281,32 @@ impl DesktopState {
                 prior_folder: None,
                 snoozed_until: None,
                 woke_at: None,
-                labels: vec!["customers".into()],
+                labels: vec!["customers".into(), "priority".into()],
+            },
+            Message {
+                id: "demo-m2".into(),
+                address: "support@acme.dev".into(),
+                folder: "inbox".into(),
+                sender: "maya@northstar.co".into(),
+                sender_name: Some("Maya Lin".into()),
+                recipient: "support@acme.dev".into(),
+                subject: "Re: Upgrading to Powerbox Cloud Team (5 seats)".into(),
+                body: "Amazing — we moved all four of our startup domains over from Google Workspace this morning. MX and DKIM verified in under two minutes and search feels instant.\n\nCan we enable catch-all on billing@northstar.co too? Attached our domain checklist.".into(),
+                created_at: now - 7 * 60_000,
+                unread: true,
+                starred: true,
+                thread_id: "demo-t1".into(),
+                reply_id: Some("demo-m1".into()),
+                reply_to: None,
+                internet_id: Some("<demo-m2@northstar.co>".into()),
+                delivery: "received".into(),
+                attachments: vec!["migration-checklist.pdf".into(), "dns-zones.csv".into()],
+                raw_bytes: 14_200,
+                sent_by: None,
+                prior_folder: None,
+                snoozed_until: None,
+                woke_at: None,
+                labels: vec!["customers".into(), "priority".into()],
             },
             Message {
                 id: "demo-m3".into(),
@@ -258,9 +315,9 @@ impl DesktopState {
                 sender: "notifications@github.com".into(),
                 sender_name: Some("GitHub".into()),
                 recipient: "hello@sideproject.io".into(),
-                subject: "[powerbox] Native macOS GPUI benchmarks look wild".into(),
-                body: "Cold start under 180ms, local SQLite + FTS5 search in <1ms, and ~40MB RSS vs 400MB+ for Electron clients.".into(),
-                created_at: now - 55 * 60_000,
+                subject: "[powerbox] Native macOS GPUI benchmarks vs Electron".into(),
+                body: "Cold start under 180ms, local SQLite + FTS5 search in <0.5ms, zero Electron chromium bloat, and seamless sync with both Powerbox Cloud and self-hosted Workers.".into(),
+                created_at: now - 52 * 60_000,
                 unread: true,
                 starred: false,
                 thread_id: "demo-t2".into(),
@@ -275,6 +332,81 @@ impl DesktopState {
                 snoozed_until: None,
                 woke_at: None,
                 labels: vec!["github".into()],
+            },
+            Message {
+                id: "demo-m4".into(),
+                address: "billing@acme.dev".into(),
+                folder: "inbox".into(),
+                sender: "receipts@stripe.com".into(),
+                sender_name: Some("Stripe".into()),
+                recipient: "billing@acme.dev".into(),
+                subject: "Your April payout of $4,280.00 is on the way".into(),
+                body: "A payout of $4,280.00 USD from Powerbox Cloud subscriptions (Solo & Team annual plans) has been initiated to your bank account ending in 4242.".into(),
+                created_at: now - 3 * 3_600_000,
+                unread: false,
+                starred: true,
+                thread_id: "demo-t3".into(),
+                reply_id: None,
+                reply_to: None,
+                internet_id: Some("<demo-m4@stripe.com>".into()),
+                delivery: "received".into(),
+                attachments: vec!["payout-apr-2026.pdf".into()],
+                raw_bytes: 9_800,
+                sent_by: None,
+                prior_folder: None,
+                snoozed_until: None,
+                woke_at: None,
+                labels: vec!["receipts".into()],
+            },
+            Message {
+                id: "demo-m5".into(),
+                address: "alex@acme.dev".into(),
+                folder: "inbox".into(),
+                sender: "devon@cloudflare.example".into(),
+                sender_name: Some("Devon Park".into()),
+                recipient: "alex@acme.dev".into(),
+                subject: "Re: Per-tenant SQLite Durable Objects latency".into(),
+                body: "Saw your write-up on isolating every Cloud workspace in its own SQLite Durable Object + prefixed R2 keys. Zero cross-tenant query surface and sub-millisecond reads is a really clean architecture.".into(),
+                created_at: now - 8 * 3_600_000,
+                unread: false,
+                starred: false,
+                thread_id: "demo-t4".into(),
+                reply_id: None,
+                reply_to: None,
+                internet_id: Some("<demo-m5@cloudflare.example>".into()),
+                delivery: "received".into(),
+                attachments: vec![],
+                raw_bytes: 2_650,
+                sent_by: None,
+                prior_folder: None,
+                snoozed_until: None,
+                woke_at: None,
+                labels: vec!["engineering".into()],
+            },
+            Message {
+                id: "demo-m6".into(),
+                address: "alex@acme.dev".into(),
+                folder: "archive".into(),
+                sender: "security@powerbox.email".into(),
+                sender_name: Some("Powerbox Security".into()),
+                recipient: "alex@acme.dev".into(),
+                subject: "DKIM & DMARC verification passed for acme.dev".into(),
+                body: "All three SES Easy DKIM CNAME records, MX gateways (mx1 & mx2), SPF, and DMARC policy verified cleanly. Outbound mail is routed through the isolated Paid IP pool.".into(),
+                created_at: now - 26 * 3_600_000,
+                unread: false,
+                starred: false,
+                thread_id: "demo-t5".into(),
+                reply_id: None,
+                reply_to: None,
+                internet_id: Some("<demo-m6@powerbox.email>".into()),
+                delivery: "received".into(),
+                attachments: vec![],
+                raw_bytes: 2_100,
+                sent_by: None,
+                prior_folder: None,
+                snoozed_until: None,
+                woke_at: None,
+                labels: vec!["dns".into()],
             },
         ];
 
@@ -300,11 +432,11 @@ impl DesktopState {
             "demo-t1".into(),
             vec![PresenceActor {
                 email: "priya@acme.dev".into(),
-                name: Some("Priya".into()),
+                name: Some("Priya Patel".into()),
                 state: PresenceState::Viewing,
             }],
         );
-        self.status = "Local preview (set POWERBOX_URL + POWERBOX_ACCESS_TOKEN to sync)".into();
+        self.status = "Local preview".into();
         self.refresh_from_store();
     }
 
@@ -329,13 +461,81 @@ impl DesktopState {
         }
     }
 
+    pub fn unread_for_scope(&self, scope: Option<&str>) -> usize {
+        match scope {
+            None => self.counts.inbox_unread,
+            Some(s) if s.starts_with('@') => {
+                let suffix = s.to_ascii_lowercase();
+                self.counts
+                    .by_address
+                    .iter()
+                    .filter(|(addr, _)| addr.ends_with(&suffix))
+                    .map(|(_, n)| *n)
+                    .sum()
+            }
+            Some(addr) => *self
+                .counts
+                .by_address
+                .get(&addr.to_ascii_lowercase())
+                .unwrap_or(&0),
+        }
+    }
+
+    pub fn folder_badge(&self, tab: FolderTab) -> usize {
+        match tab {
+            FolderTab::Inbox => self.unread_for_scope(self.scope.as_deref()),
+            FolderTab::Drafts => self.counts.drafts,
+            FolderTab::Snoozed => self.counts.snoozed,
+            _ => 0,
+        }
+    }
+
+    fn reset_expanded_for_thread(&mut self) {
+        self.expanded_messages.clear();
+        for m in &self.selected_thread {
+            if m.unread {
+                self.expanded_messages.insert(m.id.clone());
+            }
+        }
+        if let Some(latest) = self.selected_thread.last() {
+            self.expanded_messages.insert(latest.id.clone());
+        }
+    }
+
+    pub fn toggle_message_expanded(&mut self, id: &str) {
+        if !self.expanded_messages.remove(id) {
+            self.expanded_messages.insert(id.to_string());
+        }
+    }
+
+    pub fn all_messages_expanded(&self) -> bool {
+        !self.selected_thread.is_empty()
+            && self
+                .selected_thread
+                .iter()
+                .all(|m| self.expanded_messages.contains(&m.id))
+    }
+
+    pub fn toggle_expand_all(&mut self) {
+        if self.all_messages_expanded() {
+            self.expanded_messages.clear();
+        } else {
+            self.expanded_messages = self
+                .selected_thread
+                .iter()
+                .map(|m| m.id.clone())
+                .collect();
+        }
+    }
+
     pub fn refresh_from_store(&mut self) {
         let start = Instant::now();
         let store = self.store.lock().expect("store lock");
         self.domains = store.list_domains().unwrap_or_default();
         self.addresses = store.list_addresses().unwrap_or_default();
         self.actor_email = store.actor_email().unwrap_or_default();
-        self.outbox_pending = store.outbox_len().unwrap_or(0);
+        self.counts = store.folder_counts().unwrap_or_default();
+        self.outbox_pending = self.counts.outbox;
         self.drafts = store.list_drafts().unwrap_or_default();
 
         let prev_thread_id = self
@@ -346,6 +546,7 @@ impl DesktopState {
         if self.folder == FolderTab::Drafts {
             self.conversations.clear();
             self.selected_thread.clear();
+            self.expanded_messages.clear();
             self.selected_index = 0;
             self.last_query_us = start.elapsed().as_micros();
             return;
@@ -361,19 +562,26 @@ impl DesktopState {
         };
         self.conversations = store.list_conversations(&query).unwrap_or_default();
 
-        if let Some(prev_id) = prev_thread_id {
+        let thread_changed = if let Some(prev_id) = prev_thread_id {
             if let Some(idx) = self
                 .conversations
                 .iter()
                 .position(|c| c.thread_id == prev_id)
             {
                 self.selected_index = idx;
-            } else if self.selected_index >= self.conversations.len() {
-                self.selected_index = self.conversations.len().saturating_sub(1);
+                false
+            } else {
+                self.selected_index = self
+                    .selected_index
+                    .min(self.conversations.len().saturating_sub(1));
+                true
             }
-        } else if self.selected_index >= self.conversations.len() {
-            self.selected_index = self.conversations.len().saturating_sub(1);
-        }
+        } else {
+            self.selected_index = self
+                .selected_index
+                .min(self.conversations.len().saturating_sub(1));
+            true
+        };
 
         self.selected_thread = self
             .conversations
@@ -384,6 +592,11 @@ impl DesktopState {
                     .unwrap_or_default()
             })
             .unwrap_or_default();
+        drop(store);
+
+        if thread_changed || self.expanded_messages.is_empty() {
+            self.reset_expanded_for_thread();
+        }
         self.last_query_us = start.elapsed().as_micros();
     }
 
@@ -400,6 +613,8 @@ impl DesktopState {
                     .get_thread(&conv.thread_id, self.folder == FolderTab::Trash)
                     .unwrap_or_default();
             }
+            drop(store);
+            self.reset_expanded_for_thread();
         }
     }
 
@@ -420,12 +635,14 @@ impl DesktopState {
         self.folder = folder;
         self.selected_index = 0;
         self.refresh_from_store();
+        self.reset_expanded_for_thread();
     }
 
     pub fn set_scope(&mut self, scope: Option<String>) {
         self.scope = scope;
         self.selected_index = 0;
         self.refresh_from_store();
+        self.reset_expanded_for_thread();
     }
 
     pub fn set_assign_filter(&mut self, filter: AssignFilter) {
@@ -440,29 +657,11 @@ impl DesktopState {
         self.refresh_from_store();
     }
 
-    pub fn run_selected_action(&mut self, action: &str, assignee: Option<String>) -> bool {
-        let Some(conv) = self.selected_conversation().cloned() else {
-            return false;
-        };
-        let input = ActInput {
-            action: action.to_string(),
-            threads: Some(vec![conv.thread_id.clone()]),
-            ids: None,
-            until: None,
-            label: None,
-            pattern: None,
-            existing: None,
-            assignee,
-        };
+    fn apply_act_input(&mut self, input: ActInput) -> bool {
         if let Some(engine) = &self.engine {
-            match engine.queue_action(input) {
-                Ok(_) => {
-                    self.status = format!("Queued {action}");
-                }
-                Err(err) => {
-                    self.status = format!("Action failed: {err}");
-                    return false;
-                }
+            if let Err(err) = engine.queue_action(input) {
+                self.status = format!("Action failed: {err}");
+                return false;
             }
         } else {
             let mut store = self.store.lock().expect("store lock");
@@ -472,13 +671,48 @@ impl DesktopState {
                 && let Ok(payload) = serde_json::to_string(&input)
             {
                 let _ = store.enqueue_outbox(OutboxKind::Action, payload);
-                self.status = format!("Queued {action}");
-            } else {
-                self.status = format!("Applied {action}");
             }
         }
         self.refresh_from_store();
         true
+    }
+
+    pub fn run_selected_action(&mut self, action: &str, assignee: Option<String>) -> bool {
+        let Some(conv) = self.selected_conversation().cloned() else {
+            return false;
+        };
+        let undo = inverse_action(&conv, action);
+        let label = describe_action(action, assignee.as_deref());
+        let input = ActInput {
+            action: action.to_string(),
+            threads: Some(vec![conv.thread_id]),
+            ids: None,
+            until: None,
+            label: None,
+            pattern: None,
+            existing: None,
+            assignee,
+        };
+        if !self.apply_act_input(input) {
+            return false;
+        }
+        self.toast = Some(ToastState {
+            message: label.clone(),
+            undo,
+        });
+        self.status = label;
+        true
+    }
+
+    pub fn undo_last(&mut self) -> bool {
+        let Some(undo) = self.toast.take().and_then(|t| t.undo) else {
+            return false;
+        };
+        let ok = self.apply_act_input(undo);
+        if ok {
+            self.status = "Undone".into();
+        }
+        ok
     }
 
     pub fn toggle_star(&mut self) -> bool {
@@ -495,6 +729,14 @@ impl DesktopState {
             .map(|c| c.unread)
             .unwrap_or(false);
         self.run_selected_action(if unread { "read" } else { "unread" }, None)
+    }
+
+    pub fn toggle_mute(&mut self) -> bool {
+        let muted = self
+            .selected_conversation()
+            .map(|c| c.muted)
+            .unwrap_or(false);
+        self.run_selected_action(if muted { "unmute" } else { "mute" }, None)
     }
 
     pub fn assign_to_me(&mut self) -> bool {
@@ -522,10 +764,15 @@ impl DesktopState {
             body: String::new(),
             reply_to_thread: None,
             reply_to_message: None,
+            mode: None,
         });
     }
 
     pub fn open_reply(&mut self) {
+        self.open_reply_mode("reply");
+    }
+
+    pub fn open_reply_mode(&mut self, mode: &str) {
         let Some(conv) = self.selected_conversation().cloned() else {
             return;
         };
@@ -536,19 +783,51 @@ impl DesktopState {
             .find(|m| m.folder != "outbox")
             .map(|m| m.id.clone())
             .or_else(|| Some(conv.latest_id.clone()));
-        let subject = if conv.subject.to_ascii_lowercase().starts_with("re:") {
+        let prefix = if mode == "forward" { "Fwd: " } else { "Re: " };
+        let subject = if conv
+            .subject
+            .to_ascii_lowercase()
+            .starts_with(&prefix.to_ascii_lowercase())
+        {
             conv.subject.clone()
         } else {
-            format!("Re: {}", conv.subject)
+            format!("{prefix}{}", conv.subject)
+        };
+        let to = if mode == "forward" {
+            String::new()
+        } else {
+            conv.sender.clone()
         };
         self.compose = Some(ComposeState {
             from: conv.address.clone(),
-            to: conv.sender.clone(),
+            to,
             subject,
             body: String::new(),
             reply_to_thread: Some(conv.thread_id),
             reply_to_message: parent_id,
+            mode: Some(mode.to_string()),
         });
+    }
+
+    pub fn cycle_compose_from(&mut self) {
+        let Some(draft) = &mut self.compose else {
+            return;
+        };
+        let active: Vec<String> = self
+            .addresses
+            .iter()
+            .filter(|a| a.active)
+            .map(|a| a.address.clone())
+            .collect();
+        if active.len() < 2 {
+            return;
+        }
+        let next = active
+            .iter()
+            .position(|a| a.eq_ignore_ascii_case(&draft.from))
+            .map(|i| (i + 1) % active.len())
+            .unwrap_or(0);
+        draft.from = active[next].clone();
     }
 
     pub fn queue_compose_send(&mut self) -> bool {
@@ -562,13 +841,13 @@ impl DesktopState {
         }
         let payload = ComposePayload {
             from: draft.from,
-            to: draft.to,
+            to: draft.to.clone(),
             cc: String::new(),
             bcc: String::new(),
             subject: draft.subject,
             body: draft.body,
             parent: draft.reply_to_message,
-            mode: draft.reply_to_thread.map(|_| "reply".to_string()),
+            mode: draft.mode,
         };
         if let Some(engine) = &self.engine {
             let _ = engine.queue_compose_and_send(&payload);
@@ -578,6 +857,10 @@ impl DesktopState {
                 let _ = store.enqueue_outbox(OutboxKind::ComposeAndSend, serialized);
             }
         }
+        self.toast = Some(ToastState {
+            message: format!("Message to {} queued in outbox", draft.to),
+            undo: None,
+        });
         self.status = "Queued message in offline outbox".into();
         self.refresh_from_store();
         true
@@ -597,8 +880,6 @@ impl DesktopState {
             .collect()
     }
 
-    /// Handles an incoming `LiveEvent` from `/api/v1/live`. Returns `true`
-    /// when the caller should trigger an incremental `SyncEngine::sync_once()`.
     pub fn apply_live_event(&mut self, event: LiveEvent) -> bool {
         match event {
             LiveEvent::Presence { thread_id, actors } => {
@@ -614,19 +895,74 @@ impl DesktopState {
     }
 }
 
+fn describe_action(action: &str, assignee: Option<&str>) -> String {
+    match action {
+        "archive" => "Conversation archived".into(),
+        "inbox" => "Moved to Inbox".into(),
+        "trash" => "Moved to Trash".into(),
+        "restore" => "Conversation restored".into(),
+        "star" => "Starred".into(),
+        "unstar" => "Star removed".into(),
+        "read" => "Marked as read".into(),
+        "unread" => "Marked as unread".into(),
+        "mute" => "Conversation muted".into(),
+        "unmute" => "Conversation unmuted".into(),
+        "assign" => format!("Assigned to {}", assignee.unwrap_or("teammate")),
+        "unassign" => "Unassigned".into(),
+        _ => "Done".into(),
+    }
+}
+
+fn inverse_action(conv: &ConversationSummary, action: &str) -> Option<ActInput> {
+    let inverse = match action {
+        "archive" => Some(("inbox", None)),
+        "inbox" => Some(("archive", None)),
+        "trash" => Some(("restore", None)),
+        "restore" => Some(("trash", None)),
+        "star" => Some(("unstar", None)),
+        "unstar" => Some(("star", None)),
+        "read" => Some(("unread", None)),
+        "unread" => Some(("read", None)),
+        "mute" => Some(("unmute", None)),
+        "unmute" => Some(("mute", None)),
+        "assign" => match &conv.assignee {
+            Some(prev) => Some(("assign", Some(prev.clone()))),
+            None => Some(("unassign", None)),
+        },
+        "unassign" => conv.assignee.clone().map(|prev| ("assign", Some(prev))),
+        _ => None,
+    }?;
+    Some(ActInput {
+        action: inverse.0.to_string(),
+        threads: Some(vec![conv.thread_id.clone()]),
+        ids: None,
+        until: None,
+        label: None,
+        pattern: None,
+        existing: None,
+        assignee: inverse.1,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn desktop_state_supports_demo_seed_fts5_search_triage_and_presence() {
+    fn desktop_state_supports_demo_seed_fts5_search_triage_folding_undo_and_presence() {
         let store = Arc::new(Mutex::new(MailStore::open_in_memory().unwrap()));
         let mut state = DesktopState::new(store, None);
         state.seed_demo_if_empty();
 
-        assert_eq!(state.conversations.len(), 2);
+        assert_eq!(state.conversations.len(), 4);
+        assert_eq!(state.counts.inbox_unread, 2);
         assert_eq!(state.selected_conversation().unwrap().thread_id, "demo-t1");
-        assert_eq!(state.selected_thread.len(), 2);
+        assert_eq!(state.selected_thread.len(), 3);
+        // Only the unread newest message starts expanded; older 2 read messages fold cleanly.
+        assert!(!state.all_messages_expanded());
+        assert_eq!(state.expanded_messages.len(), 1);
+        state.toggle_expand_all();
+        assert!(state.all_messages_expanded());
         assert_eq!(state.active_presence().len(), 1);
 
         // Search filters instantaneously via FTS5.
@@ -640,17 +976,17 @@ mod tests {
         assert_eq!(state.conversations.len(), 1);
         assert_eq!(state.conversations[0].thread_id, "demo-t1");
         state.set_assign_filter(AssignFilter::Unassigned);
-        assert_eq!(state.conversations.len(), 1);
-        assert_eq!(state.conversations[0].thread_id, "demo-t2");
+        assert_eq!(state.conversations.len(), 3);
         state.set_assign_filter(AssignFilter::All);
 
-        // Clearing the filter preserves selection on demo-t2; archiving it leaves demo-t1.
-        assert_eq!(state.selected_conversation().unwrap().thread_id, "demo-t2");
+        // Archive + Toast Undo restores the conversation to Inbox.
         assert!(state.run_selected_action("archive", None));
-        assert_eq!(state.conversations.len(), 1);
-        assert_eq!(state.selected_conversation().unwrap().thread_id, "demo-t1");
+        assert_eq!(state.conversations.len(), 3);
+        assert!(state.undo_last());
+        assert_eq!(state.conversations.len(), 4);
 
         // Reply + outbox queue.
+        state.select_index(0);
         state.open_reply();
         assert!(state.compose.is_some());
         assert!(state.queue_compose_send());

@@ -3,7 +3,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use powerbox_core::auth::{build_authorize_url, new_uuid_v4, PkcePair};
-use powerbox_core::client::PowerboxClient;
+use powerbox_core::client::{validate_server_url, PowerboxClient};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use url::Url;
@@ -23,11 +23,7 @@ pub struct LoopbackLogin {
 
 impl LoopbackLogin {
     pub async fn start(server_url: &str, device_name: &str) -> Result<Self, String> {
-        let parsed = Url::parse(server_url.trim())
-            .map_err(|_| "Enter a valid Powerbox server URL (e.g. https://acme.powerbox.email).".to_string())?;
-        if parsed.scheme() != "https" && parsed.scheme() != "http" {
-            return Err("Server URL must start with https:// or http://.".into());
-        }
+        let parsed = validate_server_url(server_url).map_err(|e| e.to_string())?;
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| format!("Could not bind local callback listener: {e}"))?;
@@ -99,7 +95,11 @@ impl LoopbackLogin {
         let code = params.get("code").cloned();
         let state = params.get("state").cloned();
 
-        let valid = code.is_some() && state.as_deref() == Some(self.state.as_str());
+        let valid = code.is_some()
+            && state
+                .as_deref()
+                .map(|s| constant_time_eq(s.as_bytes(), self.state.as_bytes()))
+                .unwrap_or(false);
         let (status_line, html) = if valid {
             (
                 "HTTP/1.1 200 OK",
@@ -112,14 +112,14 @@ impl LoopbackLogin {
             )
         };
         let response = format!(
-            "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
             html.len()
         );
         let _ = stream.write_all(response.as_bytes()).await;
         let _ = stream.shutdown().await;
 
         let code = code.ok_or_else(|| "Missing authorization code in callback.".to_string())?;
-        if state.as_deref() != Some(self.state.as_str()) {
+        if !valid {
             return Err("OAuth state mismatch.".into());
         }
 
@@ -159,4 +159,13 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
     cmd.spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not open browser: {e}"))
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for (i, &rhs) in b.iter().enumerate() {
+        let lhs = a.get(i).copied().unwrap_or(0);
+        diff |= usize::from(lhs ^ rhs);
+    }
+    diff == 0
 }

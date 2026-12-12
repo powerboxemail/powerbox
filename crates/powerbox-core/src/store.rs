@@ -173,6 +173,16 @@ pub struct CachedAttachment {
     pub cached_at: i64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderCounts {
+    pub inbox_unread: usize,
+    pub starred: usize,
+    pub snoozed: usize,
+    pub drafts: usize,
+    pub outbox: usize,
+    pub by_address: std::collections::HashMap<String, usize>,
+}
+
 pub struct MailStore {
     conn: Connection,
 }
@@ -197,7 +207,9 @@ impl MailStore {
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA cache_size = -16000;
+             PRAGMA temp_store = MEMORY;",
         )?;
         let version: i64 = self
             .conn
@@ -1108,6 +1120,40 @@ impl MailStore {
             .conn
             .query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0))?;
         Ok(count as usize)
+    }
+
+    pub fn folder_counts(&self) -> Result<FolderCounts, PowerboxError> {
+        let (inbox_unread, starred, snoozed, drafts, outbox): (i64, i64, i64, i64, i64) =
+            self.conn.query_row(
+                "SELECT
+                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'inbox' AND unread = 1),
+                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE starred = 1 AND folder NOT IN ('trash', 'quarantine')),
+                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'snoozed'),
+                    (SELECT COUNT(*) FROM drafts),
+                    (SELECT COUNT(*) FROM outbox)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?;
+        let mut by_address = std::collections::HashMap::new();
+        let mut stmt = self.conn.prepare(
+            "SELECT lower(address), COUNT(DISTINCT thread_id)
+             FROM messages
+             WHERE folder = 'inbox' AND unread = 1
+             GROUP BY lower(address)",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (addr, n) = row?;
+            by_address.insert(addr, n as usize);
+        }
+        Ok(FolderCounts {
+            inbox_unread: inbox_unread as usize,
+            starred: starred as usize,
+            snoozed: snoozed as usize,
+            drafts: drafts as usize,
+            outbox: outbox as usize,
+            by_address,
+        })
     }
 
     pub fn complete_outbox(&self, id: &str) -> Result<(), PowerboxError> {

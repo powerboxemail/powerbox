@@ -2,14 +2,20 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui::{App, Bounds, Focusable, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{
+    App, Bounds, Focusable, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions,
+    prelude::*, px, size,
+};
 use gpui_platform::application;
 use powerbox_core::models::TokenBundle;
 use powerbox_core::store::MailStore;
 use powerbox_desktop::app::{bind_default_keys, PowerboxApp};
 use powerbox_desktop::credentials::{load_session, StoredSession};
+use powerbox_desktop::icons::PowerboxAssets;
 use powerbox_desktop::runtime::spawn_backend;
 use powerbox_desktop::state::DesktopState;
+
+actions!(powerbox_app, [Quit]);
 
 fn default_db_path() -> PathBuf {
     if let Ok(custom) = env::var("POWERBOX_DB_PATH") {
@@ -49,13 +55,27 @@ fn main() {
     let has_session = session.is_some();
     let (backend, events) = spawn_backend(store.clone(), session);
 
-    application().run(move |cx: &mut App| {
-        bind_default_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+    application()
+        .with_assets(PowerboxAssets)
+        .run(move |cx: &mut App| {
+            bind_default_keys(cx);
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.on_window_closed(|cx, _window_id| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
         let store_for_win = store.clone();
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Powerbox".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             move |window, cx| {
