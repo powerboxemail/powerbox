@@ -52,6 +52,7 @@
     "deploy": "npm run build && node scripts/wrangler.mjs deploy",
     "types": "node scripts/wrangler.mjs types worker-bindings.d.ts --include-runtime=false",
     "setup:local": "node scripts/local.mjs && npm run db:local",
+    "init": "node scripts/init.mjs",
     "wrangler": "node scripts/wrangler.mjs",
     "db:remote": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
     "db:export": "node scripts/export.mjs",

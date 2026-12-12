@@ -1,6 +1,7 @@
 import type { Store } from '@powerbox/storage'
 import { Problem } from './access'
 import { htmlCacheKeys, type SentContent } from './content'
+import { recordSync, recordSyncBatch, syncHousekeeping } from './sync'
 
 /**
  * What you can do to mail: read state, stars, folders (Archive, Trash,
@@ -36,6 +37,8 @@ export const ACTIONS = [
   'unlabel',
   'block',
   'unblock',
+  'assign',
+  'unassign',
   'set',
 ] as const
 export type Action = (typeof ACTIONS)[number]
@@ -71,6 +74,8 @@ export type ActInput = {
   pattern?: string
   /** block: also move mail already received from them to Trash. */
   existing?: boolean
+  /** assign: teammate email to assign these conversations to. */
+  assignee?: string
   /** set: states to restore (what undo sends back). */
   states?: MessageState[]
 }
@@ -139,6 +144,7 @@ async function update(db: Store, ids: string[], change: Change) {
         ...part,
       ),
     )
+  if (changed) await recordSyncBatch(db, 'message', ids, 'upsert', change)
   return changed
 }
 
@@ -233,6 +239,8 @@ async function setLabel(db: Store, ids: string[], label: string, on: boolean) {
           label,
           ...part,
         )
+  if (changed)
+    await recordSyncBatch(db, 'label', ids, on ? 'upsert' : 'delete', { label })
   return changed
 }
 
@@ -244,6 +252,7 @@ export async function act(
   db: Store,
   input: ActInput,
   now = Date.now(),
+  actorEmail = '',
 ): Promise<ActResult> {
   const { action } = input
   if (action === 'block' || action === 'unblock') return block(db, input, now)
@@ -410,6 +419,13 @@ export async function act(
             ...part,
           )
       const changed = threads.length
+      if (changed)
+        await recordSyncBatch(
+          db,
+          'muted',
+          threads,
+          action === 'mute' ? 'upsert' : 'delete',
+        )
       if (action === 'unmute')
         return done(changed, threads.length ? [{ action: 'mute', threads }] : [])
       // Muting also takes the conversation out of the inbox.
@@ -419,6 +435,85 @@ export async function act(
         ...(threads.length ? [{ action: 'unmute' as const, threads }] : []),
         ...states(target),
       ])
+    }
+    case 'assign':
+    case 'unassign': {
+      const threads = [...new Set(rows.map((r) => r.thread_id))]
+      if (!threads.length) return done(0)
+      const prior = new Map<string, string>()
+      for (const part of chunks(threads))
+        for (const r of await db.all<{ thread_id: string; assignee_email: string }>(
+          `SELECT thread_id, assignee_email FROM thread_assignments WHERE thread_id IN (${marks(part)})`,
+          ...part,
+        ))
+          prior.set(r.thread_id, r.assignee_email)
+
+      if (action === 'unassign') {
+        const assigned = threads.filter((t) => prior.has(t))
+        let changed = 0
+        for (const part of chunks(assigned))
+          changed += await db.run(
+            `DELETE FROM thread_assignments WHERE thread_id IN (${marks(part)})`,
+            ...part,
+          )
+        if (changed)
+          await recordSyncBatch(db, 'assignment', assigned, 'delete', null, now)
+        const byPrior = new Map<string, string[]>()
+        for (const t of assigned) {
+          const prev = prior.get(t)!
+          const list = byPrior.get(prev) ?? []
+          list.push(t)
+          byPrior.set(prev, list)
+        }
+        const undo: ActInput[] = [...byPrior.entries()].map(([assignee, list]) => ({
+          action: 'assign',
+          threads: list,
+          assignee,
+        }))
+        return done(changed, undo)
+      }
+
+      const assignee = (input.assignee ?? '').trim().toLowerCase()
+      if (!EMAIL.test(assignee) || assignee.length > 254)
+        throw new Problem(400, 'Choose a valid teammate email to assign.')
+      let changed = 0
+      const updated: string[] = []
+      for (const t of threads) {
+        if (prior.get(t)?.toLowerCase() === assignee) continue
+        await db.run(
+          `INSERT INTO thread_assignments(thread_id, assignee_email, assigned_by, updated_at)
+           VALUES (?,?,?,?)
+           ON CONFLICT(thread_id) DO UPDATE SET assignee_email=excluded.assignee_email, assigned_by=excluded.assigned_by, updated_at=excluded.updated_at`,
+          t,
+          assignee,
+          actorEmail || assignee,
+          now,
+        )
+        updated.push(t)
+        changed++
+      }
+      if (updated.length)
+        await recordSyncBatch(db, 'assignment', updated, 'upsert', { assignee }, now)
+      const previouslyUnassigned = updated.filter((t) => !prior.has(t))
+      const byPrior = new Map<string, string[]>()
+      for (const t of updated) {
+        const prev = prior.get(t)
+        if (!prev) continue
+        const list = byPrior.get(prev) ?? []
+        list.push(t)
+        byPrior.set(prev, list)
+      }
+      const undo: ActInput[] = [
+        ...(previouslyUnassigned.length
+          ? [{ action: 'unassign' as const, threads: previouslyUnassigned }]
+          : []),
+        ...[...byPrior.entries()].map(([prev, list]) => ({
+          action: 'assign' as const,
+          threads: list,
+          assignee: prev,
+        })),
+      ]
+      return done(changed, undo)
     }
     case 'label':
     case 'unlabel': {
@@ -470,6 +565,7 @@ async function block(db: Store, input: ActInput, now: number): Promise<ActResult
   const domain = pattern.startsWith('@') ? pattern.slice(1) : pattern.split('@')[1]
   if (input.action === 'unblock') {
     const changed = await db.run('DELETE FROM blocked_senders WHERE pattern=?', pattern)
+    if (changed) await recordSync(db, 'blocked', pattern, 'delete')
     return { changed, undo: changed ? [{ action: 'block', pattern }] : [] }
   }
   const [own] = await db.all(
@@ -483,6 +579,7 @@ async function block(db: Store, input: ActInput, now: number): Promise<ActResult
     pattern,
     now,
   )
+  if (added) await recordSync(db, 'blocked', pattern, 'upsert')
   const undo: ActInput[] = added ? [{ action: 'unblock', pattern }] : []
   if (!input.existing) return { changed: added, undo }
   const rows = await db.all<Row>(
@@ -532,6 +629,13 @@ export async function purgeMessages(
       part.length,
       await db.run(`DELETE FROM messages WHERE id IN (${marks(part)})`, ...part),
     )
+  if (deleted)
+    await recordSyncBatch(
+      db,
+      'message',
+      rows.map((r) => r.id),
+      'delete',
+    )
   return deleted
 }
 
@@ -571,6 +675,7 @@ export async function mailHousekeeping(env: Env, db: Store, now = Date.now()) {
     "SELECT id,raw_key,content_key FROM messages WHERE folder='trash' AND coalesce(held_at,created_at)<? LIMIT 500",
     now - TRASH_DAYS * 86_400_000,
   )
+  await syncHousekeeping(db, now)
   return { woke, trashPurged: await purgeMessages(env, db, expired) }
 }
 
@@ -578,6 +683,15 @@ export async function mailHousekeeping(env: Env, db: Store, now = Date.now()) {
 export async function isMuted(db: Store, thread: string) {
   const [row] = await db.all('SELECT 1 FROM muted_threads WHERE thread_id=?', thread)
   return !!row
+}
+
+/** Current teammate assigned to a conversation, or null if unassigned. */
+export async function assigneeOf(db: Store, thread: string): Promise<string | null> {
+  const [row] = await db.all<{ assignee_email: string }>(
+    'SELECT assignee_email FROM thread_assignments WHERE thread_id=?',
+    thread,
+  )
+  return row?.assignee_email ?? null
 }
 
 /** Empty Trash now: deletes everything in it for good, in batches. */

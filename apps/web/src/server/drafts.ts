@@ -1,6 +1,8 @@
 import type { Store } from '@powerbox/storage'
 import { MAX_ATTACHMENTS, MAX_RECIPIENTS } from '@powerbox/relay-protocol'
+import edition from '#edition'
 import { Problem, type Settings } from './access'
+import type { Account } from './accounts'
 import {
   loadContent,
   messageRow,
@@ -9,8 +11,11 @@ import {
   type SentContent,
   type StoredAttachment,
 } from './content'
+import type { Actor } from './edition'
 import { escapeHtml, htmlToText, sanitizeHtml, textToHtml } from './html'
-import { parse, SendFailed, sendDraft } from './mail'
+import { checkSendLimits, checkStorage } from './limits'
+import { parse, SendFailed, sendDraft, type SendInput } from './mail'
+import { recordSync } from './sync'
 import type { MailTransport, OutgoingAttachment } from './transport'
 
 /**
@@ -141,6 +146,7 @@ export async function saveDraft(
     )
     if (!created)
       throw new Problem(409, 'This draft was changed in another window.')
+    await recordSync(db, 'draft', content.id, 'upsert', { version: 1 })
     return { version: 1, updatedAt: now }
   }
   const changed = await db.run(
@@ -164,6 +170,7 @@ export async function saveDraft(
         : 'This draft no longer exists.',
     )
   }
+  await recordSync(db, 'draft', content.id, 'upsert', { version: version + 1 })
   return { version: version + 1, updatedAt: now }
 }
 
@@ -180,7 +187,8 @@ export async function deleteDraft(
   )
   if (files.length) await env.MAIL.delete(files.map((f) => uploadKey(f.id)))
   await db.run('DELETE FROM uploads WHERE draft_id=? AND owner=?', id, owner)
-  await db.run('DELETE FROM drafts WHERE id=? AND owner=?', id, owner)
+  const deleted = await db.run('DELETE FROM drafts WHERE id=? AND owner=?', id, owner)
+  if (deleted) await recordSync(db, 'draft', id, 'delete')
 }
 
 const signatureBlock = (html: string | null) =>
@@ -540,6 +548,7 @@ export async function saveUpload(
     throw new Problem(411, 'The file is empty or its size is unknown.')
   if ((used?.bytes ?? 0) + file.size > MAX_ATTACHMENT_BYTES)
     throw new Problem(413, 'Attachments are limited to 18 MB per message.')
+  await checkStorage(env as Settings, db, file.size)
   if (!file.body) throw new Problem(400, 'No file received.')
   const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(file.type)
     ? file.type.toLowerCase()
@@ -657,13 +666,17 @@ export async function sendStoredDraft(
   id: string,
   transport: MailTransport,
   headers?: Record<string, string>,
+  context?: { actor?: Actor; account?: Account },
 ) {
+  if (context?.actor && !context.actor.send)
+    throw new Problem(403, 'You do not have permission to send mail.')
   const draft = await getDraft(db, owner, id)
   const to = recipients(draft.to)
   const cc = recipients(draft.cc)
   const bcc = recipients(draft.bcc)
   if (!to.length) throw new Problem(400, 'Add at least one recipient.')
-  if (to.length + cc.length + bcc.length > MAX_RECIPIENTS)
+  const recipientCount = to.length + cc.length + bcc.length
+  if (recipientCount > MAX_RECIPIENTS)
     throw new Problem(
       400,
       `A message can have at most ${MAX_RECIPIENTS} recipients.`,
@@ -737,31 +750,57 @@ export async function sendStoredDraft(
     bcc,
     attachments: stored,
   }
-  await env.MAIL.put(contentKey, JSON.stringify(copy), {
+  const serialized = JSON.stringify(copy)
+  const rawBytes =
+    new TextEncoder().encode(serialized).byteLength +
+    stored.reduce((sum, a) => sum + a.size, 0)
+  const input: SendInput = {
+    id: draft.id,
+    from: draft.from,
+    to,
+    cc,
+    bcc,
+    subject: draft.subject,
+    body: text,
+    html,
+    parent: draft.parent,
+    forward: draft.forward,
+    attachments,
+    contentKey,
+    rawBytes,
+    sentBy: context?.actor?.email ?? owner,
+    headers,
+  }
+  const actor: Actor = context?.actor ?? {
+    email: owner,
+    admin: false,
+    send: true,
+  }
+  const settings = env as Settings
+  await edition.beforeSend?.(settings, actor, input)
+  const releaseSend = await checkSendLimits(settings, db, recipientCount)
+  const resolvedTransport =
+    (context?.account &&
+      (await edition.transport?.(settings, context.account, input))) ??
+    transport
+  await env.MAIL.put(contentKey, serialized, {
     httpMetadata: { contentType: 'application/json' },
   })
   const cleanup = () =>
     env.MAIL.delete([contentKey, ...stored.map((s) => s.key)]).catch(() => {})
   try {
-    await sendDraft(db, transport, {
-      id: draft.id,
-      from: draft.from,
-      to,
-      cc,
-      bcc,
-      subject: draft.subject,
-      body: text,
-      html,
-      parent: draft.parent,
-      forward: draft.forward,
-      attachments,
-      contentKey,
-      headers,
-    })
+    await sendDraft(db, resolvedTransport, input)
   } catch (error) {
     // Definitely not sent: drop the stored copy and keep the draft as it was.
-    if (error instanceof SendFailed && error.sent === false) await cleanup()
-    else if (error instanceof SendFailed) await deleteDraft(env, db, owner, id)
+    if (error instanceof SendFailed && error.sent === false) {
+      await cleanup()
+      await releaseSend().catch(() => {})
+    } else if (error instanceof SendFailed) {
+      await deleteDraft(env, db, owner, id)
+    } else {
+      await cleanup()
+      await releaseSend().catch(() => {})
+    }
     throw error
   }
   await deleteDraft(env, db, owner, id)
@@ -797,6 +836,7 @@ export async function resolveOutbox(
       "UPDATE messages SET folder='sent', delivery='confirmed' WHERE id=?",
       id,
     )
+    await recordSync(db, 'message', id, 'upsert', { folder: 'sent' })
     return null
   }
   const copy = row.content_key
@@ -854,6 +894,7 @@ export async function resolveOutbox(
       )
   }
   await db.run('DELETE FROM messages WHERE id=?', id)
+  await recordSync(db, 'message', id, 'delete')
   if (row.content_key)
     await env.MAIL.delete([
       row.content_key,

@@ -16,6 +16,8 @@ import type { AppsRuntime } from './apps/runner'
 import { appsRuntime } from './apps/runtime'
 import { appsEnabled } from './apps/enabled'
 import { isBlocked, isMuted, wakeSnoozed } from './actions'
+import { notifyWebPush } from './push'
+import { recordSync } from './sync'
 
 const parserOptions = {
   maxPartCount: 256,
@@ -31,6 +33,14 @@ export type Incoming = {
   from: string
   to: string
   raw: ArrayBuffer | Uint8Array<ArrayBuffer>
+  /** True when importing historical mail (.eml/.mbox): skips apps/live notices. */
+  imported?: boolean
+  /** Override timestamp for imported mail (falls back to MIME Date header). */
+  createdAt?: number
+  /** Target folder for imported mail. */
+  folder?: 'inbox' | 'archive' | 'sent' | 'trash'
+  /** Override unread state for imported mail (0 or 1). */
+  unread?: number
 }
 
 /**
@@ -48,8 +58,9 @@ export async function ingest(
   message: Incoming,
   account: string,
   apps?: AppsRuntime,
+  store?: Store,
 ): Promise<{ reject?: string }> {
-  const db = apps?.db ?? d1Store(env.DB)
+  const db = store ?? apps?.db ?? d1Store(env.DB)
   const address = message.to.trim().toLowerCase()
   const domainName = address.split('@')[1] ?? ''
   const [domain] = await db.all<{ account_id: string; catch_all: number }>(
@@ -64,7 +75,8 @@ export async function ingest(
     address,
   )
   if (mailbox && !mailbox.active) return { reject: 'Unknown mailbox' }
-  if (!mailbox && !domain.catch_all) return { reject: 'Unknown mailbox' }
+  if (!mailbox && !domain.catch_all && !message.imported)
+    return { reject: 'Unknown mailbox' }
   if (message.raw.byteLength > MAX_MESSAGE_BYTES)
     return { reject: 'Message exceeds the 8 MiB mailbox limit' }
   const raw =
@@ -73,9 +85,11 @@ export async function ingest(
   if (!parsed) return { reject: 'Unable to parse this MIME message' }
   if (!mailbox)
     await db.run(
-      `INSERT INTO addresses(address,created_by,created_at,source) VALUES (?,'catch-all',?,'catch-all') ON CONFLICT(address) DO NOTHING`,
+      `INSERT INTO addresses(address,created_by,created_at,source) VALUES (?,?,?,?) ON CONFLICT(address) DO NOTHING`,
       address,
+      message.imported ? 'import' : 'catch-all',
       Date.now(),
+      message.imported ? 'manual' : 'catch-all',
     )
   const hash = await crypto.subtle.digest('SHA-256', raw)
   const digest = Array.from(new Uint8Array(hash), (b) =>
@@ -104,10 +118,15 @@ export async function ingest(
     (sender.split('@')[1] ?? '').toLowerCase(),
   )
   const meta = metaOf(parsed, sender, replyTo, !!own)
+  const parsedDate =
+    message.imported && parsed.date ? Date.parse(parsed.date) : NaN
+  const createdAt =
+    message.createdAt ??
+    (Number.isFinite(parsedDate) && parsedDate > 0 ? parsedDate : Date.now())
   const record: MessageRecord = {
     id,
     address,
-    folder: 'inbox',
+    folder: message.folder ?? 'inbox',
     sender,
     sender_name:
       (parsed.from &&
@@ -120,7 +139,7 @@ export async function ingest(
       0,
       240000,
     ),
-    created_at: Date.now(),
+    created_at: createdAt,
     thread_id: parent?.thread_id ?? id,
     reply_to: replyTo,
     attachments: JSON.stringify(names),
@@ -128,30 +147,34 @@ export async function ingest(
   }
   await env.MAIL.put(rawKey, raw)
   // Blocked senders' mail is kept, read, in Trash, and no app sees it.
-  const blocked = await isBlocked(db, record.sender || message.from)
-  const muted = !blocked && !!parent && (await isMuted(db, record.thread_id))
+  const blocked = !message.imported && (await isBlocked(db, record.sender || message.from))
+  const muted =
+    !message.imported && !blocked && !!parent && (await isMuted(db, record.thread_id))
   const event = toMailEvent(record, {
     labels: [],
-    addressSource: mailbox?.source ?? 'catch-all',
+    addressSource: mailbox?.source ?? (message.imported ? 'manual' : 'catch-all'),
     body: true,
   })
   let gate: GateDecision | null = null
-  if (apps && !blocked)
+  if (apps && !blocked && !message.imported)
     gate = await runGate(apps, event).catch(() => {
       console.error('powerbox gate apps failed; delivering normally')
       return null
     })
-  const folder = blocked
-    ? 'trash'
-    : gate?.folder === 'quarantine'
-      ? 'quarantine'
-      : muted
-        ? 'archive'
-        : (gate?.folder ?? 'inbox')
+  const folder = message.imported
+    ? (message.folder ?? 'inbox')
+    : blocked
+      ? 'trash'
+      : gate?.folder === 'quarantine'
+        ? 'quarantine'
+        : muted
+          ? 'archive'
+          : (gate?.folder ?? 'inbox')
+  const unread = message.imported ? (message.unread ?? 0) : blocked ? 0 : 1
   const inserted = await db.run(
     `INSERT INTO messages
-    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,internet_id,reply_id,reply_to,thread_id,attachments,meta,unread,prior_folder)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,raw_bytes,internet_id,reply_id,reply_to,thread_id,attachments,meta,unread,prior_folder)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
     id,
     address,
     folder,
@@ -162,21 +185,33 @@ export async function ingest(
     record.body,
     record.created_at,
     rawKey,
+    raw.byteLength,
     validHeaderId(parsed.messageId),
     parentId,
     replyTo,
     record.thread_id,
     record.attachments,
     record.meta,
-    blocked ? 0 : 1,
+    unread,
     blocked ? 'inbox' : null,
   )
   // A new message in a snoozed conversation brings it back now.
-  if (inserted && folder === 'inbox' && parent)
+  if (inserted && !message.imported && folder === 'inbox' && parent)
     await wakeSnoozed(db, record.created_at, record.thread_id)
-  // Open tabs show it now, instead of on their next refresh.
-  if (inserted) await announce(env as Settings, 'mail')
-  if (inserted && apps && !blocked) {
+  if (inserted) {
+    const seq = await recordSync(db, 'message', id, 'upsert', {
+      folder,
+      threadId: record.thread_id,
+    })
+    // Open tabs show it now, instead of on their next refresh.
+    if (!message.imported) {
+      await announce(env as Settings, 'mail', undefined, seq)
+      if (folder === 'inbox') {
+        await notifyWebPush(env as Settings, db).catch(() => {})
+      }
+    }
+  }
+  if (inserted && apps && !blocked && !message.imported) {
     try {
       if (gate) await finishGate(apps, { ...event, folder }, gate)
       if (gate?.more) await apps.enqueue({ type: 'mail.received', messageId: id })
@@ -281,6 +316,10 @@ export type SendInput = {
   attachments?: OutgoingAttachment[]
   /** R2 key of the stored copy (HTML, recipients, attachments). */
   contentKey?: string
+  /** Total stored bytes for the sent copy + attachments. */
+  rawBytes?: number
+  /** Workspace member who sent this message (for multi-seat attribution). */
+  sentBy?: string
   /** Extra headers, such as Auto-Submitted on automatic replies. */
   headers?: Record<string, string>
 }
@@ -321,8 +360,8 @@ export async function sendDraft(
   const recipient = to.join(', ')
   const claimed = await db.run(
     `INSERT INTO messages
-    (id,address,folder,sender,recipient,subject,body,created_at,unread,delivery,thread_id,reply_id,content_key,attachments)
-    VALUES (?,?,'outbox',?,?,?,?,?,0,'submitting',?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    (id,address,folder,sender,recipient,subject,body,created_at,unread,delivery,thread_id,reply_id,content_key,raw_bytes,sent_by,attachments)
+    VALUES (?,?,'outbox',?,?,?,?,?,0,'submitting',?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
     draft.id,
     draft.from,
     draft.from,
@@ -333,6 +372,8 @@ export async function sendDraft(
     thread,
     parent?.internet_id ?? null,
     draft.contentKey ?? null,
+    draft.rawBytes ?? 0,
+    draft.sentBy ?? null,
     JSON.stringify(
       (draft.attachments ?? [])
         .filter((a) => a.disposition === 'attachment')
@@ -410,4 +451,8 @@ export async function sendDraft(
     validHeaderId(messageId) ?? validHeaderId('<' + messageId + '>'),
     draft.id,
   )
+  await recordSync(db, 'message', draft.id, 'upsert', {
+    folder: 'sent',
+    threadId: thread,
+  })
 }

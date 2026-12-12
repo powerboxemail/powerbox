@@ -28,7 +28,10 @@ import { api } from '../mail-api'
 import { AccountList } from './accounts'
 import { BlockedSenders } from './blocked'
 import { initials } from './data'
+import { ConnectedDevices } from './devices'
 import { DomainList } from './domains'
+import { MailPortability } from './portability'
+import { PushSettings } from './push-settings'
 import {
   colorScheme,
   theme,
@@ -107,6 +110,8 @@ export function SettingsSection({ id }: { id: SectionId }) {
           <>
             <Appearance />
             <Account session={session} />
+            <PushSettings />
+            <ConnectedDevices />
           </>
         ) : id === 'domains' ? (
           <>
@@ -117,6 +122,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
           <>
             <Sending />
             {session.admin && <Signatures session={session} />}
+            <MailPortability session={session} />
             <BlockedSenders />
           </>
         ) : (

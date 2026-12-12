@@ -20,6 +20,7 @@ export const ADMIN_ONLY = new Set([
   'POST /api/account',
   'POST /api/account/update',
   'POST /api/account/action',
+  'POST /api/import',
   'POST /api/apps/config',
   'POST /api/app/install',
   'POST /api/app/update',
