@@ -298,6 +298,7 @@ function Shell() {
         path.startsWith('/settings') ||
         path.startsWith('/apps') ||
         path.startsWith('/x/') ||
+        path.startsWith('/authorize') ||
         undefined
       }
     >
