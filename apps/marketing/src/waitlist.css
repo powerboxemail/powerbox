@@ -315,8 +315,8 @@ h1 em {
 }
 
 .preview {
-  display: block;
-  margin: 16px auto 0;
+  position: relative;
+  margin: 36px auto 0;
   width: min(78%, 1110px);
   padding: 9px;
   border-radius: 26px;
@@ -335,6 +335,95 @@ h1 em {
   box-shadow:
     0 0 0 1px #1a2f5814,
     0 4px 16px #2f40731c;
+}
+
+.demo-trigger {
+  position: absolute;
+  inset: 0;
+  border-radius: 26px;
+  padding: 0;
+}
+.demo-badge {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  padding: 0 18px;
+  height: 44px;
+  border-radius: 40px;
+  color: white;
+  background: var(--ink);
+  box-shadow:
+    0 5px 15px #101d3a30,
+    inset 0 1px 1px #ffffff45;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  transition: background 0.18s;
+}
+.demo-badge span {
+  font-size: 13px;
+  color: #d3ddff;
+  border-left: 1px solid #ffffff40;
+  padding-left: 9px;
+}
+.demo-trigger:is(:hover, :focus-visible) .demo-badge {
+  background: var(--blue);
+}
+@media (scripting: none) {
+  #demo-root {
+    display: none;
+  }
+}
+.demo-player {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1120px, 94vw, (100dvh - 80px) * 16 / 9);
+  height: fit-content;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--ink);
+  color: white;
+  box-shadow: 0 24px 100px #050a1b66;
+}
+.demo-player::backdrop {
+  background: #07132fba;
+  backdrop-filter: blur(6px);
+}
+.demo-player header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 20px;
+}
+.demo-player h2 {
+  font-size: 17px;
+  letter-spacing: -0.035em;
+}
+.demo-player button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  outline-offset: -3px;
+  outline-color: white;
+}
+.demo-player button:hover {
+  background: #ffffff20;
+}
+.demo-player video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: black;
 }
 
 .wrap {
@@ -597,7 +686,7 @@ footer {
   }
   .preview {
     width: min(76%, 344px);
-    margin-top: 6px;
+    margin-top: 28px;
     padding: 6px;
     border-radius: 28px;
   }

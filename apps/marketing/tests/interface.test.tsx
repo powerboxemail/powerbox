@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 
-test('visitors can explore the FAQ, join the waitlist and reset the form', async (t) => {
+test('visitors can watch the demo, explore the FAQ and use the waitlist', async (t) => {
   const { window } = new JSDOM('', {
     url: 'https://powerbox.example/',
     pretendToBeVisual: true,
@@ -17,6 +17,8 @@ test('visitors can explore the FAQ, join the waitlist and reset the form', async
     'cancelAnimationFrame',
     'Element',
     'Node',
+    'ShadowRoot',
+    'HTMLSlotElement',
     'HTMLElement',
     'HTMLInputElement',
     'HTMLFormElement',
@@ -55,6 +57,16 @@ test('visitors can explore the FAQ, join the waitlist and reset the form', async
       entries.some((entry) => entry.label === label),
       label,
     )
+
+  assert.equal(document.querySelector('video'), null)
+  const watch = await agent.act({ steps: [{ ref: 'Watch demo', action: 'press' }] })
+  assert.ok(watch.ok, watch.error?.message)
+  const video = document.querySelector('video')!
+  assert.equal(video.getAttribute('src'), '/powerbox-demo.mp4')
+  assert.ok(video.controls && video.playsInline && video.autoplay)
+  const close = await agent.act({ steps: [{ ref: 'powerbox in action', action: 'close' }] })
+  assert.ok(close.ok, close.error?.message)
+  await waitFor(() => assert.equal(document.querySelector('video'), null))
 
   const faq = entries.find((entry) => entry.component === 'accordion')!
   const question = faq.items?.find(({ label }) => label === 'Is powerbox free?')
