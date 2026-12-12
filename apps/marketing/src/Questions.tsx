@@ -10,27 +10,27 @@ const questions = [
   {
     title: 'What do I need to get started?',
     answer:
-      'You’ll need a Cloudflare account, a domain you manage through Cloudflare, and Node.js and npm to deploy powerbox. You can also try it locally with a simulated domain.',
+      'On Powerbox Cloud, bring a custom domain from any registrar (with 1-click Cloudflare DNS setup if you use Cloudflare). To self-host, run `npm run init` with a Cloudflare account and Node.js 22+.',
   },
   {
     title: 'Is powerbox free?',
     answer:
-      'The software is free and open source under the Apache 2.0 license. You pay for your domain and any Cloudflare usage beyond your plan’s allowances.',
+      'Yes. Self-hosting is 100% free and open source under the Apache 2.0 license. Powerbox Cloud also includes a free starter tier for 1 custom domain, with indie pricing ($29/yr Solo, $89/yr Team for up to 5 seats) when you grow.',
   },
   {
-    title: 'Where is my email stored?',
+    title: 'Where is my email stored and can I leave anytime?',
     answer:
-      'Your Cloudflare account holds both the search index in D1 and the original messages and attachments in a private R2 bucket. You control access to both.',
+      'Self-hosted mail stays in your own Cloudflare D1 database and private R2 bucket. On Powerbox Cloud, every workspace runs in isolated storage and includes 1-click full .mbox and .eml export so there is zero vendor lock-in.',
   },
   {
     title: 'Can I send mail from my own addresses?',
     answer:
-      'Yes. Once you configure Cloudflare Email Sending for a domain, you can give each address its own sender name and reply from that address. Delivery limits and permitted recipients depend on your Cloudflare plan.',
+      'Yes. Give each address its own sender name and signature and reply from the right identity automatically. Cloud isolates Free and Paid sending IP pools to protect inbox placement.',
   },
   {
-    title: 'Can I use domains from different Cloudflare accounts?',
+    title: 'Can small teams share support@ and hello@ inboxes?',
     answer:
-      'Yes. Connect each account in Settings and powerbox will deploy a small relay Worker for it. Mail from those domains arrives in the same inbox.',
+      'Yes. Cloud Team includes up to 5 seats for $89/yr flat, with shared inboxes, admin/member roles, thread assignment, sender attribution, and live reply collision indicators.',
   },
 ]
 
