@@ -3,13 +3,7 @@ import { Input } from '@ui-sdk/react/input'
 import { Button } from '@ui-sdk/react/button'
 
 type Status =
-  | { kind: 'idle' }
-  | { kind: 'busy' }
-  | { kind: 'done' }
-  | { kind: 'error'; message: string }
-
-/** Fired on window when someone joins, so the sky can light up. */
-export const JOINED_EVENT = 'powerbox:joined'
+  { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'error'; message: string }
 
 // Sparks that fly out from the check mark: an angle and a distance each.
 const sparks = Array.from({ length: 14 }, (_, i) => ({
@@ -17,7 +11,6 @@ const sparks = Array.from({ length: 14 }, (_, i) => ({
   distance: 26 + ((i * 7) % 4) * 7,
 }))
 
-/** The card that takes the form's place once the address is saved. */
 function Joined({ onReset }: { onReset: () => void }) {
   const card = useRef<HTMLDivElement>(null)
   // The form, and the focus inside it, just went away: keep focus here.
@@ -27,7 +20,7 @@ function Joined({ onReset }: { onReset: () => void }) {
       <span className="joined-mark" aria-hidden="true">
         {sparks.map(({ angle, distance }, i) => (
           <i
-            key={i}
+            key={angle}
             style={
               {
                 '--angle': `${angle}deg`,
@@ -44,33 +37,25 @@ function Joined({ onReset }: { onReset: () => void }) {
       </span>
       <span className="joined-text">
         <strong>You’re on the list</strong>
-        <span>We’ll email you the moment powerbox is ready.</span>
+        <span>We’ll email you when powerbox launches.</span>
       </span>
-      <button type="button" className="joined-reset" onClick={onReset}>
+      <Button type="button" className="joined-reset" onClick={onReset}>
         Use another email
-      </button>
+      </Button>
     </div>
   )
 }
 
-/**
- * The waitlist form. It posts to the Worker's /api/waitlist, which stores
- * each address once. Before hydration it still works as a plain form post.
- */
 export function WaitlistForm() {
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
-
-  const joined = () => {
-    setStatus({ kind: 'done' })
-    dispatchEvent(new Event(JOINED_EVENT))
-  }
+  const emailInput = useRef<HTMLInputElement>(null)
 
   // A form posted without JavaScript comes back as /?waitlist=joined or
   // /?waitlist=invalid. Show that result, then tidy the address bar.
   useEffect(() => {
     const result = new URLSearchParams(location.search).get('waitlist')
     if (!result) return
-    if (result === 'joined') joined()
+    if (result === 'joined') setStatus({ kind: 'done' })
     if (result === 'invalid')
       setStatus({ kind: 'error', message: 'Enter a valid email address.' })
     history.replaceState(null, '', location.pathname + location.hash)
@@ -93,7 +78,7 @@ export function WaitlistForm() {
         } | null
         throw new Error(body?.error ?? 'Something went wrong. Try again.')
       }
-      joined()
+      setStatus({ kind: 'done' })
     } catch (error) {
       setStatus({
         kind: 'error',
@@ -114,9 +99,14 @@ export function WaitlistForm() {
           action="/api/waitlist"
           method="post"
           onSubmit={join}
-          data-busy={busy ? '' : undefined}
+          aria-busy={busy}
         >
+          <svg className="mail" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="4.5" width="20" height="15" rx="3" />
+            <path d="m3 6 7.8 6a2 2 0 0 0 2.4 0L21 6" />
+          </svg>
           <Input
+            ref={emailInput}
             name="email"
             type="email"
             autoComplete="email"
@@ -129,8 +119,10 @@ export function WaitlistForm() {
             }}
           />
           <Button type="submit" disabled={busy} focusableWhenDisabled>
-            <span className="spinner" aria-hidden="true" />
-            <span className="label">{busy ? 'Joining…' : 'Get notified'}</span>
+            {busy ? 'Joining…' : 'Join waitlist'}
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 10h14m-6-6 6 6-6 6" />
+            </svg>
           </Button>
         </form>
       )}
@@ -141,7 +133,12 @@ export function WaitlistForm() {
         data-error={status.kind === 'error' ? '' : undefined}
       >
         {status.kind === 'done' ? (
-          <Joined onReset={() => setStatus({ kind: 'idle' })} />
+          <Joined
+            onReset={() => {
+              setStatus({ kind: 'idle' })
+              requestAnimationFrame(() => emailInput.current?.focus())
+            }}
+          />
         ) : status.kind === 'error' ? (
           <p>{status.message}</p>
         ) : null}

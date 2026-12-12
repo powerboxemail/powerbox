@@ -45,7 +45,7 @@ const app = {
   operatingSystem: 'Cloudflare Workers',
   license: 'https://www.apache.org/licenses/LICENSE-2.0',
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-  sameAs: ['https://github.com/abura1han/powerbox'],
+  sameAs: ['https://github.com/powerboxemail/powerbox'],
   ...(siteUrl ? { url: siteUrl + '/', image: siteUrl + '/og.jpg' } : {}),
 }
 const jsonLd = `<script type="application/ld+json">${JSON.stringify(app).replace(/</g, '\\u003c')}</script>`
