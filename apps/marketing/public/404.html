@@ -7,27 +7,26 @@
     <title>Page not found — powerbox</title>
     <link rel="icon" href="/powerbox.svg" type="image/svg+xml" />
     <style>
-      :root {
-        color-scheme: dark;
-      }
       body {
         margin: 0;
-        min-height: 100vh;
+        min-height: 100svh;
         display: grid;
         place-items: center;
-        padding: 24px;
+        padding: 48px 24px 20svh;
         box-sizing: border-box;
-        color: #f4f3f8;
-        background:
-          radial-gradient(120% 70% at 50% 100%, rgb(58 45 240 / 0.55), transparent 60%),
-          #07070b;
+        color: #101d3a;
+        background: #b9dfff url('/meadow.webp') center / cover;
         font-family: system-ui, sans-serif;
         text-align: center;
       }
       h1 {
-        margin: 0;
-        font: 400 clamp(48px, 9vw, 104px) / 0.95 Georgia, 'Times New Roman', serif;
-        letter-spacing: -0.05em;
+        margin: 20px 0 0;
+        font: 600 clamp(42px, 7vw, 92px) / 1 system-ui, sans-serif;
+        letter-spacing: -0.065em;
+      }
+      em {
+        font-family: Georgia, serif;
+        font-weight: 400;
       }
       p {
         margin: 20px 0 32px;
@@ -37,19 +36,20 @@
       a {
         display: inline-block;
         padding: 14px 24px;
-        border-radius: 10px;
-        background: #f4f3f8;
-        color: #0b0b12;
-        font-weight: 620;
+        border-radius: 40px;
+        background: #3a2df0;
+        color: white;
+        font-weight: 600;
         text-decoration: none;
       }
       a:hover {
-        background: #fff;
+        background: #2b1bd7;
       }
     </style>
   </head>
   <body>
     <main>
+      <img src="/plane.svg" width="108" alt="" />
       <h1>Lost in <em>the post.</em></h1>
       <p>We couldn’t find that page. It may have moved, or the link is wrong.</p>
       <a href="/">Back to powerbox</a>

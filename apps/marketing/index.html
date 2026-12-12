@@ -6,17 +6,17 @@
     <title>powerbox — Self-hosted email inbox on your Cloudflare account</title>
     <meta
       name="description"
-      content="powerbox is a free, open-source email inbox for the domains you own. It runs on your own Cloudflare account: no mail server to run, and no one else holding your mail."
+      content="powerbox is a free, open-source email inbox for the domains you own. It runs on your own Cloudflare account without a mail server to manage."
     />
     <link rel="canonical" href="__SITE_URL__/" />
-    <meta name="theme-color" content="#07070b" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#a3d7ff" />
+    <meta name="color-scheme" content="light" />
     <link rel="icon" href="/powerbox.svg" type="image/svg+xml" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="powerbox" />
     <meta property="og:url" content="__SITE_URL__/" />
-    <meta property="og:title" content="powerbox — Own your inbox" />
+    <meta property="og:title" content="powerbox — One inbox for every domain" />
     <meta
       property="og:description"
       content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
@@ -26,10 +26,10 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="powerbox: one inbox for every domain you own, private and open source, on your own Cloudflare account"
+      content="The powerbox inbox showing a conversation and messages from multiple domains"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="powerbox — Own your inbox" />
+    <meta name="twitter:title" content="powerbox — One inbox for every domain" />
     <meta
       name="twitter:description"
       content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
@@ -38,20 +38,146 @@
 
     <link rel="stylesheet" href="/src/waitlist.css" />
   </head>
-  <body>
-    <canvas class="sky" aria-hidden="true"></canvas>
-    <main class="hero">
-      <a class="brand" href="https://github.com/abura1han/powerbox" aria-label="powerbox on GitHub"
-        ><img src="/powerbox.svg" alt="" width="29" height="32" />powerbox</a
-      >
-      <h1>Good things come <br class="wide" />to those <em>who&nbsp;wait.</em></h1>
-      <p class="lede">
-        A private, open-source inbox for the domains you own, running entirely
-        on your own Cloudflare account. Join the waitlist to hear the moment
-        it’s ready.
-      </p>
-      <div id="waitlist-root"></div>
+  <body id="top">
+    <header class="masthead">
+      <a class="brand" href="#top">
+        <img src="/powerbox.svg" alt="" width="36" height="38" />powerbox
+      </a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#setup">How it works</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="github" href="https://github.com/powerboxemail/powerbox">
+        <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+          <path
+            d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.8 1.4 3.4 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.4-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.4 4.9 18.4 5.2 18.4 5.2c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.4c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"
+          />
+        </svg>
+        GitHub
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16">
+          <path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+      </a>
+    </header>
+    <main>
+      <section class="hero" aria-label="Introducing powerbox">
+        <div class="sky" aria-hidden="true">
+          <svg class="flight left" viewBox="0 0 400 290">
+            <path
+              d="M-10 252C66 270 185 227 163 161C141 96 53 177 118 197C158 209 213 153 250 104"
+            />
+            <image href="/plane.svg" x="218" y="10" width="168" height="108" />
+          </svg>
+          <svg class="flight right" viewBox="0 0 400 240">
+            <path d="M409 207Q248 243 132 101" />
+            <g transform="translate(165 0) scale(-1 1) rotate(-8 85 60)">
+              <image href="/plane.svg" x="18" y="18" width="129" height="83" />
+            </g>
+          </svg>
+        </div>
+        <h1>One inbox for <em>every domain.</em></h1>
+        <p class="lede">
+          Private, open-source email for all your addresses.<br />
+          Hosted on your own Cloudflare account.
+        </p>
+        <div id="waitlist-root"></div>
+        <picture class="preview">
+          <source
+            media="(max-width: 650px)"
+            srcset="/phone-inbox.png"
+            width="1170"
+            height="2532"
+          />
+          <img
+            src="/inbox-desktop.png"
+            width="3024"
+            height="1890"
+            alt="The powerbox inbox with messages for several domains and addresses"
+          />
+        </picture>
+      </section>
+
+      <section class="features wrap" id="features">
+        <h2>Your mail, <em>your rules.</em></h2>
+        <div class="highlights">
+          <article>
+            <div class="stamp"></div>
+            <h3>Every address together</h3>
+            <p>
+              Read work, personal and project mail in one place. Filter by domain or address
+              when you want to focus.
+            </p>
+          </article>
+          <article>
+            <div class="stamp"></div>
+            <h3>Private by default</h3>
+            <p>
+              Messages and attachments stay in your Cloudflare account. Remote images and
+              trackers stay blocked until you allow them.
+            </p>
+          </article>
+          <article>
+            <div class="stamp"></div>
+            <h3>Reply as yourself</h3>
+            <p>
+              Give each address its own sender name and signature. Reply from the right address
+              without switching accounts.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="split wrap" id="setup">
+        <div>
+          <h2>How it <em>works.</em></h2>
+          <a
+            class="guide"
+            href="https://github.com/powerboxemail/powerbox/blob/main/docs/deployment.md"
+          >
+            Read the deployment guide <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <ol>
+          <li>
+            <h3>Deploy to Cloudflare</h3>
+            <p>
+              Run powerbox as a Worker in your account. D1 indexes your mail and R2 stores the
+              original messages.
+            </p>
+          </li>
+          <li>
+            <h3>Connect your domains</h3>
+            <p>
+              Add a domain in Settings. Check your DNS records and follow the prompts to set up
+              incoming and outgoing mail.
+            </p>
+          </li>
+          <li>
+            <h3>Choose your addresses</h3>
+            <p>
+              Set up individual addresses or turn on catch-all to receive mail at any address on
+              your domain.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="split wrap" id="faq">
+        <h2>Common <em>questions.</em></h2>
+        <div id="questions-root"></div>
+      </section>
     </main>
+    <footer>
+      <a class="brand" href="#top">
+        <img src="/powerbox.svg" alt="" width="36" height="38" />powerbox
+      </a>
+      <div class="links">
+        <a href="https://github.com/powerboxemail/powerbox">GitHub</a>
+        <a href="https://github.com/powerboxemail/powerbox/tree/main/docs">Documentation</a>
+        <a href="#top">Join waitlist ↑</a>
+      </div>
+    </footer>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
