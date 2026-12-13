@@ -18,7 +18,7 @@ function useSignOut() {
   return async () => {
     await api('auth/sign-out', {}).catch(() => {})
     await loadSession(true)
-    await navigate({ to: '/login' })
+    await navigate({ to: '/login', reloadDocument: true })
   }
 }
 

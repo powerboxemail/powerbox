@@ -18,7 +18,12 @@ export const Route = createFileRoute('/print/$thread')({
   }),
   beforeLoad: async ({ location }) => {
     if (!(await loadSession()))
-      throw redirect({ to: '/login', search: { next: location.href } })
+      // A full load, so an edition can serve its own sign-in page there.
+      throw redirect({
+        to: '/login',
+        search: { next: location.href },
+        reloadDocument: true,
+      })
   },
   loaderDeps: ({ search }) => ({ folder: search.folder ?? '' }),
   loader: async ({ params, deps }) => {

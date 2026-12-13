@@ -54,7 +54,12 @@ export const Route = createFileRoute('/_app')({
   beforeLoad: async ({ location }) => {
     const session = await loadSession()
     if (!session)
-      throw redirect({ to: '/login', search: { next: location.href } })
+      // A full load, so an edition can serve its own sign-in page there.
+      throw redirect({
+        to: '/login',
+        search: { next: location.href },
+        reloadDocument: true,
+      })
     if (!session.apps && /^\/apps(\/|$)/.test(location.pathname))
       throw redirect({ to: '/mail/$folder', params: { folder: 'inbox' } })
     return { session }
