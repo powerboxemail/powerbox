@@ -286,7 +286,7 @@ export async function appsApi(
     } else throw new Problem(400, 'Choose a built-in app or provide code.')
     const [exists] = await db.all('SELECT 1 FROM apps WHERE id=?', manifest.id)
     if (exists) throw new Problem(409, `An app with the id ${manifest.id} is already installed. Update it instead.`)
-    await checkLimit(env, db, 'apps')
+    if (input.mode !== 'off') await checkLimit(env, db, 'apps')
     const settings = await normalizeSettings(env, manifest.id, manifest.settings ?? [], input.settings, {})
     for (const f of manifest.settings ?? [])
       if (f.required && (settings[f.key] === null || settings[f.key] === '' || (Array.isArray(settings[f.key]) && !(settings[f.key] as unknown[]).length)))
@@ -331,6 +331,9 @@ export async function appsApi(
       }),
     )
     const row = await appRow(db, input.id)
+    if (row.mode === 'off' && input.mode && input.mode !== 'off') {
+      await checkLimit(env, db, 'apps')
+    }
     const fields = codeOf(row).manifest.settings ?? []
     const settings = input.settings
       ? await normalizeSettings(env, row.id, fields, input.settings, parse(row.settings, {}))

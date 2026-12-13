@@ -14,7 +14,8 @@ const COUNTS: Record<Limited, string> = {
   domains: 'SELECT count(*) AS n FROM domains',
   // Addresses created by catch-all mail don't count: only ones people add.
   addresses: "SELECT count(*) AS n FROM addresses WHERE source='manual'",
-  apps: 'SELECT count(*) AS n FROM apps',
+  // Only active apps count toward the workspace's active-apps limit; paused ('off') apps do not.
+  apps: "SELECT count(*) AS n FROM apps WHERE mode <> 'off'",
 }
 
 /**
