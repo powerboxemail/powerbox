@@ -56,6 +56,28 @@ npm run dev
 
 Open <http://localhost:3000/setup> and sign up with the owner email and setup key from `apps/web/.env`. A simulated domain, `powerbox.test`, is ready for you to add addresses to.
 
+### One-command self-host deploy & diagnostics
+
+```sh
+npm run init                    # Provisions D1, R2, secrets, migrations & Worker deploy
+npm run doctor                  # Verifies Node, wrangler.jsonc, and 0600 secret permissions
+npm run dns -- acme.dev --verify
+```
+
+## Native Desktop & Mobile (`powerbox-core`)
+
+Zero Electron overhead. Native clients share [`crates/powerbox-core`](crates/powerbox-core) (SQLite + FTS5 instant offline search, v1 delta sync, OAuth 2.0 PKCE, offline outbox queue, and live WebSocket presence) and work with both Powerbox Cloud and self-hosted servers:
+
+- **macOS Desktop (Rust + GPUI):** `cargo run -p powerbox-desktop` or build a release `Powerbox.app` bundle via `./apps/desktop/scripts/bundle-macos.sh`.
+- **iOS (SwiftUI) & Android (Jetpack Compose):** [`crates/powerbox-uniffi`](crates/powerbox-uniffi) generates Swift and Kotlin bindings into [`apps/ios`](apps/ios) and [`apps/android`](apps/android) via `./crates/powerbox-uniffi/scripts/generate-bindings.sh`.
+
+## Email API, Signed Webhooks & Scoped MCP Server
+
+Create address-scoped API keys (`read-only`, `draft-only`, or `send-guarded` with recipient allowlists, daily quotas, and audit logs) under **Settings → API & MCP**:
+
+- **TypeScript SDK (`@powerbox/sdk`):** Send mail with `Idempotency-Key`, read/search threads, create drafts, and verify HMAC-SHA256 webhook signatures (`X-Powerbox-Signature`).
+- **MCP Server (`@powerbox/mcp` & hosted `/api/v1/mcp`):** Connect Claude, Cursor, or T3 Code to `search_messages`, `list_unread`, `read_thread`, `extract_verification_code`, `create_draft`, `reply_message`, `send_email`, and `label_or_archive`.
+
 Next steps:
 
 - [Getting started](docs/getting-started.md): local development in detail.
