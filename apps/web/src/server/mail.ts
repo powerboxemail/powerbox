@@ -18,6 +18,7 @@ import { appsEnabled } from './apps/enabled'
 import { isBlocked, isMuted, wakeSnoozed } from './actions'
 import { notifyWebPush } from './push'
 import { recordSync } from './sync'
+import { dispatchWebhookEvent } from './webhooks'
 
 const parserOptions = {
   maxPartCount: 256,
@@ -208,6 +209,16 @@ export async function ingest(
       await announce(env as Settings, 'mail', undefined, seq)
       if (folder === 'inbox') {
         await notifyWebPush(env as Settings, db).catch(() => {})
+      }
+      if (!blocked) {
+        await dispatchWebhookEvent(db, 'mail.received', {
+          address,
+          messageId: id,
+          threadId: record.thread_id,
+          from: record.sender || message.from,
+          to: address,
+          subject: record.subject,
+        }).catch(() => {})
       }
     }
   }
