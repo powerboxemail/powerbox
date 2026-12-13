@@ -21,6 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build -w @powerbox/powerapps
+      - run: npm run build -w @powerbox/relay
       - run: npm run check -w @powerbox/web
       - run: npm run check -w @powerbox/cli
       - run: npm run check -w @powerbox/sdk
@@ -44,7 +45,7 @@ jobs:
 
   rust-desktop-macos:
     name: Rust GPUI Desktop (macOS)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
