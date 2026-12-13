@@ -142,6 +142,11 @@ CREATE TABLE IF NOT EXISTS attachment_cache (
     local_path TEXT NOT NULL,
     cached_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS client_prefs (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 "#;
 
 #[derive(Debug, Clone, Default)]
@@ -1191,6 +1196,26 @@ impl MailStore {
                 item.local_path,
                 item.cached_at
             ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_pref(&self, key: &str) -> Result<Option<String>, PowerboxError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM client_prefs WHERE key = ?",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_pref(&self, key: &str, value: &str) -> Result<(), PowerboxError> {
+        self.conn.execute(
+            "INSERT INTO client_prefs (key, value) VALUES (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
         )?;
         Ok(())
     }

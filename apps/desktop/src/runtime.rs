@@ -1,16 +1,18 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use powerbox_core::auth::now_ms;
 use powerbox_core::client::PowerboxClient;
 use powerbox_core::live::{LiveEvent, LiveSession};
 use powerbox_core::models::{PresenceActor, PresenceState, TokenBundle};
-use powerbox_core::store::MailStore;
+use powerbox_core::store::{CachedAttachment, MailStore};
 use powerbox_core::sync::SyncEngine;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use crate::credentials::{clear_session, save_session, StoredSession};
 use crate::oauth::{open_in_browser, LoopbackLogin, DESKTOP_CLIENT_ID};
+use crate::state::{attachment_cache_dir, open_local_path, sanitize_attachment_filename};
 
 #[derive(Debug, Clone)]
 pub enum BackendCommand {
@@ -23,6 +25,11 @@ pub enum BackendCommand {
     Presence {
         thread_id: Option<String>,
         state: PresenceState,
+    },
+    OpenAttachment {
+        message_id: String,
+        index: usize,
+        filename: String,
     },
 }
 
@@ -261,6 +268,70 @@ pub fn spawn_backend(
                     BackendCommand::Presence { thread_id, state } => {
                         if let Some(tx) = &presence_tx {
                             let _ = tx.send((thread_id, state));
+                        }
+                    }
+                    BackendCommand::OpenAttachment {
+                        message_id,
+                        index,
+                        filename,
+                    } => {
+                        let cache_key = format!("{message_id}:{index}");
+                        let cached = store
+                            .lock()
+                            .expect("store lock")
+                            .get_cached_attachment(&cache_key)
+                            .ok()
+                            .flatten()
+                            .map(|c| std::path::PathBuf::from(c.local_path))
+                            .filter(|p| p.exists());
+                        if let Some(path) = cached {
+                            match open_local_path(&path) {
+                                Ok(()) => {
+                                    let _ = ui_tx.send(BackendEvent::Status(format!(
+                                        "Opened {filename}"
+                                    )));
+                                }
+                                Err(err) => {
+                                    let _ = ui_tx.send(BackendEvent::Status(err));
+                                }
+                            }
+                        } else if let Some(engine) = &active_engine {
+                            let _ = ui_tx.send(BackendEvent::Status(format!(
+                                "Downloading {filename}…"
+                            )));
+                            match engine.client().download_attachment(&message_id, index).await {
+                                Ok((content_type, bytes)) => {
+                                    let dir = attachment_cache_dir();
+                                    let safe_name = sanitize_attachment_filename(&filename);
+                                    let path = dir.join(format!("{message_id}-{index}-{safe_name}"));
+                                    if std::fs::create_dir_all(&dir).is_ok()
+                                        && std::fs::write(&path, &bytes).is_ok()
+                                    {
+                                        let _ = store
+                                            .lock()
+                                            .expect("store lock")
+                                            .put_cached_attachment(
+                                            &CachedAttachment {
+                                                cache_key,
+                                                content_type,
+                                                size: bytes.len() as i64,
+                                                local_path: path.to_string_lossy().into_owned(),
+                                                cached_at: now_ms(),
+                                            },
+                                        );
+                                        let msg = match open_local_path(&path) {
+                                            Ok(()) => format!("Opened {safe_name}"),
+                                            Err(err) => err,
+                                        };
+                                        let _ = ui_tx.send(BackendEvent::Status(msg));
+                                    }
+                                }
+                                Err(err) => {
+                                    let _ = ui_tx.send(BackendEvent::Status(format!(
+                                        "Attachment download failed: {err}"
+                                    )));
+                                }
+                            }
                         }
                     }
                 }

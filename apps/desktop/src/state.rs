@@ -8,7 +8,7 @@ use powerbox_core::models::{
     ActInput, Actor, AddressInfo, ComposePayload, ConversationSummary, DomainInfo, DraftSummary,
     Message, MetaSnapshot, OutboxKind, PresenceActor, PresenceState,
 };
-use powerbox_core::store::{ConversationQuery, FolderCounts, MailStore};
+use powerbox_core::store::{CachedAttachment, ConversationQuery, FolderCounts, MailStore};
 use powerbox_core::sync::SyncEngine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +102,23 @@ pub struct ComposeState {
 pub struct ToastState {
     pub message: String,
     pub undo: Option<ActInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiPrefs {
+    pub theme_key: String,
+    pub dark_mode: bool,
+    pub sidebar_collapsed: bool,
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        Self {
+            theme_key: "cobalt".into(),
+            dark_mode: false,
+            sidebar_collapsed: false,
+        }
+    }
 }
 
 pub struct DesktopState {
@@ -751,6 +768,193 @@ impl DesktopState {
         self.run_selected_action("unassign", None)
     }
 
+    pub fn snooze_selected(&mut self, until_ms: i64, label: &str) -> bool {
+        let Some(conv) = self.selected_conversation().cloned() else {
+            return false;
+        };
+        let input = ActInput {
+            action: "snooze".into(),
+            threads: Some(vec![conv.thread_id.clone()]),
+            ids: None,
+            until: Some(until_ms),
+            label: None,
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        if !self.apply_act_input(input) {
+            return false;
+        }
+        let undo = ActInput {
+            action: "unsnooze".into(),
+            threads: Some(vec![conv.thread_id]),
+            ids: None,
+            until: None,
+            label: None,
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        let msg = format!("Snoozed until {label}");
+        self.toast = Some(ToastState {
+            message: msg.clone(),
+            undo: Some(undo),
+        });
+        self.status = msg;
+        true
+    }
+
+    pub fn add_label_selected(&mut self, raw_label: &str) -> bool {
+        let clean = raw_label.trim().to_ascii_lowercase();
+        if clean.is_empty() || clean.len() > 40 {
+            return false;
+        }
+        let Some(conv) = self.selected_conversation().cloned() else {
+            return false;
+        };
+        let input = ActInput {
+            action: "label".into(),
+            threads: Some(vec![conv.thread_id.clone()]),
+            ids: None,
+            until: None,
+            label: Some(clean.clone()),
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        if !self.apply_act_input(input) {
+            return false;
+        }
+        let undo = ActInput {
+            action: "unlabel".into(),
+            threads: Some(vec![conv.thread_id]),
+            ids: None,
+            until: None,
+            label: Some(clean.clone()),
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        let msg = format!("Labeled \"{clean}\"");
+        self.toast = Some(ToastState {
+            message: msg.clone(),
+            undo: Some(undo),
+        });
+        self.status = msg;
+        true
+    }
+
+    pub fn remove_label_selected(&mut self, raw_label: &str) -> bool {
+        let clean = raw_label.trim().to_ascii_lowercase();
+        if clean.is_empty() {
+            return false;
+        }
+        let Some(conv) = self.selected_conversation().cloned() else {
+            return false;
+        };
+        let input = ActInput {
+            action: "unlabel".into(),
+            threads: Some(vec![conv.thread_id.clone()]),
+            ids: None,
+            until: None,
+            label: Some(clean.clone()),
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        if !self.apply_act_input(input) {
+            return false;
+        }
+        let undo = ActInput {
+            action: "label".into(),
+            threads: Some(vec![conv.thread_id]),
+            ids: None,
+            until: None,
+            label: Some(clean.clone()),
+            pattern: None,
+            existing: None,
+            assignee: None,
+        };
+        let msg = format!("Removed label \"{clean}\"");
+        self.toast = Some(ToastState {
+            message: msg.clone(),
+            undo: Some(undo),
+        });
+        self.status = msg;
+        true
+    }
+
+    pub fn load_ui_prefs(&self) -> UiPrefs {
+        let store = self.store.lock().expect("store lock");
+        let theme_key = store
+            .get_pref("ui.theme")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "cobalt".into());
+        let dark_mode = store
+            .get_pref("ui.dark_mode")
+            .ok()
+            .flatten()
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
+        let sidebar_collapsed = store
+            .get_pref("ui.sidebar_collapsed")
+            .ok()
+            .flatten()
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
+        UiPrefs {
+            theme_key,
+            dark_mode,
+            sidebar_collapsed,
+        }
+    }
+
+    pub fn save_ui_prefs(&self, prefs: &UiPrefs) {
+        let store = self.store.lock().expect("store lock");
+        let _ = store.set_pref("ui.theme", &prefs.theme_key);
+        let _ = store.set_pref("ui.dark_mode", if prefs.dark_mode { "1" } else { "0" });
+        let _ = store.set_pref(
+            "ui.sidebar_collapsed",
+            if prefs.sidebar_collapsed { "1" } else { "0" },
+        );
+    }
+
+    pub fn cache_preview_attachment(
+        &self,
+        message_id: &str,
+        index: usize,
+        filename: &str,
+    ) -> Result<std::path::PathBuf, String> {
+        let cache_key = format!("{message_id}:{index}");
+        {
+            let store = self.store.lock().expect("store lock");
+            if let Ok(Some(hit)) = store.get_cached_attachment(&cache_key) {
+                let p = std::path::PathBuf::from(&hit.local_path);
+                if p.exists() {
+                    return Ok(p);
+                }
+            }
+        }
+        let dir = attachment_cache_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cache dir: {e}"))?;
+        let safe_name = sanitize_attachment_filename(filename);
+        let path = dir.join(format!("{message_id}-{index}-{safe_name}"));
+        let content = format!(
+            "Powerbox local preview attachment\nFile: {safe_name}\nMessage: {message_id}\nConnect to a Powerbox server to download real R2 attachment bytes.\n"
+        );
+        std::fs::write(&path, content.as_bytes()).map_err(|e| format!("write cache: {e}"))?;
+        let store = self.store.lock().expect("store lock");
+        let _ = store.put_cached_attachment(&CachedAttachment {
+            cache_key,
+            content_type: "text/plain".into(),
+            size: content.len() as i64,
+            local_path: path.to_string_lossy().into_owned(),
+            cached_at: now_ms(),
+        });
+        Ok(path)
+    }
+
     pub fn open_compose(&mut self) {
         let default_from = self
             .addresses
@@ -895,6 +1099,60 @@ impl DesktopState {
     }
 }
 
+pub fn attachment_cache_dir() -> std::path::PathBuf {
+    if let Ok(custom) = std::env::var("POWERBOX_ATTACHMENT_CACHE_DIR") {
+        return std::path::PathBuf::from(custom);
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    std::path::PathBuf::from(home)
+        .join(".powerbox")
+        .join("attachments")
+}
+
+/// Strips directory separators, traversal segments, and control characters from
+/// untrusted MIME attachment filenames before writing to the local cache.
+pub fn sanitize_attachment_filename(raw: &str) -> String {
+    let base = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("attachment")
+        .trim();
+    let cleaned: String = base
+        .chars()
+        .filter(|&c| !c.is_control() && c != '/' && c != '\\' && c != '\0')
+        .collect();
+    let cleaned = cleaned.trim_start_matches('.').trim();
+    if cleaned.is_empty() {
+        "attachment.bin".into()
+    } else {
+        cleaned.chars().take(120).collect()
+    }
+}
+
+pub fn open_local_path(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(path);
+        c
+    };
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", ""]).arg(path);
+        c
+    };
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open attachment: {e}"))
+}
+
 fn describe_action(action: &str, assignee: Option<&str>) -> String {
     match action {
         "archive" => "Conversation archived".into(),
@@ -992,7 +1250,38 @@ mod tests {
         assert!(state.queue_compose_send());
         assert_eq!(state.outbox_pending, 1);
 
+        // Snooze + Undo restores conversation to Inbox.
+        assert!(state.snooze_selected(now_ms() + 3_600_000, "Later today"));
+        assert_eq!(state.conversations.len(), 3);
+        assert!(state.undo_last());
+        assert_eq!(state.conversations.len(), 4);
+
+        // Label add + remove + Undo.
+        assert!(state.add_label_selected("vip"));
+        assert!(state.selected_conversation().unwrap().labels.contains(&"vip".to_string()));
+        assert!(state.remove_label_selected("vip"));
+        assert!(!state.selected_conversation().unwrap().labels.contains(&"vip".to_string()));
+
+        // Persisted UI preferences round-trip via SQLite.
+        let prefs = UiPrefs {
+            theme_key: "ocean".into(),
+            dark_mode: true,
+            sidebar_collapsed: true,
+        };
+        state.save_ui_prefs(&prefs);
+        assert_eq!(state.load_ui_prefs(), prefs);
+
+        // Path traversal sanitization for untrusted attachment filenames.
+        assert_eq!(sanitize_attachment_filename("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize_attachment_filename("..."), "attachment.bin");
+        assert_eq!(
+            sanitize_attachment_filename("invoice-2026.pdf"),
+            "invoice-2026.pdf"
+        );
+
         // Live presence update escalates demo-t1 to Replying.
+        state.select_index(0);
+        assert_eq!(state.selected_conversation().unwrap().thread_id, "demo-t1");
         let needs_sync = state.apply_live_event(LiveEvent::Presence {
             thread_id: "demo-t1".into(),
             actors: vec![PresenceActor {

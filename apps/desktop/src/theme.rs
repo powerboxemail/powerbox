@@ -34,6 +34,30 @@ impl ThemeId {
         }
     }
 
+    pub fn key(self) -> &'static str {
+        match self {
+            ThemeId::Cobalt => "cobalt",
+            ThemeId::Amethyst => "amethyst",
+            ThemeId::Ocean => "ocean",
+            ThemeId::Forest => "forest",
+            ThemeId::Ember => "ember",
+            ThemeId::Rose => "rose",
+            ThemeId::Graphite => "graphite",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "amethyst" => ThemeId::Amethyst,
+            "ocean" => ThemeId::Ocean,
+            "forest" => ThemeId::Forest,
+            "ember" => ThemeId::Ember,
+            "rose" => ThemeId::Rose,
+            "graphite" => ThemeId::Graphite,
+            _ => ThemeId::Cobalt,
+        }
+    }
+
     pub fn swatch(self) -> Rgba {
         match self {
             ThemeId::Cobalt => rgb(0x3a2df0),

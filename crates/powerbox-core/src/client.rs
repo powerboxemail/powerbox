@@ -291,6 +291,39 @@ impl PowerboxClient {
         Ok(())
     }
 
+    /// Downloads an attachment by message ID and attachment index using Bearer
+    /// authentication with redirects disabled and a 25 MiB safety cap.
+    pub async fn download_attachment(
+        &self,
+        message_id: &str,
+        index: usize,
+    ) -> Result<(String, Vec<u8>), PowerboxError> {
+        let path = format!("api/v1/messages/{message_id}/attachments/{index}");
+        let url = self.endpoint(&path)?;
+        let resp = self.send_once(Method::GET, url, None::<&()>, None).await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let msg = resp.text().await.unwrap_or_default();
+            return Err(PowerboxError::Api {
+                status: status.as_u16(),
+                message: msg,
+            });
+        }
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let bytes = resp.bytes().await?;
+        if bytes.len() > 25 * 1024 * 1024 {
+            return Err(PowerboxError::Protocol(
+                "Attachment exceeds 25 MiB desktop cache limit".into(),
+            ));
+        }
+        Ok((content_type, bytes.to_vec()))
+    }
+
     async fn authed_json<B: Serialize + ?Sized, R: DeserializeOwned>(
         &self,
         method: Method,
