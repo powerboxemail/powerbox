@@ -15,6 +15,7 @@ const build = Number((process.env.POWERBOX_BUILD ||= String(Date.now())))
 export type WebConfigOptions = {
   configPath?: string
   outDir?: string
+  persistStatePath?: string
   edition?: string
   clientEdition?: string
 }
@@ -43,6 +44,9 @@ export function createWebConfig(options: WebConfigOptions = {}) {
     plugins: [
       cloudflare({
         ...(options.configPath ? { configPath: options.configPath } : {}),
+        ...(options.persistStatePath
+          ? { persistState: { path: options.persistStatePath } }
+          : {}),
         viteEnvironment: { name: 'ssr' },
       }),
       tanstackStart(),
