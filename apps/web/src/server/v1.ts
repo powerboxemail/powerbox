@@ -90,7 +90,10 @@ async function resolveActor(
     }
     return { actor: await verifyBearerToken(db, token, env), bearer: true }
   }
-  if (request.method !== 'GET' && request.headers.get('origin') !== env.BETTER_AUTH_URL)
+  if (
+    request.method !== 'GET' &&
+    request.headers.get('origin') !== env.BETTER_AUTH_URL
+  )
     throw new Problem(403, 'Origin mismatch.')
   return { actor: await edition.identity(request, env), bearer: false }
 }
@@ -248,7 +251,7 @@ export async function v1Api(
     const input = tokenSchema.parse(await readJsonBody(request))
     if (input.grantType === 'authorization_code')
       return Response.json(await exchangeAuthCode(db, input))
-    return Response.json(await refreshDeviceToken(db, input))
+    return Response.json(await refreshDeviceToken(db, input, Date.now(), env))
   }
 
   // OAuth token revocation works with a raw token OR with an authenticated actor.
@@ -283,18 +286,23 @@ export async function v1Api(
 
   // Scoped API Key management (human admin/session only — never manageable by an API key).
   if (path === '/api/v1/keys' && method === 'GET') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to list API keys.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to list API keys.')
     return Response.json({ items: await listApiKeys(db) })
   }
 
   if (path === '/api/v1/keys' && method === 'POST') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to create API keys.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to create API keys.')
     const input = z
       .object({
         name: z.string().trim().min(1).max(80),
         mode: z.enum(['read-only', 'draft-only', 'send-guarded']),
         addresses: z.array(z.string().trim().email()).max(50).optional(),
-        recipientAllowlist: z.array(z.string().trim().min(2).max(254)).max(100).optional(),
+        recipientAllowlist: z
+          .array(z.string().trim().min(2).max(254))
+          .max(100)
+          .optional(),
         maxSendsPerDay: z.number().int().min(1).max(100_000).optional(),
       })
       .parse(await readJsonBody(request))
@@ -310,7 +318,8 @@ export async function v1Api(
   }
 
   if (path.startsWith('/api/v1/keys/') && method === 'DELETE') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to revoke API keys.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to revoke API keys.')
     const id = z.uuid().parse(path.slice('/api/v1/keys/'.length))
     const revoked = await revokeApiKey(db, id)
     if (revoked) {
@@ -325,19 +334,22 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/audit' && method === 'GET') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to view audit logs.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to view audit logs.')
     const limit = Number(url.searchParams.get('limit') ?? '100') || 100
     return Response.json({ items: await listAuditLog(db, limit) })
   }
 
   // Signed Webhook management (Wave 4).
   if (path === '/api/v1/webhooks' && method === 'GET') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to list webhooks.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to list webhooks.')
     return Response.json({ items: await listWebhooks(db) })
   }
 
   if (path === '/api/v1/webhooks' && method === 'POST') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to create webhooks.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to create webhooks.')
     const input = z
       .object({
         url: z.string().trim().min(1).max(2000),
@@ -351,7 +363,9 @@ export async function v1Api(
       .parse(await readJsonBody(request))
     const created = await createWebhook(db, actor.email, {
       url: input.url,
-      events: input.events as ('mail.received' | 'mail.sent' | 'mail.bounced')[],
+      events: input.events as (
+        'mail.received' | 'mail.sent' | 'mail.bounced'
+      )[],
       addressFilter: input.addressFilter,
       domainFilter: input.domainFilter,
     })
@@ -359,7 +373,8 @@ export async function v1Api(
   }
 
   if (path.startsWith('/api/v1/webhooks/') && method === 'DELETE') {
-    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to delete webhooks.')
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to delete webhooks.')
     const id = z.uuid().parse(path.slice('/api/v1/webhooks/'.length))
     const deleted = await deleteWebhook(db, id)
     return Response.json({ ok: true, deleted })
@@ -406,17 +421,23 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/live' && method === 'GET') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot open interactive live sessions.')
     if (!bearer && request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
     return connectLive(request, env, actor)
   }
 
   if (path === '/api/v1/auth/authorize' && method === 'POST') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot authorize native devices.')
     const input = authorizeSchema.parse(await readJsonBody(request))
     return Response.json(await createAuthCode(db, actor, input))
   }
 
   if (path === '/api/v1/devices' && method === 'GET') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot list connected devices.')
     const rows = await listDevices(db, actor.email)
     return Response.json({
       items: rows.map((r) => ({
@@ -489,13 +510,17 @@ export async function v1Api(
       params.push(folder)
     }
     if (apiKey?.addresses?.length) {
-      where.push(`lower(m.address) IN (${apiKey.addresses.map(() => '?').join(',')})`)
+      where.push(
+        `lower(m.address) IN (${apiKey.addresses.map(() => '?').join(',')})`,
+      )
       params.push(...apiKey.addresses)
     }
     const qParam = url.searchParams.get('q')?.trim()
     if (qParam) {
       const like = `%${qParam.toLowerCase()}%`
-      where.push('(lower(m.subject) LIKE ? OR lower(m.body) LIKE ? OR lower(m.sender) LIKE ?)')
+      where.push(
+        '(lower(m.subject) LIKE ? OR lower(m.body) LIKE ? OR lower(m.sender) LIKE ?)',
+      )
       params.push(like, like, like)
     }
     if (before && Number.isFinite(Number(before))) {
@@ -569,6 +594,11 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/sync' && method === 'GET') {
+    if (apiKey?.addresses?.length)
+      throw new Problem(
+        403,
+        'Address-scoped API keys cannot read the workspace-wide sync log.',
+      )
     const rawCursor = Number(url.searchParams.get('cursor') ?? '0')
     if (!Number.isInteger(rawCursor) || rawCursor < 0)
       throw new Problem(400, 'Cursor must be a non-negative integer.')
@@ -579,11 +609,30 @@ export async function v1Api(
   if (path === '/api/v1/actions' && method === 'POST') {
     assertApiKeyMode(apiKey, 'mutate')
     const input = actionSchema.parse(await readJsonBody(request))
-    if (apiKey?.addresses?.length && input.threads?.length) {
-      for (const tid of input.threads) {
+    if (apiKey?.addresses?.length) {
+      if (input.action === 'block' || input.action === 'unblock')
+        throw new Problem(
+          403,
+          'Address-scoped API keys cannot modify workspace-wide sender blocks.',
+        )
+      if (input.threads?.length) {
+        for (const tid of input.threads) {
+          const rows = await db.all<{ address: string }>(
+            'SELECT DISTINCT address FROM messages WHERE thread_id=?',
+            tid,
+          )
+          for (const r of rows) assertApiKeyAddress(apiKey, r.address)
+        }
+      }
+      const messageIds = [
+        ...(input.ids ?? []),
+        ...(input.states?.map((s) => s.id) ?? []),
+      ]
+      if (messageIds.length) {
+        const uniqueIds = [...new Set(messageIds)]
         const rows = await db.all<{ address: string }>(
-          'SELECT DISTINCT address FROM messages WHERE thread_id=?',
-          tid,
+          `SELECT DISTINCT address FROM messages WHERE id IN (${uniqueIds.map(() => '?').join(',')})`,
+          ...uniqueIds,
         )
         for (const r of rows) assertApiKeyAddress(apiKey, r.address)
       }
@@ -626,6 +675,10 @@ export async function v1Api(
         return { body: { draft, seq } }
       }
       if (input.op === 'delete') {
+        if (apiKey?.addresses?.length) {
+          const existing = await getDraft(db, actor.email, input.id)
+          if (existing.from) assertApiKeyAddress(apiKey, existing.from)
+        }
         await deleteDraft(env, db, actor.email, input.id)
         const seq = await latestSeq(db)
         ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
@@ -647,7 +700,10 @@ export async function v1Api(
       z.object({ id: z.uuid() }),
       z.object({
         from: z.string().trim().email(),
-        to: z.union([z.string().trim().min(3).max(4000), z.array(z.string().trim().email()).min(1).max(50)]),
+        to: z.union([
+          z.string().trim().min(3).max(4000),
+          z.array(z.string().trim().email()).min(1).max(50),
+        ]),
         cc: z.string().max(4000).optional(),
         bcc: z.string().max(4000).optional(),
         subject: z
@@ -762,6 +818,8 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/push' && method === 'GET') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot manage push subscriptions.')
     const rows = await db.all<{
       id: string
       platform: string
@@ -782,6 +840,8 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/push/register' && method === 'POST') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot manage push subscriptions.')
     const input = pushRegisterSchema.parse(await readJsonBody(request))
     const id = crypto.randomUUID()
     const now = Date.now()
@@ -805,6 +865,8 @@ export async function v1Api(
   }
 
   if (path.startsWith('/api/v1/push/') && method === 'DELETE') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot manage push subscriptions.')
     const id = z.uuid().parse(path.slice('/api/v1/push/'.length))
     await db.run(
       'DELETE FROM push_subscriptions WHERE id=? AND actor=?',

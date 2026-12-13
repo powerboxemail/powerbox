@@ -130,6 +130,12 @@ export interface Edition {
   /** Who's signed in to a workspace. Throws a `Problem` (401 or 403) otherwise. */
   identity(request: Request, env: Settings): Promise<Actor>
   /**
+   * Optional live workspace membership & role lookup by email, used when
+   * verifying or refreshing native Bearer device tokens so removed members
+   * lose access immediately and non-admins never escalate to admin.
+   */
+  member?(email: string, env: Settings): Promise<Actor | null>
+  /**
    * How many domains, addresses (added by people, not catch-all) and apps a
    * workspace may have, checked each time one is added. Omit for no limits.
    */

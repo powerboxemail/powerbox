@@ -117,7 +117,9 @@ const proxyKeys = new Map<string, Promise<CryptoKey>>()
 function proxyKey(env: Settings) {
   const secret = env.VAULT_KEY || env.BETTER_AUTH_SECRET
   if (!secret) throw new Problem(503, 'Set BETTER_AUTH_SECRET first.')
-  let key = proxyKeys.get(secret)
+  const scope = env.WORKSPACE_ID ? `:${env.WORKSPACE_ID}` : ''
+  const cacheKey = secret + '\0' + scope
+  let key = proxyKeys.get(cacheKey)
   if (!key) {
     key = crypto.subtle
       .importKey('raw', encoder.encode(secret), 'HKDF', false, ['deriveKey'])
@@ -127,7 +129,7 @@ function proxyKey(env: Settings) {
             name: 'HKDF',
             hash: 'SHA-256',
             salt: encoder.encode('powerbox-image-proxy'),
-            info: encoder.encode('image-proxy-v1'),
+            info: encoder.encode('image-proxy-v1' + scope),
           },
           base,
           { name: 'HMAC', hash: 'SHA-256' },
@@ -135,7 +137,8 @@ function proxyKey(env: Settings) {
           ['sign', 'verify'],
         ),
       )
-    proxyKeys.set(secret, key)
+    if (proxyKeys.size >= 256) proxyKeys.clear()
+    proxyKeys.set(cacheKey, key)
   }
   return key
 }
@@ -160,6 +163,64 @@ export async function proxied(env: Settings, url: string) {
 }
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const MAX_PROXY_REDIRECTS = 3
+
+/** Rejects loopback, private, link-local, metadata, and non-public hosts (SSRF guard). */
+export function isSafeProxyUrl(raw: string): boolean {
+  if (raw.length > 4096) return false
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+  if (parsed.username || parsed.password) return false
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '')
+  if (!host) return false
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  )
+    return false
+  // IPv6 literals (URL.hostname wraps them in brackets).
+  if (host.startsWith('[') && host.endsWith(']')) {
+    const inner = host.slice(1, -1)
+    if (
+      inner === '::' ||
+      inner === '::1' ||
+      /^0*:0*:0*:0*:0*:0*:0*:[01]$/.test(inner) ||
+      /^(?:fc|fd|fe[89ab])[0-9a-f]{0,2}:/i.test(inner) ||
+      inner.startsWith('::ffff:')
+    )
+      return false
+    return true
+  }
+  // IPv4 dotted quad or integer/octal/hex obfuscated numeric IP.
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return false
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number)
+    if ([a, b, c, d].some((n) => n > 255)) return false
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    )
+      return false
+    return true
+  }
+  return host.includes('.')
+}
 
 /**
  * Fetches a remote image for the reader. Only URLs powerbox signed can be
@@ -170,6 +231,7 @@ export async function proxyImage(
   env: Settings,
   url: string,
   signature: string,
+  fetchFn: typeof fetch = fetch,
 ) {
   if (url.length > 4096 || !/^https?:\/\//i.test(url))
     throw new Problem(400, 'Invalid image URL.')
@@ -192,23 +254,41 @@ export async function proxyImage(
   }
   if (!valid || expected.length !== signature.length)
     throw new Problem(403, 'Invalid image signature.')
-  const host = new URL(url).hostname
-  if (/^(?:localhost|.*\.local|.*\.internal)$/i.test(host))
-    throw new Problem(400, 'Invalid image URL.')
-  let res: Response
-  try {
-    res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; PowerboxImageProxy/1.0)',
-        Accept: 'image/avif,image/webp,image/png,image/*;q=0.8',
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(10_000),
-      cf: { cacheTtl: 86_400, cacheEverything: true },
-    } as RequestInit)
-  } catch {
-    throw new Problem(502, 'Image unavailable.')
+  if (!isSafeProxyUrl(url)) throw new Problem(400, 'Invalid image URL.')
+  let currentUrl = url
+  let res: Response | null = null
+  for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
+    try {
+      res = await fetchFn(currentUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; PowerboxImageProxy/1.0)',
+          Accept: 'image/avif,image/webp,image/png,image/*;q=0.8',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+        cf: { cacheTtl: 86_400, cacheEverything: true },
+      } as RequestInit)
+    } catch {
+      throw new Problem(502, 'Image unavailable.')
+    }
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      await res.body?.cancel().catch(() => {})
+      if (!location || hop === MAX_PROXY_REDIRECTS)
+        throw new Problem(502, 'Image unavailable.')
+      let nextUrl: string
+      try {
+        nextUrl = new URL(location, currentUrl).href
+      } catch {
+        throw new Problem(400, 'Invalid image URL.')
+      }
+      if (!isSafeProxyUrl(nextUrl)) throw new Problem(400, 'Invalid image URL.')
+      currentUrl = nextUrl
+      continue
+    }
+    break
   }
+  if (!res) throw new Problem(502, 'Image unavailable.')
   const type = (res.headers.get('content-type') || '')
     .split(';')[0]
     .trim()
