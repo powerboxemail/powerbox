@@ -76,6 +76,7 @@ export function parseQuery(
   query: string,
   offsetMinutes = 0,
   now = Date.now(),
+  actorEmail?: string,
 ): ParsedQuery {
   const must: string[] = []
   const mustNot: string[] = []
@@ -103,6 +104,31 @@ export function parseQuery(
         if (t) text(COLUMNS[op] + ' : ' + t)
         continue
       }
+      case 'assigned':
+        if (lower === 'unassigned' || lower === 'none') {
+          where.push(
+            (negate ? '' : 'NOT ') +
+              'EXISTS (SELECT 1 FROM thread_assignments ta WHERE ta.thread_id=m.thread_id)',
+          )
+          continue
+        }
+        if (lower === 'me' && actorEmail) {
+          where.push(
+            (negate ? 'NOT ' : '') +
+              'EXISTS (SELECT 1 FROM thread_assignments ta WHERE ta.thread_id=m.thread_id AND lower(ta.assignee_email)=lower(?))',
+          )
+          args.push(actorEmail)
+          continue
+        }
+        if (value) {
+          where.push(
+            (negate ? 'NOT ' : '') +
+              'EXISTS (SELECT 1 FROM thread_assignments ta WHERE ta.thread_id=m.thread_id AND lower(ta.assignee_email)=lower(?))',
+          )
+          args.push(lower)
+          continue
+        }
+        break
       case 'label':
         if (value) {
           where.push(
@@ -217,6 +243,7 @@ export type ConversationRow = Omit<SearchRow, 'unread' | 'starred'> & {
   files: number
   labels: string[]
   muted: boolean
+  assignee: string | null
 }
 
 const COLUMNS_SQL =
@@ -232,9 +259,15 @@ export async function searchMessages(
     page: number
     scope: string
     offsetMinutes?: number
+    actorEmail?: string
   },
 ) {
-  const q = parseQuery(input.query, input.offsetMinutes)
+  const q = parseQuery(
+    input.query,
+    input.offsetMinutes,
+    Date.now(),
+    input.actorEmail,
+  )
   const where = [...q.where]
   const args = [...q.args]
   const folder = q.folder ?? input.folder
@@ -353,6 +386,14 @@ async function conversations(
       )
     ).map((r) => r.thread_id),
   )
+  const assignees = new Map(
+    (
+      await db.all<{ thread_id: string; assignee_email: string }>(
+        `SELECT thread_id, assignee_email FROM thread_assignments WHERE thread_id IN (${marks})`,
+        ...threads,
+      )
+    ).map((r) => [r.thread_id, r.assignee_email]),
+  )
   return rows.map((row) => {
     const messages = all.filter((m) => m.thread_id === row.thread_id)
     const people: string[] = []
@@ -373,6 +414,7 @@ async function conversations(
       files: messages.reduce((n, m) => n + (m.files || 0), 0),
       labels: [...labels],
       muted: muted.has(row.thread_id),
+      assignee: assignees.get(row.thread_id) ?? null,
     }
   })
 }

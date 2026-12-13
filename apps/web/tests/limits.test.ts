@@ -41,6 +41,21 @@ test('a workspace at its limit can’t add more, and the message says how many',
   await assert.rejects(enforce(limits, db, 'addresses'), refused(/up to 2 addresses\./))
 
   await assert.rejects(enforce(limits, db, 'apps'), refused(/up to 0 apps\./))
+
+  // Active-apps cap (Cloud Free: 5 active apps; paused 'off' apps do not consume a slot).
+  const freeApps = { apps: 5, hint: 'Upgrade to Cloud Solo for unlimited apps.' }
+  for (let i = 1; i <= 5; i++) {
+    await enforce(freeApps, db, 'apps')
+    await db.run(
+      `INSERT INTO apps(id,name,description,manifest,code_hash,mode,granted,addresses,network,forward_to,settings,created_at,updated_at)
+       VALUES (?,'App','desc','{}','h','autopilot','[]','["*"]','[]','[]','{}',1,1)`,
+      `app-${i}`,
+    )
+  }
+  await assert.rejects(enforce(freeApps, db, 'apps'), refused(/up to 5 apps\. Upgrade to Cloud Solo/))
+  // Pausing one app frees a slot cleanly.
+  await db.run("UPDATE apps SET mode='off' WHERE id='app-1'")
+  await enforce(freeApps, db, 'apps')
 })
 
 test('AI calls count against the app’s limit and the workspace’s daily limit, and refused ones don’t count', async () => {

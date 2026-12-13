@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feat/wave1]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript check & tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.1
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @powerbox/powerapps
+      - run: npm run build -w @powerbox/relay
+      - run: npm run check -w @powerbox/web
+      - run: npm run build -w @powerbox/web
+      - run: npm run check -w @powerbox/marketing
+      - run: npm run check -w @powerbox/cli
+      - run: npm run check -w @powerbox/sdk
+      - run: npm run check -w @powerbox/mcp
+      - run: npm test -w @powerbox/web
+      - run: npm test -w @powerbox/marketing
+      - run: npm test -w @powerbox/cli
+      - run: npm test -w @powerbox/sdk
+      - run: npm test -w @powerbox/mcp
+
+  rust-core-and-uniffi:
+    name: Rust core & UniFFI (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p powerbox-core -p powerbox-uniffi
+      - run: cargo clippy -p powerbox-core -p powerbox-uniffi --all-targets -- -D warnings
+
+  rust-desktop-macos:
+    name: Rust GPUI Desktop (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo build -p powerbox-desktop

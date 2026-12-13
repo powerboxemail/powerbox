@@ -5,15 +5,20 @@ const PING_MS = 30_000
 /** Changes come in bursts (a run of moves, a thread arriving); one refresh covers them. */
 const SETTLE_MS = 250
 
+export type PresenceNotice = {
+  threadId: string
+  actors: { email: string; name?: string; state: 'viewing' | 'replying' }[]
+}
+
 /**
  * Listens for "something changed" from the workspace (see server/live.ts)
  * and calls `refresh` when another tab or new mail changed something.
- * Reconnects with backoff. Reports whether it's connected, so polling can
- * stand in while it isn't. Returns the function that stops it.
+ * Also supports sending/receiving ephemeral team presence per thread.
  */
 export function listen(
   refresh: () => void,
   onConnected: (connected: boolean) => void,
+  onPresence?: (notice: PresenceNotice) => void,
 ) {
   let socket: WebSocket | null = null
   let stopped = false
@@ -47,7 +52,16 @@ export function listen(
     ws.onmessage = (event) => {
       if (event.data === 'pong') return
       try {
-        const notice = JSON.parse(String(event.data)) as { tab?: string }
+        const notice = JSON.parse(String(event.data)) as {
+          kind?: string
+          tab?: string
+          threadId?: string
+          actors?: PresenceNotice['actors']
+        }
+        if (notice.kind === 'presence' && notice.threadId && Array.isArray(notice.actors)) {
+          onPresence?.({ threadId: notice.threadId, actors: notice.actors })
+          return
+        }
         if (notice.tab === tabId()) return
       } catch {
         return
@@ -67,6 +81,11 @@ export function listen(
   }
   connect()
   return {
+    /** Announces viewing/replying/idle state on a thread to teammates. */
+    presence(threadId: string | null, state: 'viewing' | 'replying' | 'idle') {
+      if (socket?.readyState === WebSocket.OPEN)
+        socket.send(JSON.stringify({ type: 'presence', threadId, state }))
+    },
     /** Reconnects now if it's down, as when the tab comes back into view. */
     wake() {
       if (!socket) {

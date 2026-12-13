@@ -1,9 +1,21 @@
 import type { Manifest } from '@powerbox/powerapps'
+import type { Store } from '@powerbox/storage'
 import type { Settings } from './access'
+import type { Account } from './accounts'
 import type { AppsRuntime } from './apps/runner'
+import type { Checks, DnsRecord, DomainRow } from './domains'
+import type { SendInput } from './mail'
+import type { MailTransport } from './transport'
 
 /** Who is making a request, and what they may do. */
-export type Actor = { email: string; admin: boolean; send: boolean }
+export type Actor = {
+  email: string
+  admin: boolean
+  send: boolean
+  id?: string
+  name?: string
+  addresses?: readonly string[]
+}
 
 /** What an edition can limit in a workspace. */
 export type Limited = 'domains' | 'addresses' | 'apps'
@@ -16,7 +28,20 @@ export type Limited = 'domains' | 'addresses' | 'apps'
  */
 export type Limits = Partial<Record<Limited, number>> & {
   aiCallsPerDay?: number
+  catchAll?: boolean
+  storageBytes?: number
+  sendsPerDay?: number
+  maxRecipientsPerMessage?: number
+  seats?: number
   hint?: string
+}
+
+/** Custom DNS provisioning and verification for non-Cloudflare mail pipelines. */
+export type DomainProvider = {
+  records(domain: string, report?: string): DnsRecord[]
+  check(db: Store, row: DomainRow, account: Account): Promise<Checks>
+  provision?(db: Store, row: DomainRow, env: Settings): Promise<void>
+  disconnect?(db: Store, row: DomainRow, env: Settings): Promise<void>
 }
 
 /** What powerbox knows when it looks for the workspace some work belongs to. */
@@ -117,6 +142,25 @@ export interface Edition {
   api?(request: Request, context: EditionRequest): Promise<Response | undefined>
   /** What the edition adds to Powerapps. */
   apps?: EditionApps
+  /**
+   * Optional custom outbound transport for a workspace (e.g. Cloud Free/Paid
+   * sending pools). Return undefined to use core's Cloudflare/relay transport.
+   */
+  transport?(
+    env: Settings,
+    account: Account,
+    draft: SendInput,
+  ): Promise<MailTransport | undefined>
+  /**
+   * Optional pre-send check (e.g. Cloud abuse circuit breakers or verified-
+   * domain requirements). Throw a `Problem` to refuse the send.
+   */
+  beforeSend?(env: Settings, actor: Actor, draft: SendInput): Promise<void>
+  /**
+   * Optional domain DNS provider (e.g. Cloud any-registrar MX + SES DKIM).
+   * Omit to use core's Cloudflare Email Routing/Sending checks and records.
+   */
+  domainProvider?(env: Settings): DomainProvider | undefined
   /**
    * Whether a workspace's main account is the Cloudflare account powerbox
    * runs on, where domains deliver straight to the Worker and send with its

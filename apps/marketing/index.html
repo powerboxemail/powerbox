@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>powerbox — Self-hosted email inbox on your Cloudflare account</title>
+    <title>powerbox — Fast, private, multi-domain email (Cloud &amp; Open Source)</title>
     <meta
       name="description"
-      content="powerbox is a free, open-source email inbox for the domains you own. It runs on your own Cloudflare account without a mail server to manage."
+      content="Fast, private, multi-domain email for solo founders and small teams. Self-host free under Apache 2.0, or start free on Powerbox Cloud."
     />
     <link rel="canonical" href="__SITE_URL__/" />
     <meta name="theme-color" content="#a3d7ff" />
@@ -45,6 +45,7 @@
       </a>
       <nav aria-label="Main">
         <a href="#features">Features</a>
+        <a href="#pricing">Pricing</a>
         <a href="#setup">How it works</a>
         <a href="#faq">FAQ</a>
       </nav>
@@ -78,9 +79,15 @@
         </div>
         <h1>One inbox for <em>every domain.</em></h1>
         <p class="lede">
-          Private, open-source email for all your addresses.<br />
-          Hosted on your own Cloudflare account.
+          Fast, private, multi-domain email for solo founders and small teams.<br />
+          Start free on Powerbox Cloud, or self-host free under Apache 2.0.
         </p>
+        <div class="hero-tracks">
+          <a class="track-primary" href="#pricing">Start Free on Cloud (1 domain)</a>
+          <a class="track-secondary" href="https://github.com/powerboxemail/powerbox">
+            Self-Host Free on GitHub ↗
+          </a>
+        </div>
         <div id="waitlist-root"></div>
         <div class="preview">
           <picture>
@@ -132,6 +139,15 @@
         </div>
       </section>
 
+      <section class="pricing wrap" id="pricing">
+        <h2>Simple pricing, <em>zero lock-in.</em></h2>
+        <p class="pricing-lede">
+          100% Apache 2.0 open source if you self-host, or managed Cloud with a free starter tier
+          and 1-click .mbox export anytime.
+        </p>
+        <div id="pricing-root"></div>
+      </section>
+
       <section class="split wrap" id="setup">
         <div>
           <h2>How it <em>works.</em></h2>
@@ -144,24 +160,24 @@
         </div>
         <ol>
           <li>
-            <h3>Deploy to Cloudflare</h3>
+            <h3>Start on Cloud or run <code>npm run init</code></h3>
             <p>
-              Run powerbox as a Worker in your account. D1 indexes your mail and R2 stores the
-              original messages.
+              Launch in seconds on Powerbox Cloud (free for 1 domain), or self-host on your own
+              Cloudflare account with one CLI command.
             </p>
           </li>
           <li>
-            <h3>Connect your domains</h3>
+            <h3>Connect any domain</h3>
             <p>
-              Add a domain in Settings. Check your DNS records and follow the prompts to set up
-              incoming and outgoing mail.
+              Point MX, SPF, and DKIM from any registrar with live verification, or use 1-click
+              Cloudflare DNS setup.
             </p>
           </li>
           <li>
-            <h3>Choose your addresses</h3>
+            <h3>Add addresses &amp; teammates</h3>
             <p>
-              Set up individual addresses or turn on catch-all to receive mail at any address on
-              your domain.
+              Create founder@, support@, and catch-all addresses, import existing .mbox backups,
+              and invite your team when you’re ready.
             </p>
           </li>
         </ol>

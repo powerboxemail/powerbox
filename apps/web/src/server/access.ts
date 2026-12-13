@@ -17,7 +17,10 @@ export type Settings = Env &
       | 'VAULT_KEY'
       | 'WORKER_NAME'
       | 'WORKSPACE_ID'
-      | 'APPS',
+      | 'APPS'
+      | 'VAPID_PUBLIC_KEY'
+      | 'VAPID_PRIVATE_KEY'
+      | 'VAPID_SUBJECT',
       string
     >
   >

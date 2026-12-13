@@ -1,0 +1,20 @@
+{
+  "name": "@powerbox/cli",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "One-command self-host installer, DNS verifier, and diagnostics CLI for Powerbox",
+  "bin": {
+    "powerbox": "./bin/powerbox.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./dns": "./src/dns.ts",
+    "./doctor": "./src/doctor.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  }
+}

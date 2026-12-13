@@ -1,0 +1,21 @@
+{
+  "name": "@powerbox/mcp",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Local stdio MCP server for Powerbox Email (bridges Claude, Cursor, T3 Code to Powerbox Cloud or self-hosted servers)",
+  "bin": {
+    "powerbox-mcp": "./bin/powerbox-mcp.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@powerbox/sdk": "*"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  }
+}

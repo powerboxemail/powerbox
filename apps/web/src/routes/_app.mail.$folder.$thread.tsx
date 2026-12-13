@@ -88,6 +88,8 @@ import {
 import { useAppHotkeys, useHotkey } from '@tanstack/react-hotkeys'
 import { useShortcutOn } from '../ui/shortcuts'
 import { setOpenConversation } from '../ui/open-conversation'
+import { announcePresence, useThreadPresence } from '../ui/presence'
+import { AssigneeMenu, PresencePill, shortPerson } from '../ui/team'
 
 const listRoute = getRouteApi('/_app/mail/$folder')
 
@@ -154,6 +156,8 @@ function Reader() {
   const messages = [...first.items, ...older].reverse()
   const latest = first.items[0]
   const muted = first.muted
+  const assignee = first.assignee ?? null
+  const presence = useThreadPresence(thread, session.email)
   // Unread messages and the newest start open; the rest fold away.
   const [expanded, setExpanded] = useState(
     () =>
@@ -163,6 +167,16 @@ function Reader() {
       ]),
   )
   const inline = useInlineDraft(thread)
+  const isReplying = !!inline
+  useEffect(() => {
+    const state = isReplying ? 'replying' : 'viewing'
+    announcePresence(thread, state)
+    const keepalive = setInterval(() => announcePresence(thread, state), 40_000)
+    return () => {
+      clearInterval(keepalive)
+      announcePresence(thread, 'idle')
+    }
+  }, [thread, isReplying])
   const [commands, setCommands] = useState<AppCommand[]>([])
   const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
   const [result, setResult] = useState<{
@@ -531,6 +545,13 @@ function Reader() {
               </MenuContent>
             </Menu>
           )}
+          <AssigneeMenu
+            assignee={assignee}
+            myEmail={session.email}
+            disabled={busy}
+            onAssign={(email) => void perform('assign:' + email, conversation)}
+            onUnassign={() => void perform('unassign', conversation)}
+          />
           <MenuTrigger
             controller={menu}
             payload={conversation}
@@ -586,6 +607,7 @@ function Reader() {
               <BellOff size={13} /> Muted
             </button>
           )}
+          <PresencePill actors={presence.others} />
           {messages.length > 1 && (
             <Button
               className="ghost small expandAll"
@@ -698,6 +720,16 @@ function Reader() {
                       {outgoing ? m.address : m.sender}
                     </span>
                   )}
+                  {outgoing &&
+                    m.sent_by &&
+                    m.sent_by.toLowerCase() !== m.address.toLowerCase() && (
+                      <span className="sentBy" title={'Sent by ' + m.sent_by}>
+                        Sent by{' '}
+                        {m.sent_by.toLowerCase() === session.email.toLowerCase()
+                          ? 'you'
+                          : shortPerson(m.sent_by)}
+                      </span>
+                    )}
                   {m.blocked && (
                     <em className="pill" data-tone="warn">
                       Blocked
@@ -1082,6 +1114,12 @@ function Recipients({
             {name !== from && name !== 'You' && <b>{name}</b>}
             {person(from)}
           </dd>
+          {m.sent_by && (
+            <>
+              <dt>Sent by</dt>
+              <dd>{m.sent_by}</dd>
+            </>
+          )}
           <dt>To</dt>
           <dd>{to.length ? to.map(person) : m.recipient || '—'}</dd>
           {cc.length > 0 && (

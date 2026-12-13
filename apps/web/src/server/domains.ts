@@ -31,7 +31,7 @@ export type DomainRow = {
   account_id: string
 }
 export type DnsRecord = {
-  type: 'MX' | 'TXT'
+  type: 'MX' | 'TXT' | 'CNAME'
   name: string
   content: string
   priority?: string
@@ -89,7 +89,7 @@ export async function findZone(
   return null
 }
 
-export async function lookup(name: string, type: 'MX' | 'TXT') {
+export async function lookup(name: string, type: 'MX' | 'TXT' | 'CNAME') {
   try {
     const res = await fetch(
       'https://cloudflare-dns.com/dns-query?' +
@@ -99,13 +99,15 @@ export async function lookup(name: string, type: 'MX' | 'TXT') {
     const data = (await res.json()) as {
       Answer?: { type: number; data: string }[]
     }
-    const code = type === 'MX' ? 15 : 16
+    const code = type === 'MX' ? 15 : type === 'TXT' ? 16 : 5
     return (data.Answer ?? [])
       .filter((a) => a.type === code)
       .map((a) =>
         type === 'TXT'
           ? a.data.replace(/"\s*"/g, '').replace(/^"|"$/g, '')
-          : a.data.split(/\s+/).pop()!.replace(/\.$/, '').toLowerCase(),
+          : type === 'MX'
+            ? a.data.split(/\s+/).pop()!.replace(/\.$/, '').toLowerCase()
+            : a.data.trim().replace(/\.$/, '').toLowerCase(),
       )
   } catch {
     return null

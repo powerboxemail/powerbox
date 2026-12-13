@@ -3,7 +3,17 @@ import { d1Store } from '@powerbox/storage'
 import edition from '#edition'
 import { Problem, type Settings } from './access'
 import { checkRole } from './roles'
-import { checkLimit } from './limits'
+import { checkCatchAll, checkLimit, storageUsed } from './limits'
+import { latestSeq, recordSync } from './sync'
+import { vapidConfig } from './push'
+import { v1Api } from './v1'
+import {
+  MAX_IMPORT_BYTES,
+  buildSentEml,
+  exportMbox,
+  importMail,
+  type ImportFolder,
+} from './mbox'
 import {
   attachment,
   inlineImage,
@@ -29,6 +39,7 @@ import {
   ACTIONS,
   SETTABLE,
   act,
+  assigneeOf,
   blockedSenders,
   emptyTrash,
   isBlocked,
@@ -171,6 +182,49 @@ async function dispatch(
     )
     return Response.json(upload)
   }
+  if (path === '/api/import' && !get) {
+    if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
+      throw new Problem(403, 'Origin mismatch.')
+    const actor = await edition.identity(request, env)
+    checkRole(actor, request)
+    const formatHeader = (request.headers.get('x-import-format') || 'mbox').toLowerCase()
+    if (formatHeader !== 'mbox' && formatHeader !== 'eml')
+      throw new Problem(400, 'Choose an .mbox or .eml file.')
+    const folderHeader = (request.headers.get('x-import-folder') || 'archive').toLowerCase()
+    if (!['inbox', 'archive', 'sent', 'trash'].includes(folderHeader))
+      throw new Problem(400, 'Invalid import folder.')
+    const addressHeader = request.headers.get('x-import-address')?.trim() || undefined
+    const reader = request.body?.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    if (reader) {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.length
+        if (size > MAX_IMPORT_BYTES) {
+          await reader.cancel()
+          throw new Problem(413, 'Import files are limited to 50 MB at a time.')
+        }
+        chunks.push(value)
+      }
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.length
+    }
+    const db = d1Store(env.DB)
+    await seedDomains(db, env)
+    const result = await importMail(env, db, {
+      bytes,
+      format: formatHeader,
+      address: addressHeader,
+      folder: folderHeader as ImportFolder,
+    })
+    return Response.json(result)
+  }
   if (path === '/api/app/source/upload' && !get) {
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
@@ -217,7 +271,7 @@ async function dispatch(
     // can't open one with this person's cookies.
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    return connectLive(request, env)
+    return connectLive(request, env, actor)
   }
   const db = d1Store(env.DB)
   const apps = appsRuntime(env, ctx)
@@ -266,8 +320,11 @@ async function dispatch(
       throw new Problem(404, 'Unknown Cloudflare account.')
     return id
   }
+  const provider = edition.domainProvider?.(env)
   const check = async (row: DomainRow) =>
-    checkDomain(db, row, await accountOf(row.account_id))
+    provider
+      ? provider.check(db, row, await accountOf(row.account_id))
+      : checkDomain(db, row, await accountOf(row.account_id))
   const accountDetail = async (id: string, notice?: string | null) => {
     await loadAccounts()
     const row = accountRows.get(id)
@@ -331,13 +388,22 @@ async function dispatch(
     return {
       ...domainSummary(row),
       checks: checksOf(row),
-      records: records(row.name, report),
+      records: provider
+        ? provider.records(row.name, report)
+        : records(row.name, report),
       addresses: own,
       automated: !!owner.token && !!row.zone_id && !simulated(row),
       worker: owner.worker,
       accountLabel: owner.label,
       homeAccount: owner.home,
     }
+  }
+  if (path === '/api/push/config' && get) {
+    const cfg = vapidConfig(env)
+    return Response.json({
+      enabled: !!cfg,
+      publicKey: cfg?.publicKey ?? null,
+    })
   }
   if (path === '/api/session' && get) {
     const all = await identities()
@@ -361,6 +427,7 @@ async function dispatch(
       cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
       mainAccount: main,
       apps: appsOn,
+      storageUsed: await storageUsed(db),
     })
   }
   if (path === '/api/favicon' && get) {
@@ -398,16 +465,19 @@ async function dispatch(
     const [exists] = await db.all('SELECT 1 FROM domains WHERE name=?', name)
     if (exists) throw new Problem(409, name + ' is already connected.')
     await checkLimit(env, db, 'domains')
-    if (!main && !accountId)
+    if (!main && !accountId && !provider)
       throw new Problem(
         400,
         'Add your Cloudflare account first, then connect its domains.',
       )
-    const owner = await accountOf(chosen(accountId || HOME))
-    const zone = owner.token
-      ? await findZone(name, owner.token, owner.cloudflareAccount)
-      : null
-    if (owner.token && !zone)
+    const owner = await accountOf(
+      accountId ? chosen(accountId) : provider ? HOME : chosen(HOME),
+    )
+    const zone =
+      !provider && owner.token
+        ? await findZone(name, owner.token, owner.cloudflareAccount)
+        : null
+    if (!provider && owner.token && !zone)
       throw new Problem(
         404,
         `No Cloudflare zone covers ${name} on ${owner.label}. Add the domain to that Cloudflare account first, or choose another account.`,
@@ -425,7 +495,10 @@ async function dispatch(
       '@' + name,
       '@' + name,
     )
-    await check(await domainRow(name))
+    const createdRow = await domainRow(name)
+    await provider?.provision?.(db, createdRow, env)
+    await check(createdRow)
+    await recordSync(db, 'domain', name, 'upsert')
     return Response.json(await domainDetail(await domainRow(name)))
   }
   if (path === '/api/domain/action' && !get) {
@@ -446,21 +519,28 @@ async function dispatch(
       .parse(await request.json())
     const row = await domainRow(name)
     if (action === 'disconnect') {
+      await provider?.disconnect?.(db, row, env)
       await db.run('DELETE FROM domains WHERE name=?', row.name)
       await db.run(
         'UPDATE addresses SET active=0 WHERE substr(address,-length(?))=?',
         '@' + row.name,
         '@' + row.name,
       )
+      await recordSync(db, 'domain', row.name, 'delete')
       return ok()
     }
-    if (simulated(row)) {
-      if (action.startsWith('catch-all'))
+    if (action === 'catch-all-on') await checkCatchAll(env)
+    if (simulated(row) || (provider && action.startsWith('catch-all'))) {
+      if (action.startsWith('catch-all')) {
         await db.run(
           'UPDATE domains SET catch_all=? WHERE name=?',
           action === 'catch-all-on' ? 1 : 0,
           row.name,
         )
+        await recordSync(db, 'domain', row.name, 'upsert', {
+          catchAll: action === 'catch-all-on',
+        })
+      }
     } else {
       const owner = await accountOf(row.account_id)
       const apiToken = owner.token
@@ -533,6 +613,7 @@ async function dispatch(
           )
       }
     })
+    await recordSync(db, 'address', address, 'upsert')
     return ok()
   }
   if (path === '/api/address/update' && !get) {
@@ -568,6 +649,7 @@ async function dispatch(
       address,
     )
     if (!changed) throw new Problem(404, 'Unknown address.')
+    await recordSync(db, 'address', address, 'upsert')
     return ok()
   }
   if (path === '/api/account/zones' && get) {
@@ -858,6 +940,7 @@ async function dispatch(
       page,
       scope: (url.searchParams.get('scope') || '').toLowerCase().slice(0, 254),
       offsetMinutes,
+      actorEmail: actor.email,
     })
     return Response.json(result)
   }
@@ -912,6 +995,7 @@ async function dispatch(
       if (await isBlocked(db, sender)) blocked.add(sender)
     return Response.json({
       muted: await isMuted(db, threadId),
+      assignee: await assigneeOf(db, threadId),
       items: shown.map(
         ({ meta, raw_key: _raw, content_key: _content, ...m }) => ({
           ...m,
@@ -944,6 +1028,7 @@ async function dispatch(
       value,
       id,
     )
+    await recordSync(db, 'message', id, 'upsert', { [field]: value })
     return ok()
   }
   if (path === '/api/act' && !get) {
@@ -957,6 +1042,7 @@ async function dispatch(
         label: z.string().max(40).optional(),
         pattern: z.string().max(254).optional(),
         existing: z.boolean().optional(),
+        assignee: z.string().max(254).optional(),
         states: z
           .array(
             z.object({
@@ -972,7 +1058,7 @@ async function dispatch(
           .optional(),
       })
       .parse(await request.json())
-    return Response.json(await act(env, db, input))
+    return Response.json(await act(env, db, input, Date.now(), actor.email))
   }
   if (path === '/api/trash/empty' && !get)
     return Response.json({ changed: await emptyTrash(env, db) })
@@ -1007,6 +1093,7 @@ async function dispatch(
         id,
         label,
       )
+    await recordSync(db, 'label', id, add ? 'upsert' : 'delete', { label })
     return ok()
   }
   if (path === '/api/note/dismiss' && !get) {
@@ -1016,16 +1103,54 @@ async function dispatch(
     await db.run('DELETE FROM message_notes WHERE id=?', id)
     return ok()
   }
+  if (path === '/api/export.mbox' && get) {
+    const folder = url.searchParams.get('folder') || undefined
+    const address = url.searchParams.get('address') || undefined
+    const domain = url.searchParams.get('domain') || undefined
+    const stream = await exportMbox(env, db, { folder, address, domain })
+    const stamp = new Date().toISOString().slice(0, 10)
+    const suffix = domain || folder || 'all'
+    const safe = suffix.replace(/[^a-z0-9.-]+/gi, '-')
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/mbox; charset=utf-8',
+        'Content-Disposition': `attachment; filename="powerbox-${safe}-${stamp}.mbox"`,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  }
   if (path === '/api/original' && get) {
-    const [row] = await db.all<{ raw_key: string }>(
-      'SELECT raw_key FROM messages WHERE id=?',
+    const [row] = await db.all<{
+      id: string
+      address: string
+      folder: string
+      sender: string
+      sender_name: string | null
+      recipient: string
+      subject: string
+      body: string
+      created_at: number
+      raw_key: string | null
+      content_key: string | null
+      internet_id: string | null
+      reply_id: string | null
+    }>(
+      'SELECT id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,content_key,internet_id,reply_id FROM messages WHERE id=?',
       url.searchParams.get('id') || '',
     )
-    const object = row?.raw_key && (await env.MAIL.get(row.raw_key))
-    if (!object) throw new Problem(404, 'Original message unavailable.')
+    if (!row) throw new Problem(404, 'Original message unavailable.')
+    let body: BodyInit | null = null
+    if (row.raw_key) {
+      const object = await env.MAIL.get(row.raw_key)
+      if (object) body = object.body
+    } else {
+      body = await buildSentEml(env, row)
+    }
+    if (!body) throw new Problem(404, 'Original message unavailable.')
     // View source: the raw message as text in a tab, where nothing in it runs.
     if (url.searchParams.get('view') === '1')
-      return new Response(object.body, {
+      return new Response(body, {
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Content-Disposition': 'inline',
@@ -1033,7 +1158,7 @@ async function dispatch(
           'X-Content-Type-Options': 'nosniff',
         },
       })
-    return new Response(object.body, {
+    return new Response(body, {
       headers: {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': 'attachment; filename="message.eml"',
@@ -1168,12 +1293,16 @@ async function dispatch(
           { status: 409 },
         )
     }
+    if (!actor.send)
+      throw new Problem(403, 'You do not have permission to send mail.')
     await sendStoredDraft(
       env,
       db,
       actor.email,
       input.id,
       transportFor(env, owner),
+      undefined,
+      { actor, account: owner },
     )
     if (appsOn && (await wants(apps, 'mail.sent', input.id).catch(() => false)))
       await apps
@@ -1267,6 +1396,7 @@ const LIVE_CHANGES = new Set([
   '/api/outbox',
   '/api/draft/new',
   '/api/draft/delete',
+  '/api/import',
 ])
 
 export async function api(
@@ -1278,10 +1408,14 @@ export async function api(
   if (path.startsWith('/api/relay/')) return relayEndpoint(request, env, ctx)
   let response
   try {
-    response = await dispatch(request, env, ctx)
+    response = path.startsWith('/api/v1/')
+      ? await v1Api(request, env, ctx)
+      : await dispatch(request, env, ctx)
     if (response.webSocket) return response
-    if (request.method === 'POST' && response.ok && LIVE_CHANGES.has(path))
-      ctx.waitUntil(announce(env, 'change', tabOf(request)))
+    if (request.method === 'POST' && response.ok && LIVE_CHANGES.has(path)) {
+      const seq = await latestSeq(d1Store(env.DB)).catch(() => 0)
+      ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+    }
   } catch (error) {
     const known = error instanceof Problem
     const invalid = error instanceof z.ZodError || error instanceof SyntaxError

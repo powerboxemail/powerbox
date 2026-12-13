@@ -1,3 +1,6 @@
+export { doSqliteStore, storeAsD1, type DurableSqlStorage } from './do-sqlite'
+export { prefixedR2, scopeR2Key } from './prefixed-r2'
+
 export type Value = string | number | null
 export interface Store {
   all<T>(sql: string, ...values: Value[]): Promise<T[]>

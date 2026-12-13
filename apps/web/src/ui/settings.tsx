@@ -28,7 +28,11 @@ import { api } from '../mail-api'
 import { AccountList } from './accounts'
 import { BlockedSenders } from './blocked'
 import { initials } from './data'
+import { DevelopersSettings } from './developers'
+import { ConnectedDevices } from './devices'
 import { DomainList } from './domains'
+import { MailPortability } from './portability'
+import { PushSettings } from './push-settings'
 import {
   colorScheme,
   theme,
@@ -61,6 +65,12 @@ export const sections = [
     label: 'Mail',
     hint: 'Sending, signatures, blocking',
     Icon: Mail,
+  },
+  {
+    id: 'developers',
+    label: 'API & MCP',
+    hint: 'Scoped keys, webhooks, audit log',
+    Icon: KeyRound,
   },
   {
     id: 'shortcuts',
@@ -107,6 +117,8 @@ export function SettingsSection({ id }: { id: SectionId }) {
           <>
             <Appearance />
             <Account session={session} />
+            <PushSettings />
+            <ConnectedDevices />
           </>
         ) : id === 'domains' ? (
           <>
@@ -117,8 +129,11 @@ export function SettingsSection({ id }: { id: SectionId }) {
           <>
             <Sending />
             {session.admin && <Signatures session={session} />}
+            <MailPortability session={session} />
             <BlockedSenders />
           </>
+        ) : id === 'developers' ? (
+          <DevelopersSettings admin={session.admin} />
         ) : (
           <section className="card" id="keyboard">
             <p className="hint">

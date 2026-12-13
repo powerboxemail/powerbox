@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   createRootRoute,
   HeadContent,
@@ -53,6 +54,15 @@ export const Route = createRootRoute({
 
 function Document() {
   const nonce = useRouter().options.ssr?.nonce
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      window.isSecureContext
+    ) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {})
+    }
+  }, [])
   return (
     <html lang="en" suppressHydrationWarning>
       <head>

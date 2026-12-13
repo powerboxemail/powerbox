@@ -45,6 +45,8 @@ export type Mail = {
   /** In a conversation: who it was addressed and copied to, when known. */
   to?: string[]
   cc?: string[]
+  /** In a conversation: who sent it from a shared inbox, when known. */
+  sent_by?: string | null
   /** In a conversation: its attachments, in order, when known. */
   files?: { name: string; type: string; size: number }[]
 }
@@ -56,6 +58,7 @@ export type Conversation = Mail & {
   files: number
   labels: string[]
   muted: boolean
+  assignee?: string | null
 }
 export type Readiness = 'ready' | 'action' | 'unknown'
 export type DomainSummary = {
@@ -79,7 +82,7 @@ export type Identity = {
 }
 export type Check = { ok: boolean | null; detail: string }
 export type DnsRecord = {
-  type: 'MX' | 'TXT'
+  type: 'MX' | 'TXT' | 'CNAME'
   name: string
   content: string
   priority?: string
@@ -152,6 +155,8 @@ export type Session = {
   mainAccount: boolean
   /** Whether apps are on for this workspace. Off, nothing of theirs shows. */
   apps: boolean
+  /** Stored bytes across messages and draft uploads in this workspace. */
+  storageUsed?: number
 }
 export type Upload = { id: string; name: string; type: string; size: number }
 export type Draft = {

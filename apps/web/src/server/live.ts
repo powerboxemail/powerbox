@@ -1,4 +1,5 @@
 import type { Settings } from './access'
+import type { Actor } from './edition'
 import type { LiveHub } from './live-hub'
 
 type WithLive = { LIVE?: DurableObjectNamespace<LiveHub> }
@@ -24,18 +25,27 @@ export async function announce(
   env: Settings,
   kind: 'mail' | 'change',
   tab?: string,
+  seq?: number,
 ) {
   try {
-    await hubOf(env)?.announce({ kind, ...(tab ? { tab } : {}) })
+    await hubOf(env)?.announce({
+      kind,
+      ...(tab ? { tab } : {}),
+      ...(seq ? { seq } : {}),
+    })
   } catch {
     console.error('powerbox could not tell open tabs about a change')
   }
 }
 
 /** Connects a signed-in tab's WebSocket to the workspace's hub. */
-export function connectLive(request: Request, env: Settings) {
+export function connectLive(request: Request, env: Settings, actor?: Actor) {
   const hub = hubOf(env)
   if (!hub)
     return new Response('Live updates are off on this Worker.', { status: 404 })
-  return hub.fetch(request)
+  if (!actor) return hub.fetch(request)
+  const headers = new Headers(request.headers)
+  headers.set('x-powerbox-actor-email', actor.email)
+  if (actor.name) headers.set('x-powerbox-actor-name', actor.name)
+  return hub.fetch(new Request(request.url, { method: request.method, headers }))
 }
