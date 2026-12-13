@@ -1,18 +1,24 @@
+use std::collections::HashSet;
+use std::ops::Range;
 use std::time::Duration;
 
 use gpui::{
     actions, div, hsla, prelude::*, px, rgba, ClipboardItem, Context, FocusHandle, Focusable,
-    FontWeight, HighlightStyle, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, SharedString, StyledText, Window,
-    WindowControlArea,
+    FontStyle, FontWeight, HighlightStyle, Hsla, KeyBinding, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, SharedString, StyledText,
+    UnderlineStyle, Window, WindowControlArea,
 };
 use powerbox_core::auth::now_ms;
 use powerbox_core::models::{ConversationSummary, Message, OutboxKind, PresenceState};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::icons::{icon, logo_mark};
+use crate::oauth::open_in_browser;
+use crate::richtext::{
+    extract_url_domain, parse_email_body, validate_safe_url, ParsedEmailBody, RichSpanKind,
+};
 use crate::runtime::{BackendCommand, BackendEvent, BackendHandle};
-use crate::selectable::{clamp_char_boundary, word_range_at, TextSelection};
+use crate::selectable::{clamp_char_boundary, word_range_at, InputCursor, TextSelection};
 use crate::state::{
     open_local_path, split_quoted_body, AssignFilter, ComposeState, DesktopState, FolderTab,
     UiPrefs,
@@ -56,6 +62,7 @@ actions!(
         ToggleLabels,
         PasteText,
         CopyText,
+        CutText,
         SelectAllText,
         StartGoChord,
     ]
@@ -93,6 +100,7 @@ pub fn bind_default_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-enter", SendCompose, None),
         KeyBinding::new("cmd-v", PasteText, None),
         KeyBinding::new("cmd-c", CopyText, None),
+        KeyBinding::new("cmd-x", CutText, None),
         KeyBinding::new("cmd-a", SelectAllText, None),
         KeyBinding::new("/", FocusSearch, Some("MailView")),
         KeyBinding::new("cmd-k", FocusSearch, None),
@@ -215,9 +223,12 @@ pub struct PowerboxApp {
     pub state: DesktopState,
     focus_handle: FocusHandle,
     active_input: TextTarget,
+    input_cursor: InputCursor,
     selection: Option<TextSelection>,
     open_select: Option<(OpenSelect, Point<Pixels>)>,
     context_menu: Option<ContextMenuState>,
+    pending_link: Option<String>,
+    revealed_images: HashSet<String>,
     theme: ThemeId,
     dark_mode: bool,
     sidebar_collapsed: bool,
@@ -286,9 +297,12 @@ impl PowerboxApp {
             state,
             focus_handle: cx.focus_handle(),
             active_input: TextTarget::None,
+            input_cursor: InputCursor::default(),
             selection: None,
             open_select: None,
             context_menu: None,
+            pending_link: None,
+            revealed_images: HashSet::new(),
             theme: ThemeId::from_key(&prefs.theme_key),
             dark_mode: prefs.dark_mode,
             sidebar_collapsed: prefs.sidebar_collapsed,
@@ -431,6 +445,49 @@ impl PowerboxApp {
         }
     }
 
+    fn active_text_str(&self) -> Option<&str> {
+        match self.active_input {
+            TextTarget::Search => Some(self.state.search_query.as_str()),
+            TextTarget::ConnectUrl => Some(self.connect_url.as_str()),
+            TextTarget::NewLabel => Some(self.new_label.as_str()),
+            TextTarget::NewBlockPattern => Some(self.new_block_pattern.as_str()),
+            TextTarget::ComposeTo => self.state.compose.as_ref().map(|c| c.to.as_str()),
+            TextTarget::ComposeCc => self.state.compose.as_ref().map(|c| c.cc.as_str()),
+            TextTarget::ComposeBcc => self.state.compose.as_ref().map(|c| c.bcc.as_str()),
+            TextTarget::ComposeSubject => self.state.compose.as_ref().map(|c| c.subject.as_str()),
+            TextTarget::ComposeBody => self.state.compose.as_ref().map(|c| c.body.as_str()),
+            TextTarget::None => None,
+        }
+    }
+
+    fn focus_input(&mut self, target: TextTarget) {
+        self.active_input = target;
+        let len = self.active_text_str().map(str::len).unwrap_or(0);
+        self.input_cursor = InputCursor {
+            anchor: len,
+            head: len,
+            dragging: false,
+        };
+    }
+
+    fn edit_active_text<R>(
+        &mut self,
+        f: impl FnOnce(&mut String, &mut InputCursor) -> R,
+    ) -> Option<R> {
+        if self.active_input == TextTarget::Search {
+            let mut q = self.state.search_query.clone();
+            let res = f(&mut q, &mut self.input_cursor);
+            if q != self.state.search_query {
+                self.state.set_search_query(q);
+            }
+            return Some(res);
+        }
+        let mut cursor = self.input_cursor;
+        let res = self.active_text_mut().map(|buf| f(buf, &mut cursor));
+        self.input_cursor = cursor;
+        res
+    }
+
     fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             return;
@@ -443,14 +500,22 @@ impl PowerboxApp {
         } else {
             text.replace(['\r', '\n'], " ")
         };
-        if self.active_input == TextTarget::Search {
-            let mut q = self.state.search_query.clone();
-            q.push_str(&cleaned);
-            self.state.set_search_query(q);
-        } else if let Some(buf) = self.active_text_mut() {
-            buf.push_str(&cleaned);
-        }
+        self.edit_active_text(|buf, cursor| cursor.insert_str(buf, &cleaned));
         cx.notify();
+    }
+
+    fn cut_active_text(&mut self, cx: &mut Context<Self>) {
+        if self.active_input == TextTarget::None {
+            return;
+        }
+        let cut = self
+            .edit_active_text(|buf, cursor| cursor.cut(buf))
+            .flatten();
+        if let Some(text) = cut {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.state.status = "Cut to clipboard".into();
+            cx.notify();
+        }
     }
 
     fn copy_active_or_subject(&mut self, cx: &mut Context<Self>) {
@@ -460,31 +525,40 @@ impl PowerboxApp {
             cx.notify();
             return;
         }
-        let text = match self.active_input {
-            TextTarget::Search => Some(self.state.search_query.clone()),
-            TextTarget::ConnectUrl => Some(self.connect_url.clone()),
-            TextTarget::NewLabel => Some(self.new_label.clone()),
-            TextTarget::NewBlockPattern => Some(self.new_block_pattern.clone()),
-            TextTarget::ComposeTo => self.state.compose.as_ref().map(|c| c.to.clone()),
-            TextTarget::ComposeCc => self.state.compose.as_ref().map(|c| c.cc.clone()),
-            TextTarget::ComposeBcc => self.state.compose.as_ref().map(|c| c.bcc.clone()),
-            TextTarget::ComposeSubject => self.state.compose.as_ref().map(|c| c.subject.clone()),
-            TextTarget::ComposeBody => self.state.compose.as_ref().map(|c| c.body.clone()),
-            TextTarget::None => self
-                .state
-                .selected_conversation()
-                .map(|c| c.subject.clone()),
-        };
-        if let Some(t) = text
-            && !t.is_empty()
+        if let Some(buf) = self.active_text_str() {
+            let selected = self
+                .input_cursor
+                .selected_str(buf)
+                .map(ToString::to_string)
+                .unwrap_or_else(|| buf.to_string());
+            if !selected.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(selected));
+                self.state.status = "Copied to clipboard".into();
+                cx.notify();
+            }
+            return;
+        }
+        if let Some(subj) = self
+            .state
+            .selected_conversation()
+            .map(|c| c.subject.clone())
+            && !subj.is_empty()
         {
-            cx.write_to_clipboard(ClipboardItem::new_string(t));
-            self.state.status = "Copied to clipboard".into();
+            cx.write_to_clipboard(ClipboardItem::new_string(subj));
+            self.state.status = "Copied subject".into();
             cx.notify();
         }
     }
 
     fn select_all_active(&mut self, cx: &mut Context<Self>) {
+        if self.active_input != TextTarget::None {
+            let len = self.active_text_str().map(str::len).unwrap_or(0);
+            self.input_cursor.anchor = 0;
+            self.input_cursor.head = len;
+            self.input_cursor.dragging = false;
+            cx.notify();
+            return;
+        }
         if let Some(sel) = &mut self.selection {
             sel.anchor = 0;
             sel.head = sel.text.len();
@@ -492,15 +566,14 @@ impl PowerboxApp {
             cx.notify();
             return;
         }
-        if self.active_input == TextTarget::None
-            && let Some(latest) = self.state.selected_thread.last()
-        {
+        if let Some(latest) = self.state.selected_thread.last() {
             let clean = sanitize_display_text(&latest.body);
             let (main, _) = split_quoted_body(&clean);
-            let len = main.len();
+            let parsed = parse_email_body(&main);
+            let len = parsed.text.len();
             self.selection = Some(TextSelection {
                 block_id: format!("body-{}", latest.id),
-                text: main,
+                text: parsed.text,
                 anchor: 0,
                 head: len,
                 dragging: false,
@@ -593,7 +666,7 @@ impl PowerboxApp {
                 .as_ref()
                 .map(|c| c.show_cc_bcc)
                 .unwrap_or(false);
-            self.active_input = match self.active_input {
+            let next = match self.active_input {
                 TextTarget::ComposeTo => {
                     if show_cc {
                         TextTarget::ComposeCc
@@ -606,47 +679,80 @@ impl PowerboxApp {
                 TextTarget::ComposeSubject => TextTarget::ComposeBody,
                 other => other,
             };
+            self.focus_input(next);
             cx.notify();
             return;
         }
-        if event.keystroke.key == "backspace" {
-            let clear_all = event.keystroke.modifiers.platform;
-            if self.active_input == TextTarget::Search {
-                let mut q = self.state.search_query.clone();
-                if clear_all {
-                    q.clear();
-                } else {
-                    q.pop();
-                }
-                self.state.set_search_query(q);
-            } else if let Some(buf) = self.active_text_mut() {
-                if clear_all {
-                    buf.clear();
-                } else {
-                    buf.pop();
-                }
+        let mods = event.keystroke.modifiers;
+        match event.keystroke.key.as_str() {
+            "left" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_left(buf, mods.alt, mods.platform, mods.shift);
+                });
+                cx.notify();
+                return;
             }
-            cx.notify();
-            return;
-        }
-        if event.keystroke.key == "enter" && self.active_input == TextTarget::ComposeBody {
-            if let Some(c) = &mut self.state.compose {
-                c.body.push('\n');
+            "right" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_right(buf, mods.alt, mods.platform, mods.shift);
+                });
+                cx.notify();
+                return;
             }
-            cx.notify();
-            return;
+            "home" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_left(buf, false, true, mods.shift);
+                });
+                cx.notify();
+                return;
+            }
+            "end" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_right(buf, false, true, mods.shift);
+                });
+                cx.notify();
+                return;
+            }
+            "up" if self.active_input == TextTarget::ComposeBody => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_vertical(buf, true, mods.shift);
+                });
+                cx.notify();
+                return;
+            }
+            "down" if self.active_input == TextTarget::ComposeBody => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.move_vertical(buf, false, mods.shift);
+                });
+                cx.notify();
+                return;
+            }
+            "backspace" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.backspace(buf, mods.alt, mods.platform);
+                });
+                cx.notify();
+                return;
+            }
+            "delete" => {
+                self.edit_active_text(|buf, cursor| {
+                    cursor.delete_forward(buf, mods.alt);
+                });
+                cx.notify();
+                return;
+            }
+            "enter" if self.active_input == TextTarget::ComposeBody => {
+                self.edit_active_text(|buf, cursor| cursor.insert_str(buf, "\n"));
+                cx.notify();
+                return;
+            }
+            _ => {}
         }
-        if !event.keystroke.modifiers.platform
-            && !event.keystroke.modifiers.control
+        if !mods.platform
+            && !mods.control
             && let Some(ch) = event.keystroke.key_char.as_deref()
         {
-            if self.active_input == TextTarget::Search {
-                let mut q = self.state.search_query.clone();
-                q.push_str(ch);
-                self.state.set_search_query(q);
-            } else if let Some(buf) = self.active_text_mut() {
-                buf.push_str(ch);
-            }
+            self.edit_active_text(|buf, cursor| cursor.insert_str(buf, ch));
             cx.notify();
         }
     }
@@ -1501,7 +1607,7 @@ impl PowerboxApp {
                             .bg(if search_focused { p.surface } else { p.surface_2 })
                             .cursor_text()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_input = TextTarget::Search;
+                                this.focus_input(TextTarget::Search);
                                 cx.notify();
                             }))
                             .child(icon(
@@ -1518,19 +1624,19 @@ impl PowerboxApp {
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(px(13.0))
-                                    .text_color(if has_query { p.text } else { p.text_3 })
                                     .truncate()
-                                    .child(if has_query {
+                                    .child(self.render_editable_field(
+                                        "search-input-text",
+                                        TextTarget::Search,
+                                        &self.state.search_query,
                                         if search_focused {
-                                            format!("{}|", self.state.search_query)
+                                            "Search mail, from:, label:, is:unread…"
                                         } else {
-                                            self.state.search_query.clone()
-                                        }
-                                    } else if search_focused {
-                                        "Search mail, from:, label:, is:unread…".into()
-                                    } else {
-                                        "Search mail".into()
-                                    }),
+                                            "Search mail"
+                                        },
+                                        p,
+                                        cx,
+                                    )),
                             )
                             .child(if has_query {
                                 div()
@@ -2097,7 +2203,11 @@ impl PowerboxApp {
             .unwrap_or(&conv.sender);
         let sender = sanitize_display_text(sender_raw);
         let subject = sanitize_display_text(&conv.subject);
-        let snippet = sanitize_display_text(&conv.snippet);
+        let snippet = parse_email_body(&conv.snippet)
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let time_label = format_short_time(conv.created_at, now);
         let has_meta = multi_address || conv.assignee.is_some() || !conv.labels.is_empty();
 
@@ -2863,21 +2973,17 @@ impl PowerboxApp {
                                 .border_color(if label_focused { p.accent } else { p.border })
                                 .bg(p.surface_2)
                                 .text_size(px(12.0))
-                                .text_color(if self.new_label.is_empty() {
-                                    p.text_3
-                                } else {
-                                    p.text
-                                })
                                 .cursor_text()
-                                .child(if self.new_label.is_empty() && !label_focused {
-                                    "Add label + Enter".into()
-                                } else if label_focused {
-                                    format!("{}|", self.new_label)
-                                } else {
-                                    self.new_label.clone()
-                                })
+                                .child(self.render_editable_field(
+                                    "new-label-text",
+                                    TextTarget::NewLabel,
+                                    &self.new_label,
+                                    "Add label + Enter",
+                                    p,
+                                    cx,
+                                ))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.active_input = TextTarget::NewLabel;
+                                    this.focus_input(TextTarget::NewLabel);
                                     cx.notify();
                                 })),
                         ),
@@ -3153,8 +3259,13 @@ impl PowerboxApp {
         let sender_email = sanitize_display_text(&m.sender);
         let recipient = sanitize_display_text(&m.recipient);
         let clean_body = sanitize_display_text(&m.body);
-        let (main_body, quoted_body) = split_quoted_body(&clean_body);
-        let preview = main_body
+        let (main_raw, quoted_raw) = split_quoted_body(&clean_body);
+        let parsed_main = parse_email_body(&main_raw);
+        let parsed_quoted = quoted_raw.as_deref().map(parse_email_body);
+        let images_revealed = self.revealed_images.contains(&m.id);
+        let img_msg_id = m.id.clone();
+        let preview = parsed_main
+            .text
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty())
@@ -3409,7 +3520,7 @@ impl PowerboxApp {
                         )),
                 )
             })
-            // Selectable Body + Folded Quoted History (`•••`) + Attachments
+            // Rich Selectable Body + Remote-Image Privacy Shield + Clickable Links + Folded Quoted History (`•••`) + Attachments
             .child(
                 div()
                     .px(px(18.0))
@@ -3417,16 +3528,165 @@ impl PowerboxApp {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
-                    .child(self.render_selectable_text(
+                    .when(!parsed_main.blocked_images.is_empty(), |el| {
+                        let count = parsed_main.blocked_images.len();
+                        let imgs = parsed_main.blocked_images.clone();
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .px(px(12.0))
+                                .py(px(8.0))
+                                .rounded(px(10.0))
+                                .bg(p.side)
+                                .border_1()
+                                .border_color(p.border)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(8.0))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(7.0))
+                                                .child(icon("icons/image.svg", 13.5, p.accent_text))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.0))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(p.text_2)
+                                                        .child(format!(
+                                                            "{} remote {} blocked to protect your privacy",
+                                                            count,
+                                                            if count == 1 { "image" } else { "images" }
+                                                        )),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "toggle-imgs-{}",
+                                                    img_msg_id
+                                                )))
+                                                .px(px(8.0))
+                                                .py(px(3.0))
+                                                .rounded(px(7.0))
+                                                .bg(p.surface)
+                                                .border_1()
+                                                .border_color(p.border)
+                                                .hover(move |s| s.bg(p.hover))
+                                                .text_size(px(11.5))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(p.accent_text)
+                                                .cursor_pointer()
+                                                .child(if images_revealed {
+                                                    "Hide URLs"
+                                                } else {
+                                                    "Inspect URLs"
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if !this.revealed_images.remove(&img_msg_id) {
+                                                        this.revealed_images
+                                                            .insert(img_msg_id.clone());
+                                                    }
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                )
+                                .when(images_revealed, |box_el| {
+                                    box_el.children(imgs.into_iter().enumerate().map(|(ix, img)| {
+                                        let open_u = img.url.clone();
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "img-url-{}-{ix}",
+                                                m.id
+                                            )))
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(8.0))
+                                            .px(px(8.0))
+                                            .py(px(4.0))
+                                            .rounded(px(7.0))
+                                            .bg(p.surface)
+                                            .hover(move |s| s.bg(p.hover))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.handle_link_click(&open_u, cx);
+                                            }))
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.5))
+                                                    .text_color(p.text_2)
+                                                    .truncate()
+                                                    .child(if img.alt.is_empty() {
+                                                        img.url.clone()
+                                                    } else {
+                                                        format!("{} ({})", img.alt, img.domain)
+                                                    }),
+                                            )
+                                            .child(icon(
+                                                "icons/external-link.svg",
+                                                12.0,
+                                                p.accent_text,
+                                            ))
+                                    }))
+                                }),
+                        )
+                    })
+                    .child(self.render_rich_selectable_text(
                         body_block_id,
-                        main_body,
+                        &parsed_main,
                         14.0,
                         22.0,
                         p.text,
                         p,
                         cx,
                     ))
-                    .when_some(quoted_body, |el, quoted| {
+                    .when(!parsed_main.links.is_empty(), |el| {
+                        let links = parsed_main.links.clone();
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.0))
+                                .pt(px(4.0))
+                                .children(links.into_iter().enumerate().map(|(lix, link)| {
+                                    let target_url = link.url.clone();
+                                    let chip_icon = if link.is_mailto {
+                                        "icons/mail.svg"
+                                    } else {
+                                        "icons/external-link.svg"
+                                    };
+                                    div()
+                                        .id(SharedString::from(format!("link-{}-{lix}", m.id)))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.0))
+                                        .px(px(9.0))
+                                        .py(px(4.0))
+                                        .rounded(px(8.0))
+                                        .bg(p.soft)
+                                        .hover(move |s| s.bg(p.soft_strong))
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.accent_text)
+                                        .cursor_pointer()
+                                        .child(icon(chip_icon, 11.5, p.accent_text))
+                                        .child(sanitize_display_text(&link.domain))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.handle_link_click(&target_url, cx);
+                                        }))
+                                })),
+                        )
+                    })
+                    .when_some(parsed_quoted, |el, quoted| {
                         el.child(
                             div()
                                 .flex()
@@ -3458,9 +3718,9 @@ impl PowerboxApp {
                                             .pl(px(12.0))
                                             .border_l_2()
                                             .border_color(p.border_strong)
-                                            .child(self.render_selectable_text(
+                                            .child(self.render_rich_selectable_text(
                                                 quote_block_id.clone(),
-                                                quoted,
+                                                &quoted,
                                                 13.0,
                                                 20.0,
                                                 p.text_3,
@@ -3645,57 +3905,49 @@ impl PowerboxApp {
                     ),
             )
             // To field
-            .child(compose_input_row(
+            .child(self.render_compose_row(
                 "compose-to",
                 "To",
+                TextTarget::ComposeTo,
                 &draft.to,
                 "recipient@example.com",
                 to_focused,
                 p,
-                cx.listener(|this, _, _, cx| {
-                    this.active_input = TextTarget::ComposeTo;
-                    cx.notify();
-                }),
+                cx,
             ))
             // Optional Cc & Bcc rows
             .when(draft.show_cc_bcc, |el| {
-                el.child(compose_input_row(
+                el.child(self.render_compose_row(
                     "compose-cc",
                     "Cc",
+                    TextTarget::ComposeCc,
                     &draft.cc,
                     "cc@example.com",
                     cc_focused,
                     p,
-                    cx.listener(|this, _, _, cx| {
-                        this.active_input = TextTarget::ComposeCc;
-                        cx.notify();
-                    }),
+                    cx,
                 ))
-                .child(compose_input_row(
+                .child(self.render_compose_row(
                     "compose-bcc",
                     "Bcc",
+                    TextTarget::ComposeBcc,
                     &draft.bcc,
                     "bcc@example.com",
                     bcc_focused,
                     p,
-                    cx.listener(|this, _, _, cx| {
-                        this.active_input = TextTarget::ComposeBcc;
-                        cx.notify();
-                    }),
+                    cx,
                 ))
             })
             // Subject field
-            .child(compose_input_row(
+            .child(self.render_compose_row(
                 "compose-subject",
                 "Subject",
+                TextTarget::ComposeSubject,
                 &draft.subject,
                 "Subject",
                 subj_focused,
                 p,
-                cx.listener(|this, _, _, cx| {
-                    this.active_input = TextTarget::ComposeSubject;
-                    cx.notify();
-                }),
+                cx,
             ))
             // Body field
             .child(
@@ -3706,23 +3958,23 @@ impl PowerboxApp {
                     .py(px(14.0))
                     .text_size(px(14.0))
                     .line_height(px(21.0))
-                    .text_color(if draft.body.is_empty() {
-                        p.text_3
-                    } else {
-                        p.text
-                    })
                     .cursor_text()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.active_input = TextTarget::ComposeBody;
+                        this.focus_input(TextTarget::ComposeBody);
                         cx.notify();
                     }))
-                    .child(if draft.body.is_empty() && !body_focused {
-                        "Write your message…".into()
-                    } else if body_focused {
-                        format!("{}|", draft.body)
-                    } else {
-                        draft.body.clone()
-                    }),
+                    .child(self.render_editable_field(
+                        "compose-body-text",
+                        TextTarget::ComposeBody,
+                        &draft.body,
+                        if body_focused {
+                            "Write your message… (Enter for new line, ⌘↵ to send)"
+                        } else {
+                            "Write your message…"
+                        },
+                        p,
+                        cx,
+                    )),
             )
             // Send / Save Draft / Discard footer
             .child(
@@ -4288,26 +4540,17 @@ impl PowerboxApp {
                                                 })
                                                 .bg(p.surface_2)
                                                 .text_size(px(12.5))
-                                                .text_color(if self.new_block_pattern.is_empty() {
-                                                    p.text_3
-                                                } else {
-                                                    p.text
-                                                })
                                                 .cursor_text()
-                                                .child(
-                                                    if self.new_block_pattern.is_empty()
-                                                        && !block_focused
-                                                    {
-                                                        "sender@domain.com or @domain.com".into()
-                                                    } else if block_focused {
-                                                        format!("{}|", self.new_block_pattern)
-                                                    } else {
-                                                        self.new_block_pattern.clone()
-                                                    },
-                                                )
+                                                .child(self.render_editable_field(
+                                                    "block-pat-text",
+                                                    TextTarget::NewBlockPattern,
+                                                    &self.new_block_pattern,
+                                                    "sender@domain.com or @domain.com",
+                                                    p,
+                                                    cx,
+                                                ))
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.active_input =
-                                                        TextTarget::NewBlockPattern;
+                                                    this.focus_input(TextTarget::NewBlockPattern);
                                                     cx.notify();
                                                 })),
                                         )
@@ -4438,15 +4681,17 @@ impl PowerboxApp {
                                                 })
                                                 .bg(p.surface_2)
                                                 .text_size(px(13.0))
-                                                .text_color(p.text)
                                                 .cursor_text()
-                                                .child(if url_focused {
-                                                    format!("{}|", self.connect_url)
-                                                } else {
-                                                    self.connect_url.clone()
-                                                })
+                                                .child(self.render_editable_field(
+                                                    "connect-url-text",
+                                                    TextTarget::ConnectUrl,
+                                                    &self.connect_url,
+                                                    "https://app.powerbox.email",
+                                                    p,
+                                                    cx,
+                                                ))
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.active_input = TextTarget::ConnectUrl;
+                                                    this.focus_input(TextTarget::ConnectUrl);
                                                     cx.notify();
                                                 })),
                                         )
@@ -4737,38 +4982,289 @@ impl PowerboxApp {
             )
     }
 
+    fn handle_link_click(&mut self, raw_url: &str, cx: &mut Context<Self>) {
+        let Some(safe_url) = validate_safe_url(raw_url) else {
+            self.state.status = "Blocked unsafe link scheme".into();
+            cx.notify();
+            return;
+        };
+        if let Some(addr) = safe_url
+            .strip_prefix("mailto:")
+            .or_else(|| safe_url.strip_prefix("MAILTO:"))
+        {
+            let recipient = addr.split('?').next().unwrap_or(addr).trim().to_string();
+            self.in_settings = false;
+            self.state.open_compose();
+            if let Some(c) = &mut self.state.compose {
+                c.to = recipient;
+            }
+            self.focus_input(TextTarget::ComposeSubject);
+            cx.notify();
+            return;
+        }
+        self.pending_link = Some(safe_url);
+        cx.notify();
+    }
+
+    fn render_editable_field(
+        &self,
+        id: &'static str,
+        target: TextTarget,
+        value: &str,
+        placeholder: &'static str,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let focused = self.active_input == target;
+        let is_placeholder = value.is_empty() && !focused;
+        let (display, sel_range, caret_range) = if focused {
+            if value.is_empty() {
+                ("│".to_string(), None, Some(0.."│".len()))
+            } else {
+                self.input_cursor.render_focused(value)
+            }
+        } else if value.is_empty() {
+            (placeholder.to_string(), None, None)
+        } else {
+            (value.to_string(), None, None)
+        };
+
+        let mut highlights = Vec::new();
+        if let Some(r) = sel_range {
+            let mut sel_bg: Hsla = p.accent.into();
+            sel_bg.a = if p.dark { 0.42 } else { 0.24 };
+            highlights.push((
+                r,
+                HighlightStyle {
+                    background_color: Some(sel_bg),
+                    ..Default::default()
+                },
+            ));
+        }
+        if let Some(r) = caret_range {
+            let caret_fg: Hsla = p.accent.into();
+            highlights.push((
+                r,
+                HighlightStyle {
+                    color: Some(caret_fg),
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+            ));
+        }
+
+        let mut styled = StyledText::new(SharedString::from(display));
+        if !highlights.is_empty() {
+            styled = styled.with_highlights(merge_highlights(highlights));
+        }
+
+        let layout_down = styled.layout().clone();
+        let layout_move = styled.layout().clone();
+        let text_down = value.to_string();
+        let text_move = value.to_string();
+        let cursor_snap_down = self.input_cursor;
+        let cursor_snap_move = self.input_cursor;
+        let was_focused = focused;
+
+        div()
+            .id(id)
+            .w_full()
+            .text_color(if is_placeholder { p.text_3 } else { p.text })
+            .cursor_text()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.context_menu = None;
+                    this.open_select = None;
+                    this.selection = None;
+                    this.active_input = target;
+                    if text_down.is_empty() {
+                        this.input_cursor = InputCursor::default();
+                    } else {
+                        let raw_idx = match layout_down.index_for_position(event.position) {
+                            Ok(i) | Err(i) => i,
+                        };
+                        let idx = if was_focused {
+                            cursor_snap_down.display_idx_to_text_idx(&text_down, raw_idx)
+                        } else {
+                            clamp_char_boundary(&text_down, raw_idx)
+                        };
+                        if event.click_count >= 3 {
+                            this.input_cursor.select_all(&text_down);
+                        } else if event.click_count == 2 {
+                            let w = word_range_at(&text_down, idx);
+                            this.input_cursor = InputCursor {
+                                anchor: w.start,
+                                head: w.end,
+                                dragging: false,
+                            };
+                        } else {
+                            this.input_cursor = InputCursor {
+                                anchor: idx,
+                                head: idx,
+                                dragging: true,
+                            };
+                        }
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if this.active_input == target && this.input_cursor.dragging {
+                    let raw_idx = match layout_move.index_for_position(event.position) {
+                        Ok(i) | Err(i) => i,
+                    };
+                    let idx = cursor_snap_move.display_idx_to_text_idx(&text_move, raw_idx);
+                    if this.input_cursor.head != idx {
+                        this.input_cursor.head = idx;
+                        cx.notify();
+                    }
+                }
+            }))
+            .child(styled)
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn render_selectable_text(
+    fn render_compose_row(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        target: TextTarget,
+        value: &str,
+        placeholder: &'static str,
+        focused: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .px(px(16.0))
+            .py(px(8.5))
+            .border_b_1()
+            .border_color(if focused { p.accent } else { p.border })
+            .cursor_text()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.focus_input(target);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .w(px(54.0))
+                    .text_size(px(12.5))
+                    .text_color(p.text_3)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(13.0))
+                    .child(self.render_editable_field(
+                        match target {
+                            TextTarget::ComposeTo => "compose-to-text",
+                            TextTarget::ComposeCc => "compose-cc-text",
+                            TextTarget::ComposeBcc => "compose-bcc-text",
+                            TextTarget::ComposeSubject => "compose-subject-text",
+                            _ => "compose-field-text",
+                        },
+                        target,
+                        value,
+                        placeholder,
+                        p,
+                        cx,
+                    )),
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_rich_selectable_text(
         &self,
         block_id: String,
-        text: String,
+        parsed: &ParsedEmailBody,
         font_size: f32,
         line_height: f32,
         color: Rgba,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let mut styled = StyledText::new(SharedString::from(text.clone()));
+        let text = parsed.text.clone();
+        let mut layers: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+        for span in &parsed.spans {
+            if span.range.start >= span.range.end || span.range.end > text.len() {
+                continue;
+            }
+            let style = match &span.kind {
+                RichSpanKind::Bold => HighlightStyle {
+                    font_weight: Some(FontWeight::SEMIBOLD),
+                    ..Default::default()
+                },
+                RichSpanKind::Heading => HighlightStyle {
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+                RichSpanKind::Italic => HighlightStyle {
+                    font_style: Some(FontStyle::Italic),
+                    ..Default::default()
+                },
+                RichSpanKind::Code => {
+                    let bg: Hsla = p.surface_2.into();
+                    let fg: Hsla = p.accent_text.into();
+                    HighlightStyle {
+                        color: Some(fg),
+                        background_color: Some(bg),
+                        ..Default::default()
+                    }
+                }
+                RichSpanKind::Link { .. } => {
+                    let fg: Hsla = p.accent_text.into();
+                    HighlightStyle {
+                        color: Some(fg),
+                        underline: Some(UnderlineStyle {
+                            color: Some(fg),
+                            thickness: px(1.0),
+                            wavy: false,
+                        }),
+                        ..Default::default()
+                    }
+                }
+            };
+            layers.push((span.range.clone(), style));
+        }
+
         if let Some(sel) = &self.selection
             && sel.block_id == block_id
             && let Some(range) = sel.range()
         {
-            let mut sel_bg: gpui::Hsla = p.accent.into();
+            let mut sel_bg: Hsla = p.accent.into();
             sel_bg.a = if p.dark { 0.42 } else { 0.24 };
-            styled = styled.with_highlights(vec![(
+            layers.push((
                 range,
                 HighlightStyle {
                     background_color: Some(sel_bg),
                     ..Default::default()
                 },
-            )]);
+            ));
         }
+
+        let mut styled = StyledText::new(SharedString::from(text.clone()));
+        if !layers.is_empty() {
+            styled = styled.with_highlights(merge_highlights(layers));
+        }
+
         let layout_down = styled.layout().clone();
         let layout_move = styled.layout().clone();
+        let layout_up = styled.layout().clone();
         let id_down = block_id.clone();
         let id_move = block_id.clone();
+        let id_up = block_id.clone();
         let text_down = text.clone();
-        let text_move = text;
+        let text_move = text.clone();
+        let text_up = text;
+        let parsed_up = parsed.clone();
 
         div()
             .id(SharedString::from(format!("sel-{block_id}")))
@@ -4831,7 +5327,189 @@ impl PowerboxApp {
                     }
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseUpEvent, _, cx| {
+                    let was_click = this
+                        .selection
+                        .as_ref()
+                        .map(|s| s.block_id == id_up && s.range().is_none())
+                        .unwrap_or(false);
+                    if let Some(sel) = &mut this.selection
+                        && sel.dragging
+                    {
+                        sel.dragging = false;
+                    }
+                    if was_click {
+                        let raw_idx = match layout_up.index_for_position(event.position) {
+                            Ok(i) | Err(i) => i,
+                        };
+                        let idx = clamp_char_boundary(&text_up, raw_idx);
+                        if let Some(url) = parsed_up.link_at_index(idx) {
+                            let u = url.to_string();
+                            this.handle_link_click(&u, cx);
+                            return;
+                        }
+                    }
+                    cx.notify();
+                }),
+            )
             .child(styled)
+    }
+
+    fn render_link_confirm_modal(
+        &self,
+        url: &str,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let domain = extract_url_domain(url);
+        let url_open = url.to_string();
+        let url_copy = url.to_string();
+        let url_display = sanitize_display_text(url);
+        div()
+            .id("link-confirm-backdrop")
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x0b0b1280))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.pending_link = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("link-confirm-card")
+                    .w(px(460.0))
+                    .p(px(20.0))
+                    .rounded(px(16.0))
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.border_strong)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(icon("icons/external-link.svg", 16.0, p.accent_text))
+                            .child(
+                                div()
+                                    .text_size(px(15.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(p.text)
+                                    .child(format!("Open external link to {domain}?")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px(px(12.0))
+                            .py(px(9.0))
+                            .rounded(px(10.0))
+                            .bg(p.side)
+                            .border_1()
+                            .border_color(p.border)
+                            .text_size(px(12.0))
+                            .text_color(p.text_2)
+                            .child(url_display),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .id("link-confirm-cancel")
+                                    .px(px(12.0))
+                                    .py(px(7.0))
+                                    .rounded(px(9.0))
+                                    .bg(p.surface_2)
+                                    .hover(move |s| s.bg(p.hover))
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text_2)
+                                    .cursor_pointer()
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.pending_link = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("link-confirm-copy")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .px(px(12.0))
+                                    .py(px(7.0))
+                                    .rounded(px(9.0))
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .bg(p.surface)
+                                    .hover(move |s| s.bg(p.hover))
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text)
+                                    .cursor_pointer()
+                                    .child(icon("icons/copy.svg", 13.0, p.text_2))
+                                    .child("Copy URL")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.pending_link = None;
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            url_copy.clone(),
+                                        ));
+                                        this.state.status = "Copied link URL".into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("link-confirm-open")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .px(px(14.0))
+                                    .py(px(7.0))
+                                    .rounded(px(9.0))
+                                    .bg(p.accent)
+                                    .hover(move |s| s.bg(p.accent_hover))
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.on_accent)
+                                    .cursor_pointer()
+                                    .child(icon("icons/external-link.svg", 13.0, p.on_accent))
+                                    .child("Open in Browser")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.pending_link = None;
+                                        match validate_safe_url(&url_open)
+                                            .ok_or_else(|| "Blocked unsafe URL".to_string())
+                                            .and_then(|u| open_in_browser(&u))
+                                        {
+                                            Ok(()) => {
+                                                this.state.status =
+                                                    format!("Opened {domain} in browser");
+                                            }
+                                            Err(err) => {
+                                                this.state.status = err;
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
     }
 
     fn is_select_open(&self, which: OpenSelect) -> bool {
@@ -5644,48 +6322,54 @@ fn mode_pill(
         .on_click(on_click)
 }
 
-fn compose_input_row(
-    id: &'static str,
-    label: &'static str,
-    value: &str,
-    placeholder: &'static str,
-    focused: bool,
-    p: Palette,
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    let display = if value.is_empty() && !focused {
-        placeholder.to_string()
-    } else if focused {
-        format!("{value}|")
-    } else {
-        value.to_string()
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .px(px(16.0))
-        .py(px(8.5))
-        .border_b_1()
-        .border_color(if focused { p.accent } else { p.border })
-        .cursor_text()
-        .on_click(on_click)
-        .child(
-            div()
-                .w(px(54.0))
-                .text_size(px(12.5))
-                .text_color(p.text_3)
-                .child(label),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(13.0))
-                .text_color(if value.is_empty() { p.text_3 } else { p.text })
-                .child(display),
-        )
+/// Flattens potentially overlapping highlight layers into sorted, non-overlapping runs
+/// required by GPUI's `StyledText::with_highlights`.
+fn merge_highlights(layers: Vec<(Range<usize>, HighlightStyle)>) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut pts = Vec::with_capacity(layers.len() * 2);
+    for (r, _) in &layers {
+        if r.start < r.end {
+            pts.push(r.start);
+            pts.push(r.end);
+        }
+    }
+    pts.sort_unstable();
+    pts.dedup();
+    let mut out = Vec::new();
+    for pair in pts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if a >= b {
+            continue;
+        }
+        let mut combined = HighlightStyle::default();
+        let mut any = false;
+        for (r, st) in &layers {
+            if r.start <= a && b <= r.end {
+                any = true;
+                if st.color.is_some() {
+                    combined.color = st.color;
+                }
+                if st.font_weight.is_some() {
+                    combined.font_weight = st.font_weight;
+                }
+                if st.font_style.is_some() {
+                    combined.font_style = st.font_style;
+                }
+                if st.background_color.is_some() {
+                    combined.background_color = st.background_color;
+                }
+                if st.underline.is_some() {
+                    combined.underline = st.underline;
+                }
+                if st.strikethrough.is_some() {
+                    combined.strikethrough = st.strikethrough;
+                }
+            }
+        }
+        if any {
+            out.push((a..b, combined));
+        }
+    }
+    out
 }
 
 fn bulk_icon_btn(
@@ -5945,6 +6629,10 @@ impl Render for PowerboxApp {
             .context_menu
             .as_ref()
             .map(|menu| self.render_context_menu(menu, window, p, cx));
+        let link_overlay = self
+            .pending_link
+            .as_deref()
+            .map(|u| self.render_link_confirm_modal(u, p, cx));
 
         div()
             .relative()
@@ -5957,10 +6645,18 @@ impl Render for PowerboxApp {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    let mut changed = false;
                     if let Some(sel) = &mut this.selection
                         && sel.dragging
                     {
                         sel.dragging = false;
+                        changed = true;
+                    }
+                    if this.input_cursor.dragging {
+                        this.input_cursor.dragging = false;
+                        changed = true;
+                    }
+                    if changed {
                         cx.notify();
                     }
                 }),
@@ -6027,27 +6723,27 @@ impl Render for PowerboxApp {
             .on_action(cx.listener(|this, _: &OpenCompose, _, cx| {
                 this.in_settings = false;
                 this.state.open_compose();
-                this.active_input = TextTarget::ComposeTo;
+                this.focus_input(TextTarget::ComposeTo);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenReply, _, cx| {
                 this.in_settings = false;
                 this.state.open_reply_mode("reply");
-                this.active_input = TextTarget::ComposeBody;
+                this.focus_input(TextTarget::ComposeBody);
                 this.emit_presence();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ReplyAll, _, cx| {
                 this.in_settings = false;
                 this.state.open_reply_mode("replyAll");
-                this.active_input = TextTarget::ComposeBody;
+                this.focus_input(TextTarget::ComposeBody);
                 this.emit_presence();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ForwardThread, _, cx| {
                 this.in_settings = false;
                 this.state.open_reply_mode("forward");
-                this.active_input = TextTarget::ComposeTo;
+                this.focus_input(TextTarget::ComposeTo);
                 this.emit_presence();
                 cx.notify();
             }))
@@ -6060,6 +6756,7 @@ impl Render for PowerboxApp {
                 this.state.compose = None;
                 this.open_select = None;
                 this.context_menu = None;
+                this.pending_link = None;
                 this.selection = None;
                 this.show_shortcuts = false;
                 this.show_snooze = false;
@@ -6075,7 +6772,7 @@ impl Render for PowerboxApp {
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
                 this.in_settings = false;
-                this.active_input = TextTarget::Search;
+                this.focus_input(TextTarget::Search);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ClearSearch, _, cx| {
@@ -6103,7 +6800,7 @@ impl Render for PowerboxApp {
             }))
             .on_action(cx.listener(|this, _: &UndoAction, _, cx| {
                 if this.state.undo_pending_send() {
-                    this.active_input = TextTarget::ComposeBody;
+                    this.focus_input(TextTarget::ComposeBody);
                     cx.notify();
                 } else {
                     let ran = this.state.undo_last();
@@ -6126,11 +6823,11 @@ impl Render for PowerboxApp {
             .on_action(cx.listener(|this, _: &ToggleLabels, _, cx| {
                 this.show_labels = !this.show_labels;
                 this.show_snooze = false;
-                this.active_input = if this.show_labels {
-                    TextTarget::NewLabel
+                if this.show_labels {
+                    this.focus_input(TextTarget::NewLabel);
                 } else {
-                    TextTarget::None
-                };
+                    this.active_input = TextTarget::None;
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PasteText, _, cx| {
@@ -6138,6 +6835,9 @@ impl Render for PowerboxApp {
             }))
             .on_action(cx.listener(|this, _: &CopyText, _, cx| {
                 this.copy_active_or_subject(cx);
+            }))
+            .on_action(cx.listener(|this, _: &CutText, _, cx| {
+                this.cut_active_text(cx);
             }))
             .on_action(cx.listener(|this, _: &SelectAllText, _, cx| {
                 this.select_all_active(cx);
@@ -6167,6 +6867,7 @@ impl Render for PowerboxApp {
             .children(toast)
             .children(select_overlay)
             .children(context_overlay)
+            .children(link_overlay)
             .when(self.show_shortcuts, |el| {
                 el.child(self.render_shortcuts_modal(p, cx))
             })
