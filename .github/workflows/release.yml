@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  desktop-macos:
+    name: Build macOS Powerbox.app
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Bundle Powerbox.app
+        env:
+          POWERBOX_VERSION: ${{ github.ref_name }}
+        run: ./apps/desktop/scripts/bundle-macos.sh target/macos
+      - name: Archive release zip
+        run: |
+          cd target/macos
+          ditto -c -k --sequesterRsrc --keepParent Powerbox.app "Powerbox-macos-arm64-${GITHUB_REF_NAME}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: powerbox-macos-arm64
+          path: target/macos/Powerbox-macos-arm64-*.zip
+
+  npm-packages:
+    name: Verify & pack @powerbox/{cli,sdk,mcp}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.21.1
+          cache: npm
+      - run: npm ci
+      - run: npm test -w @powerbox/cli
+      - run: npm test -w @powerbox/sdk
+      - run: npm test -w @powerbox/mcp
+      - name: Pack publishable tarballs
+        run: |
+          mkdir -p dist-tarballs
+          npm pack -w @powerbox/cli --pack-destination dist-tarballs
+          npm pack -w @powerbox/sdk --pack-destination dist-tarballs
+          npm pack -w @powerbox/mcp --pack-destination dist-tarballs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: powerbox-npm-tarballs
+          path: dist-tarballs/*.tgz
