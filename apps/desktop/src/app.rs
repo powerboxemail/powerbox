@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use gpui::{
     actions, div, hsla, prelude::*, px, rgba, ClipboardItem, Context, FocusHandle, Focusable,
-    FontWeight, KeyBinding, KeyDownEvent, Rgba, SharedString, Window, WindowControlArea,
+    FontWeight, HighlightStyle, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, SharedString, StyledText, Window,
+    WindowControlArea,
 };
 use powerbox_core::auth::now_ms;
 use powerbox_core::models::{ConversationSummary, Message, OutboxKind, PresenceState};
@@ -10,6 +12,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::icons::{icon, logo_mark};
 use crate::runtime::{BackendCommand, BackendEvent, BackendHandle};
+use crate::selectable::{clamp_char_boundary, word_range_at, TextSelection};
 use crate::state::{
     open_local_path, split_quoted_body, AssignFilter, ComposeState, DesktopState, FolderTab,
     UiPrefs,
@@ -53,6 +56,7 @@ actions!(
         ToggleLabels,
         PasteText,
         CopyText,
+        SelectAllText,
         StartGoChord,
     ]
 );
@@ -89,6 +93,7 @@ pub fn bind_default_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-enter", SendCompose, None),
         KeyBinding::new("cmd-v", PasteText, None),
         KeyBinding::new("cmd-c", CopyText, None),
+        KeyBinding::new("cmd-a", SelectAllText, None),
         KeyBinding::new("/", FocusSearch, Some("MailView")),
         KeyBinding::new("cmd-k", FocusSearch, None),
         KeyBinding::new("cmd-r", SyncNow, None),
@@ -173,10 +178,46 @@ const SEARCH_TIPS: &[(&str, &str)] = &[
     ("in:all", "Every folder"),
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenSelect {
+    Scope,
+    Assignee,
+    ComposeFrom,
+    SettingsTheme,
+    SettingsUndoSend,
+}
+
+#[derive(Debug, Clone)]
+enum ContextTarget {
+    Conversation {
+        index: usize,
+        thread_id: String,
+        sender: String,
+        unread: bool,
+        starred: bool,
+        muted: bool,
+        assigned_to_me: bool,
+    },
+    Message {
+        message_id: String,
+        sender: String,
+        body: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct ContextMenuState {
+    position: Point<Pixels>,
+    target: ContextTarget,
+}
+
 pub struct PowerboxApp {
     pub state: DesktopState,
     focus_handle: FocusHandle,
     active_input: TextTarget,
+    selection: Option<TextSelection>,
+    open_select: Option<(OpenSelect, Point<Pixels>)>,
+    context_menu: Option<ContextMenuState>,
     theme: ThemeId,
     dark_mode: bool,
     sidebar_collapsed: bool,
@@ -245,6 +286,9 @@ impl PowerboxApp {
             state,
             focus_handle: cx.focus_handle(),
             active_input: TextTarget::None,
+            selection: None,
+            open_select: None,
+            context_menu: None,
             theme: ThemeId::from_key(&prefs.theme_key),
             dark_mode: prefs.dark_mode,
             sidebar_collapsed: prefs.sidebar_collapsed,
@@ -410,6 +454,12 @@ impl PowerboxApp {
     }
 
     fn copy_active_or_subject(&mut self, cx: &mut Context<Self>) {
+        if let Some(sel) = self.selection.as_ref().and_then(TextSelection::selected_str) {
+            cx.write_to_clipboard(ClipboardItem::new_string(sel.to_string()));
+            self.state.status = "Copied selected text".into();
+            cx.notify();
+            return;
+        }
         let text = match self.active_input {
             TextTarget::Search => Some(self.state.search_query.clone()),
             TextTarget::ConnectUrl => Some(self.connect_url.clone()),
@@ -430,6 +480,31 @@ impl PowerboxApp {
         {
             cx.write_to_clipboard(ClipboardItem::new_string(t));
             self.state.status = "Copied to clipboard".into();
+            cx.notify();
+        }
+    }
+
+    fn select_all_active(&mut self, cx: &mut Context<Self>) {
+        if let Some(sel) = &mut self.selection {
+            sel.anchor = 0;
+            sel.head = sel.text.len();
+            sel.dragging = false;
+            cx.notify();
+            return;
+        }
+        if self.active_input == TextTarget::None
+            && let Some(latest) = self.state.selected_thread.last()
+        {
+            let clean = sanitize_display_text(&latest.body);
+            let (main, _) = split_quoted_body(&clean);
+            let len = main.len();
+            self.selection = Some(TextSelection {
+                block_id: format!("body-{}", latest.id),
+                text: main,
+                anchor: 0,
+                head: len,
+                dragging: false,
+            });
             cx.notify();
         }
     }
@@ -589,7 +664,7 @@ impl PowerboxApp {
             .and_then(|u| url::Url::parse(u).ok())
             .and_then(|u| u.host_str().map(ToString::to_string));
 
-        let width = if collapsed { 72.0 } else { 256.0 };
+        let width = if collapsed { 84.0 } else { 256.0 };
 
         div()
             .flex()
@@ -600,16 +675,16 @@ impl PowerboxApp {
             .bg(p.side)
             .border_r_1()
             .border_color(p.border)
-            // Unified frameless macOS titlebar strip sitting beside the traffic lights (like T3 Code)
+            // Unified frameless macOS titlebar strip sitting cleanly beside the traffic lights
             .child(if collapsed {
                 div()
                     .window_control_area(WindowControlArea::Drag)
                     .flex()
                     .flex_col()
                     .items_center()
-                    .pt(px(44.0))
-                    .pb(px(8.0))
-                    .gap(px(8.0))
+                    .pt(px(46.0))
+                    .pb(px(10.0))
+                    .gap(px(10.0))
                     .child(logo_mark(22.0, p.logo))
                     .child(
                         div()
@@ -617,7 +692,7 @@ impl PowerboxApp {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(px(28.0))
+                            .size(px(30.0))
                             .rounded(px(8.0))
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.hover))
@@ -636,7 +711,7 @@ impl PowerboxApp {
                     .items_center()
                     .justify_between()
                     .h(px(48.0))
-                    .pl(px(78.0))
+                    .pl(px(76.0))
                     .pr(px(12.0))
                     .child(
                         div()
@@ -1373,19 +1448,17 @@ impl PowerboxApp {
                                         .child(format!("{folder_unread}")),
                                 )
                             })
-                            .when_some(scope_label, |el, scope| {
-                                el.child(
-                                    div()
-                                        .px(px(7.0))
-                                        .py(px(1.5))
-                                        .rounded_full()
-                                        .bg(p.surface_2)
-                                        .text_size(px(11.0))
-                                        .text_color(p.text_2)
-                                        .truncate()
-                                        .child(scope),
-                                )
-                            }),
+                            .child(
+                                select_trigger(
+                                    "scope-select-trigger",
+                                    scope_label.as_deref().unwrap_or("All inboxes"),
+                                    self.is_select_open(OpenSelect::Scope),
+                                    p,
+                                    cx.listener(|this, ev, _, cx| {
+                                        this.toggle_select(OpenSelect::Scope, ev, cx);
+                                    }),
+                                ),
+                            ),
                     )
                     .child(
                         div()
@@ -2007,6 +2080,15 @@ impl PowerboxApp {
         let checked = self.state.checked_threads.contains(&conv.thread_id);
         let check_tid = conv.thread_id.clone();
         let star_tid = conv.thread_id.clone();
+        let ctx_tid = conv.thread_id.clone();
+        let ctx_sender = conv.sender.clone();
+        let ctx_unread = conv.unread;
+        let ctx_muted = conv.muted;
+        let ctx_assigned_me = conv
+            .assignee
+            .as_deref()
+            .map(|a| a.eq_ignore_ascii_case(&self.state.actor_email))
+            .unwrap_or(false);
         let is_starred = conv.starred;
         let sender_raw = conv
             .sender_name
@@ -2042,9 +2124,33 @@ impl PowerboxApp {
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_input = TextTarget::None;
+                this.context_menu = None;
+                this.open_select = None;
+                this.selection = None;
                 let marked = this.state.open_conversation_and_read(index);
                 this.run_and_sync(marked, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_select = None;
+                    this.state.select_index(index);
+                    this.context_menu = Some(ContextMenuState {
+                        position: event.position,
+                        target: ContextTarget::Conversation {
+                            index,
+                            thread_id: ctx_tid.clone(),
+                            sender: ctx_sender.clone(),
+                            unread: ctx_unread,
+                            starred: is_starred,
+                            muted: ctx_muted,
+                            assigned_to_me: ctx_assigned_me,
+                        },
+                    });
+                    cx.notify();
+                }),
+            )
             // Checkbox + Avatar column
             .child(
                 div()
@@ -2299,11 +2405,11 @@ impl PowerboxApp {
         let is_trash = self.state.folder == FolderTab::Trash;
         let is_quarantine = self.state.folder == FolderTab::Quarantine;
         let is_snoozed = self.state.folder == FolderTab::Snoozed;
-        let assigned_to_me = conv
+        let assignee_label = conv
             .as_ref()
             .and_then(|c| c.assignee.as_deref())
-            .map(|a| a.eq_ignore_ascii_case(&self.state.actor_email))
-            .unwrap_or(false);
+            .map(|a| format!("@{}", a.split('@').next().unwrap_or(a)))
+            .unwrap_or_else(|| "Unassigned".into());
         let sender_to_block = conv.as_ref().map(|c| c.sender.clone()).unwrap_or_default();
 
         div()
@@ -2522,27 +2628,13 @@ impl PowerboxApp {
                                     }),
                                 ))
                                 .child(div().w(px(1.0)).h(px(18.0)).mx(px(3.0)).bg(p.border))
-                                .child(icon_toolbar_btn(
-                                    "act-assign",
-                                    if assigned_to_me {
-                                        "icons/user-check.svg"
-                                    } else {
-                                        "icons/user-plus.svg"
-                                    },
-                                    Some(if assigned_to_me {
-                                        "Assigned"
-                                    } else {
-                                        "Assign"
-                                    }),
-                                    assigned_to_me,
+                                .child(select_trigger(
+                                    "assignee-select-trigger",
+                                    &assignee_label,
+                                    self.is_select_open(OpenSelect::Assignee),
                                     p,
-                                    cx.listener(move |this, _, _, cx| {
-                                        let ran = if assigned_to_me {
-                                            this.state.unassign_selected()
-                                        } else {
-                                            this.state.assign_to_me()
-                                        };
-                                        this.run_and_sync(ran, cx);
+                                    cx.listener(|this, ev, _, cx| {
+                                        this.toggle_select(OpenSelect::Assignee, ev, cx);
                                     }),
                                 ))
                             }),
@@ -3047,6 +3139,11 @@ impl PowerboxApp {
         let msg_id = m.id.clone();
         let quote_id = m.id.clone();
         let hdr_id = m.id.clone();
+        let ctx_msg_id = m.id.clone();
+        let ctx_msg_sender = m.sender.clone();
+        let ctx_msg_body = sanitize_display_text(&m.body);
+        let body_block_id = format!("body-{}", m.id);
+        let quote_block_id = format!("quote-{}", m.id);
         let sender_raw = m
             .sender_name
             .as_deref()
@@ -3128,6 +3225,7 @@ impl PowerboxApp {
         }
 
         div()
+            .id(SharedString::from(format!("msg-card-{}", m.id)))
             .flex()
             .flex_col()
             .rounded(px(16.0))
@@ -3135,6 +3233,22 @@ impl PowerboxApp {
             .border_1()
             .border_color(p.border)
             .shadow_xs()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_select = None;
+                    this.context_menu = Some(ContextMenuState {
+                        position: event.position,
+                        target: ContextTarget::Message {
+                            message_id: ctx_msg_id.clone(),
+                            sender: ctx_msg_sender.clone(),
+                            body: ctx_msg_body.clone(),
+                        },
+                    });
+                    cx.notify();
+                }),
+            )
             .child(
                 div()
                     .id(SharedString::from(format!("msg-head-{}", m.id)))
@@ -3295,7 +3409,7 @@ impl PowerboxApp {
                         )),
                 )
             })
-            // Body + Folded Quoted History (`•••`) + Attachments
+            // Selectable Body + Folded Quoted History (`•••`) + Attachments
             .child(
                 div()
                     .px(px(18.0))
@@ -3303,13 +3417,15 @@ impl PowerboxApp {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .line_height(px(22.0))
-                            .text_color(p.text)
-                            .child(main_body),
-                    )
+                    .child(self.render_selectable_text(
+                        body_block_id,
+                        main_body,
+                        14.0,
+                        22.0,
+                        p.text,
+                        p,
+                        cx,
+                    ))
                     .when_some(quoted_body, |el, quoted| {
                         el.child(
                             div()
@@ -3342,10 +3458,15 @@ impl PowerboxApp {
                                             .pl(px(12.0))
                                             .border_l_2()
                                             .border_color(p.border_strong)
-                                            .text_size(px(13.0))
-                                            .line_height(px(20.0))
-                                            .text_color(p.text_3)
-                                            .child(quoted),
+                                            .child(self.render_selectable_text(
+                                                quote_block_id.clone(),
+                                                quoted,
+                                                13.0,
+                                                20.0,
+                                                p.text_3,
+                                                p,
+                                                cx,
+                                            )),
                                     )
                                 }),
                         )
@@ -3425,7 +3546,6 @@ impl PowerboxApp {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let can_cycle = self.state.addresses.iter().filter(|a| a.active).count() > 1;
         let to_focused = self.active_input == TextTarget::ComposeTo;
         let cc_focused = self.active_input == TextTarget::ComposeCc;
         let bcc_focused = self.active_input == TextTarget::ComposeBcc;
@@ -3464,31 +3584,15 @@ impl PowerboxApp {
                                     .text_color(p.text_3)
                                     .child("From"),
                             )
-                            .child(
-                                div()
-                                    .id("compose-from-cycle")
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(5.0))
-                                    .px(px(9.0))
-                                    .py(px(3.5))
-                                    .rounded_full()
-                                    .bg(p.surface)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.text)
-                                    .when(can_cycle, |el| el.cursor_pointer())
-                                    .child(sanitize_display_text(&draft.from))
-                                    .when(can_cycle, |el| {
-                                        el.child(icon("icons/chevrons-up-down.svg", 11.5, p.text_3))
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.cycle_compose_from();
-                                        cx.notify();
-                                    })),
-                            ),
+                            .child(select_trigger(
+                                "compose-from-select",
+                                &sanitize_display_text(&draft.from),
+                                self.is_select_open(OpenSelect::ComposeFrom),
+                                p,
+                                cx.listener(|this, ev, _, cx| {
+                                    this.toggle_select(OpenSelect::ComposeFrom, ev, cx);
+                                }),
+                            )),
                     )
                     .child(
                         div()
@@ -3914,12 +4018,30 @@ impl PowerboxApp {
                                                 .gap(px(8.0))
                                                 .child(
                                                     div()
-                                                        .text_size(px(13.0))
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(p.text)
-                                                        .child(format!(
-                                                            "Color theme · {}",
-                                                            self.theme.label()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(13.0))
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .text_color(p.text)
+                                                                .child("Color theme"),
+                                                        )
+                                                        .child(select_trigger(
+                                                            "settings-theme-select",
+                                                            self.theme.label(),
+                                                            self.is_select_open(
+                                                                OpenSelect::SettingsTheme,
+                                                            ),
+                                                            p,
+                                                            cx.listener(|this, ev, _, cx| {
+                                                                this.toggle_select(
+                                                                    OpenSelect::SettingsTheme,
+                                                                    ev,
+                                                                    cx,
+                                                                );
+                                                            }),
                                                         )),
                                                 )
                                                 .child(div().flex().flex_wrap().gap(px(8.0)).children(
@@ -3983,31 +4105,37 @@ impl PowerboxApp {
                                             p,
                                         )
                                         .child(
-                                            div().flex().gap(px(8.0)).children(
-                                                [(0u8, "Off"), (5u8, "5 seconds"), (10u8, "10 seconds")]
-                                                    .into_iter()
-                                                    .map(|(secs, label)| {
-                                                        let active_delay =
-                                                            self.undo_send_secs == secs;
-                                                        mode_pill(
-                                                            if secs == 0 {
-                                                                "undo-0"
-                                                            } else if secs == 5 {
-                                                                "undo-5"
-                                                            } else {
-                                                                "undo-10"
-                                                            },
-                                                            label,
-                                                            active_delay,
-                                                            p,
-                                                            cx.listener(move |this, _, _, cx| {
-                                                                this.undo_send_secs = secs;
-                                                                this.persist_ui_prefs();
-                                                                cx.notify();
-                                                            }),
-                                                        )
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(
+                                                    div()
+                                                        .text_size(px(13.0))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(p.text)
+                                                        .child("Cancellation window"),
+                                                )
+                                                .child(select_trigger(
+                                                    "settings-undo-select",
+                                                    match self.undo_send_secs {
+                                                        0 => "Off (send immediately)",
+                                                        5 => "5 seconds",
+                                                        10 => "10 seconds",
+                                                        _ => "5 seconds",
+                                                    },
+                                                    self.is_select_open(
+                                                        OpenSelect::SettingsUndoSend,
+                                                    ),
+                                                    p,
+                                                    cx.listener(|this, ev, _, cx| {
+                                                        this.toggle_select(
+                                                            OpenSelect::SettingsUndoSend,
+                                                            ev,
+                                                            cx,
+                                                        );
                                                     }),
-                                            ),
+                                                )),
                                         ),
                                     )
                                     .into_any_element(),
@@ -4608,6 +4736,842 @@ impl PowerboxApp {
                     ),
             )
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_selectable_text(
+        &self,
+        block_id: String,
+        text: String,
+        font_size: f32,
+        line_height: f32,
+        color: Rgba,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut styled = StyledText::new(SharedString::from(text.clone()));
+        if let Some(sel) = &self.selection
+            && sel.block_id == block_id
+            && let Some(range) = sel.range()
+        {
+            let mut sel_bg: gpui::Hsla = p.accent.into();
+            sel_bg.a = if p.dark { 0.42 } else { 0.24 };
+            styled = styled.with_highlights(vec![(
+                range,
+                HighlightStyle {
+                    background_color: Some(sel_bg),
+                    ..Default::default()
+                },
+            )]);
+        }
+        let layout_down = styled.layout().clone();
+        let layout_move = styled.layout().clone();
+        let id_down = block_id.clone();
+        let id_move = block_id.clone();
+        let text_down = text.clone();
+        let text_move = text;
+
+        div()
+            .id(SharedString::from(format!("sel-{block_id}")))
+            .w_full()
+            .text_size(px(font_size))
+            .line_height(px(line_height))
+            .text_color(color)
+            .cursor_text()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.context_menu = None;
+                    this.open_select = None;
+                    let raw_idx = match layout_down.index_for_position(event.position) {
+                        Ok(i) | Err(i) => i,
+                    };
+                    let idx = clamp_char_boundary(&text_down, raw_idx);
+                    if event.click_count >= 3 {
+                        this.selection = Some(TextSelection {
+                            block_id: id_down.clone(),
+                            text: text_down.clone(),
+                            anchor: 0,
+                            head: text_down.len(),
+                            dragging: false,
+                        });
+                    } else if event.click_count == 2 {
+                        let word = word_range_at(&text_down, idx);
+                        this.selection = Some(TextSelection {
+                            block_id: id_down.clone(),
+                            text: text_down.clone(),
+                            anchor: word.start,
+                            head: word.end,
+                            dragging: false,
+                        });
+                    } else {
+                        this.selection = Some(TextSelection {
+                            block_id: id_down.clone(),
+                            text: text_down.clone(),
+                            anchor: idx,
+                            head: idx,
+                            dragging: true,
+                        });
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if let Some(sel) = &mut this.selection
+                    && sel.dragging
+                    && sel.block_id == id_move
+                {
+                    let raw_idx = match layout_move.index_for_position(event.position) {
+                        Ok(i) | Err(i) => i,
+                    };
+                    let idx = clamp_char_boundary(&text_move, raw_idx);
+                    if sel.head != idx {
+                        sel.head = idx;
+                        cx.notify();
+                    }
+                }
+            }))
+            .child(styled)
+    }
+
+    fn is_select_open(&self, which: OpenSelect) -> bool {
+        matches!(self.open_select, Some((cur, _)) if cur == which)
+    }
+
+    fn toggle_select(
+        &mut self,
+        which: OpenSelect,
+        event: &gpui::ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_menu = None;
+        if self.is_select_open(which) {
+            self.open_select = None;
+        } else {
+            self.open_select = Some((which, event.position()));
+        }
+        cx.notify();
+    }
+
+    fn render_select_popover(
+        &self,
+        which: OpenSelect,
+        anchor: Point<Pixels>,
+        window: &Window,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let title = match which {
+            OpenSelect::Scope => "Filter inbox",
+            OpenSelect::Assignee => "Assign conversation",
+            OpenSelect::ComposeFrom => "Send from",
+            OpenSelect::SettingsTheme => "Color theme",
+            OpenSelect::SettingsUndoSend => "Undo send delay",
+        };
+        let vp = window.viewport_size();
+        let panel_w = 250.0_f32;
+        let panel_h = 260.0_f32;
+        let raw_x: f32 = anchor.x.into();
+        let raw_y: f32 = anchor.y.into();
+        let max_x: f32 = (f32::from(vp.width) - panel_w - 12.0).max(12.0);
+        let max_y: f32 = (f32::from(vp.height) - panel_h - 12.0).max(12.0);
+        let left = (raw_x - 24.0).clamp(12.0, max_x);
+        let top = (raw_y + 18.0).clamp(12.0, max_y);
+
+        let mut panel = div()
+            .id("select-popover-panel")
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(250.0))
+            .py(px(6.0))
+            .rounded(px(12.0))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border_strong)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .px(px(12.0))
+                    .py(px(4.0))
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_3)
+                    .child(title),
+            );
+
+        match which {
+            OpenSelect::Scope => {
+                let active_scope = self.state.scope.clone();
+                panel = panel.child(select_option_row(
+                    "opt-scope-all",
+                    "All inboxes",
+                    None,
+                    active_scope.is_none(),
+                    p,
+                    cx.listener(|this, _, _, cx| {
+                        this.open_select = None;
+                        this.state.set_scope(None);
+                        this.emit_presence();
+                        cx.notify();
+                    }),
+                ));
+                for d in &self.state.domains {
+                    let scope_val = format!("@{}", d.name);
+                    let selected = active_scope.as_deref() == Some(scope_val.as_str());
+                    let label = format!("All @{}", d.name);
+                    panel = panel.child(select_option_row(
+                        SharedString::from(format!("opt-scope-dom-{}", d.name)),
+                        label,
+                        None,
+                        selected,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_select = None;
+                            this.state.set_scope(Some(scope_val.clone()));
+                            this.emit_presence();
+                            cx.notify();
+                        }),
+                    ));
+                }
+                for addr in &self.state.addresses {
+                    let val = addr.address.clone();
+                    let selected = active_scope.as_deref() == Some(val.as_str());
+                    panel = panel.child(select_option_row(
+                        SharedString::from(format!("opt-scope-addr-{val}")),
+                        val.clone(),
+                        addr.display_name.clone(),
+                        selected,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_select = None;
+                            this.state.set_scope(Some(val.clone()));
+                            this.emit_presence();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            OpenSelect::Assignee => {
+                let current = self
+                    .state
+                    .selected_conversation()
+                    .and_then(|c| c.assignee.clone());
+                let me = self.state.actor_email.clone();
+                panel = panel
+                    .child(select_option_row(
+                        "opt-assign-none",
+                        "Unassigned",
+                        None,
+                        current.is_none(),
+                        p,
+                        cx.listener(|this, _, _, cx| {
+                            this.open_select = None;
+                            let ran = this.state.unassign_selected();
+                            this.run_and_sync(ran, cx);
+                        }),
+                    ))
+                    .child(select_option_row(
+                        "opt-assign-me",
+                        format!("{} (me)", me.split('@').next().unwrap_or("Me")),
+                        Some(me.clone()),
+                        current
+                            .as_deref()
+                            .map(|c| c.eq_ignore_ascii_case(&me))
+                            .unwrap_or(false),
+                        p,
+                        cx.listener(|this, _, _, cx| {
+                            this.open_select = None;
+                            let ran = this.state.assign_to_me();
+                            this.run_and_sync(ran, cx);
+                        }),
+                    ))
+                    .child(select_option_row(
+                        "opt-assign-priya",
+                        "Priya Patel",
+                        Some("priya@acme.dev".into()),
+                        current
+                            .as_deref()
+                            .map(|c| c.eq_ignore_ascii_case("priya@acme.dev"))
+                            .unwrap_or(false),
+                        p,
+                        cx.listener(|this, _, _, cx| {
+                            this.open_select = None;
+                            let ran = this
+                                .state
+                                .run_selected_action("assign", Some("priya@acme.dev".into()));
+                            this.run_and_sync(ran, cx);
+                        }),
+                    ));
+            }
+            OpenSelect::ComposeFrom => {
+                let current_from = self
+                    .state
+                    .compose
+                    .as_ref()
+                    .map(|c| c.from.clone())
+                    .unwrap_or_default();
+                for addr in self.state.addresses.iter().filter(|a| a.active) {
+                    let val = addr.address.clone();
+                    let selected = current_from.eq_ignore_ascii_case(&val);
+                    panel = panel.child(select_option_row(
+                        SharedString::from(format!("opt-from-{val}")),
+                        val.clone(),
+                        addr.display_name.clone(),
+                        selected,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_select = None;
+                            if let Some(c) = &mut this.state.compose {
+                                c.from = val.clone();
+                            }
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            OpenSelect::SettingsTheme => {
+                for t in ThemeId::ALL {
+                    panel = panel.child(select_option_row(
+                        SharedString::from(format!("opt-theme-{}", t.key())),
+                        t.label(),
+                        None,
+                        self.theme == t,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_select = None;
+                            this.theme = t;
+                            this.persist_ui_prefs();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            OpenSelect::SettingsUndoSend => {
+                for (secs, label) in [
+                    (0u8, "Off (send immediately)"),
+                    (5u8, "5 seconds"),
+                    (10u8, "10 seconds"),
+                ] {
+                    panel = panel.child(select_option_row(
+                        SharedString::from(format!("opt-undo-{secs}")),
+                        label,
+                        None,
+                        self.undo_send_secs == secs,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_select = None;
+                            this.undo_send_secs = secs;
+                            this.persist_ui_prefs();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+        }
+
+        div()
+            .id("select-popover-backdrop")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.open_select = None;
+                    cx.notify();
+                }),
+            )
+            .child(panel)
+    }
+
+    fn render_context_menu(
+        &self,
+        menu: &ContextMenuState,
+        window: &Window,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let vp = window.viewport_size();
+        let menu_w = 236.0_f32;
+        let menu_h = 370.0_f32;
+        let raw_x: f32 = menu.position.x.into();
+        let raw_y: f32 = menu.position.y.into();
+        let max_x: f32 = (f32::from(vp.width) - menu_w - 12.0).max(12.0);
+        let max_y: f32 = (f32::from(vp.height) - menu_h - 12.0).max(12.0);
+        let left = raw_x.clamp(12.0, max_x);
+        let top = raw_y.clamp(12.0, max_y);
+
+        let mut card = div()
+            .id("context-menu-card")
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(menu_w))
+            .py(px(6.0))
+            .rounded(px(12.0))
+            .bg(p.surface)
+            .border_1()
+            .border_color(p.border_strong)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+        match &menu.target {
+            ContextTarget::Conversation {
+                index,
+                thread_id,
+                sender,
+                unread,
+                starred,
+                muted,
+                assigned_to_me,
+            } => {
+                let idx = *index;
+                let sender_block = sender.clone();
+                let is_unread = *unread;
+                let is_starred = *starred;
+                let is_muted = *muted;
+                let is_assigned = *assigned_to_me;
+                let _ = thread_id;
+                let is_trash = self.state.folder == FolderTab::Trash;
+                let is_quarantine = self.state.folder == FolderTab::Quarantine;
+
+                if is_trash {
+                    card = card
+                        .child(ctx_menu_row(
+                            "ctx-restore",
+                            "icons/rotate-ccw.svg",
+                            "Restore to Inbox",
+                            None,
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.run_selected_action("restore", None);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-del-forever",
+                            "icons/trash.svg",
+                            "Delete forever",
+                            None,
+                            true,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.confirm_delete_forever = true;
+                                cx.notify();
+                            }),
+                        ));
+                } else if is_quarantine {
+                    card = card
+                        .child(ctx_menu_row(
+                            "ctx-not-spam",
+                            "icons/rotate-ccw.svg",
+                            "Not spam (move to Inbox)",
+                            None,
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.run_selected_action("notSpam", None);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-del-q",
+                            "icons/trash.svg",
+                            "Delete forever",
+                            None,
+                            true,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.confirm_delete_forever = true;
+                                cx.notify();
+                            }),
+                        ));
+                } else {
+                    card = card
+                        .child(ctx_menu_row(
+                            "ctx-reply",
+                            "icons/reply.svg",
+                            "Reply",
+                            Some("r"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.state.open_reply_mode("reply");
+                                this.active_input = TextTarget::ComposeBody;
+                                this.emit_presence();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-reply-all",
+                            "icons/reply-all.svg",
+                            "Reply all",
+                            Some("⇧R"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.state.open_reply_mode("replyAll");
+                                this.active_input = TextTarget::ComposeBody;
+                                this.emit_presence();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-forward",
+                            "icons/forward.svg",
+                            "Forward",
+                            Some("f"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.state.open_reply_mode("forward");
+                                this.active_input = TextTarget::ComposeTo;
+                                this.emit_presence();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(div().h(px(1.0)).my(px(4.0)).mx(px(8.0)).bg(p.border))
+                        .child(ctx_menu_row(
+                            "ctx-archive",
+                            "icons/archive.svg",
+                            if self.state.folder == FolderTab::Archive {
+                                "Move to Inbox"
+                            } else {
+                                "Archive"
+                            },
+                            Some("e"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let act = if this.state.folder == FolderTab::Archive {
+                                    "inbox"
+                                } else {
+                                    "archive"
+                                };
+                                let ran = this.state.run_selected_action(act, None);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-unread",
+                            if is_unread {
+                                "icons/mail-open.svg"
+                            } else {
+                                "icons/mail.svg"
+                            },
+                            if is_unread {
+                                "Mark as read"
+                            } else {
+                                "Mark as unread"
+                            },
+                            Some("u"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.toggle_unread();
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-star",
+                            if is_starred {
+                                "icons/star-filled.svg"
+                            } else {
+                                "icons/star.svg"
+                            },
+                            if is_starred { "Remove star" } else { "Add star" },
+                            Some("s"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.toggle_star();
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-snooze",
+                            "icons/clock.svg",
+                            "Snooze…",
+                            Some("h"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.show_snooze = true;
+                                this.show_labels = false;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-labels",
+                            "icons/tag.svg",
+                            "Labels…",
+                            Some("l"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                this.show_labels = true;
+                                this.show_snooze = false;
+                                this.active_input = TextTarget::NewLabel;
+                                cx.notify();
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-mute",
+                            "icons/bell-off.svg",
+                            if is_muted { "Unmute" } else { "Mute" },
+                            Some("m"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.toggle_mute();
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-assign",
+                            if is_assigned {
+                                "icons/user-check.svg"
+                            } else {
+                                "icons/user-plus.svg"
+                            },
+                            if is_assigned {
+                                "Unassign"
+                            } else {
+                                "Assign to me"
+                            },
+                            Some("a"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = if is_assigned {
+                                    this.state.unassign_selected()
+                                } else {
+                                    this.state.assign_to_me()
+                                };
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(div().h(px(1.0)).my(px(4.0)).mx(px(8.0)).bg(p.border))
+                        .child(ctx_menu_row(
+                            "ctx-spam",
+                            "icons/shield-alert.svg",
+                            "Report spam",
+                            Some("!"),
+                            false,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.run_selected_action("spam", None);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-block",
+                            "icons/ban.svg",
+                            "Block sender",
+                            None,
+                            true,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                let ran = this.state.block_sender_pattern(&sender_block);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ))
+                        .child(ctx_menu_row(
+                            "ctx-trash",
+                            "icons/trash.svg",
+                            "Move to Trash",
+                            Some("⌫"),
+                            true,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                this.context_menu = None;
+                                this.state.select_index(idx);
+                                let ran = this.state.run_selected_action("trash", None);
+                                this.run_and_sync(ran, cx);
+                            }),
+                        ));
+                }
+            }
+            ContextTarget::Message {
+                message_id,
+                sender,
+                body,
+            } => {
+                let selected_copy = self
+                    .selection
+                    .as_ref()
+                    .and_then(TextSelection::selected_str)
+                    .map(ToString::to_string);
+                let body_copy = body.clone();
+                let sender_copy = sender.clone();
+                let sender_block = sender.clone();
+                let hdr_id = message_id.clone();
+
+                if let Some(sel_text) = selected_copy {
+                    card = card.child(ctx_menu_row(
+                        "ctx-copy-sel",
+                        "icons/copy.svg",
+                        "Copy selection",
+                        Some("⌘C"),
+                        false,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.context_menu = None;
+                            cx.write_to_clipboard(ClipboardItem::new_string(sel_text.clone()));
+                            this.state.status = "Copied selected text".into();
+                            cx.notify();
+                        }),
+                    ));
+                }
+                card = card
+                    .child(ctx_menu_row(
+                        "ctx-copy-body",
+                        "icons/copy.svg",
+                        "Copy message text",
+                        None,
+                        false,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.context_menu = None;
+                            cx.write_to_clipboard(ClipboardItem::new_string(body_copy.clone()));
+                            this.state.status = "Copied message text".into();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(ctx_menu_row(
+                        "ctx-copy-sender",
+                        "icons/mail.svg",
+                        "Copy sender email",
+                        None,
+                        false,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.context_menu = None;
+                            cx.write_to_clipboard(ClipboardItem::new_string(sender_copy.clone()));
+                            this.state.status = "Copied sender email".into();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(div().h(px(1.0)).my(px(4.0)).mx(px(8.0)).bg(p.border))
+                    .child(ctx_menu_row(
+                        "ctx-msg-reply",
+                        "icons/reply.svg",
+                        "Reply",
+                        Some("r"),
+                        false,
+                        p,
+                        cx.listener(|this, _, _, cx| {
+                            this.context_menu = None;
+                            this.state.open_reply_mode("reply");
+                            this.active_input = TextTarget::ComposeBody;
+                            this.emit_presence();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(ctx_menu_row(
+                        "ctx-msg-fwd",
+                        "icons/forward.svg",
+                        "Forward",
+                        Some("f"),
+                        false,
+                        p,
+                        cx.listener(|this, _, _, cx| {
+                            this.context_menu = None;
+                            this.state.open_reply_mode("forward");
+                            this.active_input = TextTarget::ComposeTo;
+                            this.emit_presence();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(ctx_menu_row(
+                        "ctx-msg-hdrs",
+                        "icons/code.svg",
+                        "Toggle message details",
+                        None,
+                        false,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.context_menu = None;
+                            this.state.toggle_headers_expanded(&hdr_id);
+                            cx.notify();
+                        }),
+                    ))
+                    .child(div().h(px(1.0)).my(px(4.0)).mx(px(8.0)).bg(p.border))
+                    .child(ctx_menu_row(
+                        "ctx-msg-block",
+                        "icons/ban.svg",
+                        "Block sender",
+                        None,
+                        true,
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.context_menu = None;
+                            let ran = this.state.block_sender_pattern(&sender_block);
+                            this.run_and_sync(ran, cx);
+                        }),
+                    ));
+            }
+        }
+
+        div()
+            .id("context-menu-backdrop")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.context_menu = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.context_menu = None;
+                    cx.notify();
+                }),
+            )
+            .child(card)
+    }
 }
 
 const SHORTCUT_ROWS: &[(&str, &str)] = &[
@@ -4803,6 +5767,139 @@ fn icon_toolbar_btn(
         .on_click(on_click)
 }
 
+fn select_trigger(
+    id: &'static str,
+    label: &str,
+    open: bool,
+    p: Palette,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .h(px(28.0))
+        .px(px(9.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(if open { p.accent } else { p.border })
+        .bg(if open { p.soft } else { p.surface })
+        .hover(move |s| s.bg(if open { p.soft } else { p.hover }))
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if open { p.accent_text } else { p.text })
+        .cursor_pointer()
+        .child(label.to_string())
+        .child(icon(
+            "icons/chevron-down.svg",
+            12.0,
+            if open { p.accent_text } else { p.text_3 },
+        ))
+        .on_click(on_click)
+}
+
+fn select_option_row(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<String>,
+    sub: Option<String>,
+    selected: bool,
+    p: Palette,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .mx(px(5.0))
+        .px(px(9.0))
+        .py(px(7.0))
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .bg(if selected { p.soft } else { p.surface })
+        .hover(move |s| s.bg(if selected { p.soft } else { p.hover }))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(if selected { p.accent_text } else { p.text })
+                        .truncate()
+                        .child(label.into()),
+                )
+                .when_some(sub, |el, s| {
+                    el.child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_3)
+                            .truncate()
+                            .child(s),
+                    )
+                }),
+        )
+        .when(selected, |el| {
+            el.child(icon("icons/check.svg", 13.0, p.accent_text))
+        })
+        .on_click(on_click)
+}
+
+fn ctx_menu_row(
+    id: &'static str,
+    icon_name: &'static str,
+    label: &'static str,
+    shortcut: Option<&'static str>,
+    danger: bool,
+    p: Palette,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let fg = if danger { p.danger } else { p.text };
+    let icon_fg = if danger { p.danger } else { p.text_2 };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .mx(px(5.0))
+        .px(px(9.0))
+        .py(px(6.5))
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.hover))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(9.0))
+                .child(icon(icon_name, 14.0, icon_fg))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg)
+                        .child(label),
+                ),
+        )
+        .when_some(shortcut, |el, key| {
+            el.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(p.text_3)
+                    .child(key),
+            )
+        })
+        .on_click(on_click)
+}
+
 fn secondary_action_btn(
     id: &'static str,
     icon_name: &'static str,
@@ -4838,9 +5935,16 @@ impl Focusable for PowerboxApp {
 }
 
 impl Render for PowerboxApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::resolve(self.theme, self.dark_mode);
         let toast = self.render_toast(p, cx);
+        let select_overlay = self
+            .open_select
+            .map(|(which, anchor)| self.render_select_popover(which, anchor, window, p, cx));
+        let context_overlay = self
+            .context_menu
+            .as_ref()
+            .map(|menu| self.render_context_menu(menu, window, p, cx));
 
         div()
             .relative()
@@ -4850,6 +5954,17 @@ impl Render for PowerboxApp {
                 "TextInput"
             })
             .track_focus(&self.focus_handle)
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if let Some(sel) = &mut this.selection
+                        && sel.dragging
+                    {
+                        sel.dragging = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_action(cx.listener(|this, _: &NextThread, _, cx| {
                 this.state.select_next();
@@ -4943,6 +6058,9 @@ impl Render for PowerboxApp {
             }))
             .on_action(cx.listener(|this, _: &CloseCompose, _, cx| {
                 this.state.compose = None;
+                this.open_select = None;
+                this.context_menu = None;
+                this.selection = None;
                 this.show_shortcuts = false;
                 this.show_snooze = false;
                 this.show_labels = false;
@@ -5021,6 +6139,9 @@ impl Render for PowerboxApp {
             .on_action(cx.listener(|this, _: &CopyText, _, cx| {
                 this.copy_active_or_subject(cx);
             }))
+            .on_action(cx.listener(|this, _: &SelectAllText, _, cx| {
+                this.select_all_active(cx);
+            }))
             .on_action(cx.listener(|this, _: &StartGoChord, _, cx| {
                 this.go_chord_active = true;
                 this.state.status = "Go to: i Inbox · s Starred · t Sent · d Drafts · q Quarantine · a Archive · , Settings".into();
@@ -5044,6 +6165,8 @@ impl Render for PowerboxApp {
                     .into_any_element()
             })
             .children(toast)
+            .children(select_overlay)
+            .children(context_overlay)
             .when(self.show_shortcuts, |el| {
                 el.child(self.render_shortcuts_modal(p, cx))
             })
