@@ -185,6 +185,8 @@ pub struct FolderCounts {
     pub snoozed: usize,
     pub drafts: usize,
     pub outbox: usize,
+    pub quarantine: usize,
+    pub trash: usize,
     pub by_address: std::collections::HashMap<String, usize>,
 }
 
@@ -429,6 +431,55 @@ impl MailStore {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_blocked_senders(&self) -> Result<Vec<String>, PowerboxError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT pattern FROM blocked_senders ORDER BY pattern")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn save_local_draft(
+        &self,
+        draft: &DraftSummary,
+        full_json: &str,
+    ) -> Result<(), PowerboxError> {
+        self.conn.execute(
+            "INSERT INTO drafts (id, from_addr, to_addr, subject, snippet, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+                from_addr = excluded.from_addr,
+                to_addr = excluded.to_addr,
+                subject = excluded.subject,
+                snippet = excluded.snippet,
+                updated_at = excluded.updated_at",
+            params![
+                draft.id,
+                draft.from,
+                draft.to,
+                draft.subject,
+                draft.snippet,
+                draft.updated_at
+            ],
+        )?;
+        self.set_pref(&format!("draft_full:{}", draft.id), full_json)?;
+        Ok(())
+    }
+
+    pub fn get_local_draft_full(&self, id: &str) -> Result<Option<String>, PowerboxError> {
+        self.get_pref(&format!("draft_full:{id}"))
+    }
+
+    pub fn delete_local_draft(&self, id: &str) -> Result<(), PowerboxError> {
+        self.conn
+            .execute("DELETE FROM drafts WHERE id = ?", params![id])?;
+        self.conn.execute(
+            "DELETE FROM client_prefs WHERE key = ?",
+            params![format!("draft_full:{id}")],
+        )?;
         Ok(())
     }
 
@@ -792,6 +843,77 @@ impl MailStore {
                     }
                 }
             }
+            "spam" => {
+                for k in &keys {
+                    changed += tx.execute(
+                        &format!(
+                            "UPDATE messages SET prior_folder = folder, folder = 'quarantine', snoozed_until = NULL
+                             WHERE {col} = ? AND folder NOT IN ('quarantine', 'outbox')"
+                        ),
+                        params![k],
+                    )?;
+                    tx.execute(
+                        &format!(
+                            "INSERT OR IGNORE INTO message_labels (message_id, label)
+                             SELECT id, 'spam' FROM messages WHERE {col} = ?"
+                        ),
+                        params![k],
+                    )?;
+                }
+            }
+            "notSpam" => {
+                for k in &keys {
+                    changed += tx.execute(
+                        &format!(
+                            "UPDATE messages SET folder = 'inbox', prior_folder = NULL
+                             WHERE {col} = ? AND folder = 'quarantine'"
+                        ),
+                        params![k],
+                    )?;
+                    tx.execute(
+                        &format!(
+                            "DELETE FROM message_labels WHERE label = 'spam'
+                             AND message_id IN (SELECT id FROM messages WHERE {col} = ?)"
+                        ),
+                        params![k],
+                    )?;
+                }
+            }
+            "block" => {
+                if let Some(pattern) = input.pattern.as_deref() {
+                    let clean = pattern.trim().to_ascii_lowercase();
+                    if !clean.is_empty() {
+                        changed += tx.execute(
+                            "INSERT OR IGNORE INTO blocked_senders (pattern) VALUES (?)",
+                            params![clean],
+                        )?;
+                        if input.existing.unwrap_or(true) {
+                            let sql = if clean.starts_with('@') {
+                                "UPDATE messages SET prior_folder = folder, folder = 'trash', unread = 0
+                                 WHERE lower(sender) LIKE ? AND folder NOT IN ('trash', 'outbox')"
+                            } else {
+                                "UPDATE messages SET prior_folder = folder, folder = 'trash', unread = 0
+                                 WHERE lower(sender) = ? AND folder NOT IN ('trash', 'outbox')"
+                            };
+                            let arg = if clean.starts_with('@') {
+                                format!("%{clean}")
+                            } else {
+                                clean
+                            };
+                            changed += tx.execute(sql, params![arg])?;
+                        }
+                    }
+                }
+            }
+            "unblock" => {
+                if let Some(pattern) = input.pattern.as_deref() {
+                    let clean = pattern.trim().to_ascii_lowercase();
+                    changed += tx.execute(
+                        "DELETE FROM blocked_senders WHERE pattern = ?",
+                        params![clean],
+                    )?;
+                }
+            }
             _ => {
                 let _ = actor_email;
             }
@@ -1120,6 +1242,28 @@ impl MailStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    pub fn list_outbox_items(&self) -> Result<Vec<OutboxItem>, PowerboxError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, idempotency_key, kind, payload_json, attempts, last_error, created_at, next_attempt_at
+             FROM outbox
+             ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let kind_str: String = r.get(2)?;
+            Ok(OutboxItem {
+                id: r.get(0)?,
+                idempotency_key: r.get(1)?,
+                kind: outbox_kind_from_str(&kind_str),
+                payload_json: r.get(3)?,
+                attempts: r.get(4)?,
+                last_error: r.get(5)?,
+                created_at: r.get(6)?,
+                next_attempt_at: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub fn outbox_len(&self) -> Result<usize, PowerboxError> {
         let count: i64 = self
             .conn
@@ -1128,17 +1272,36 @@ impl MailStore {
     }
 
     pub fn folder_counts(&self) -> Result<FolderCounts, PowerboxError> {
-        let (inbox_unread, starred, snoozed, drafts, outbox): (i64, i64, i64, i64, i64) =
-            self.conn.query_row(
-                "SELECT
-                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'inbox' AND unread = 1),
-                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE starred = 1 AND folder NOT IN ('trash', 'quarantine')),
-                    (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'snoozed'),
-                    (SELECT COUNT(*) FROM drafts),
-                    (SELECT COUNT(*) FROM outbox)",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )?;
+        let (inbox_unread, starred, snoozed, drafts, outbox, quarantine, trash): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = self.conn.query_row(
+            "SELECT
+                (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'inbox' AND unread = 1),
+                (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE starred = 1 AND folder NOT IN ('trash', 'quarantine')),
+                (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'snoozed'),
+                (SELECT COUNT(*) FROM drafts),
+                (SELECT COUNT(*) FROM outbox),
+                (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'quarantine'),
+                (SELECT COUNT(DISTINCT thread_id) FROM messages WHERE folder = 'trash')",
+            [],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )?;
         let mut by_address = std::collections::HashMap::new();
         let mut stmt = self.conn.prepare(
             "SELECT lower(address), COUNT(DISTINCT thread_id)
@@ -1157,6 +1320,8 @@ impl MailStore {
             snoozed: snoozed as usize,
             drafts: drafts as usize,
             outbox: outbox as usize,
+            quarantine: quarantine as usize,
+            trash: trash as usize,
             by_address,
         })
     }
