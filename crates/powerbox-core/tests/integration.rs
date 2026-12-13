@@ -667,3 +667,148 @@ fn store_fts5_operators_outbox_retry_and_attachment_cache() {
     store.put_cached_attachment(&cached).unwrap();
     assert_eq!(store.get_cached_attachment("m1:0").unwrap(), Some(cached));
 }
+
+/// Real cross-stack E2E test against a live compiled `@powerbox/web` Cloudflare Worker.
+/// Run via:
+/// `POWERBOX_LIVE_URL=... POWERBOX_LIVE_CODE=... POWERBOX_LIVE_VERIFIER=... POWERBOX_LIVE_REDIRECT=... cargo test -p powerbox-core --test integration real_worker_e2e -- --ignored --nocapture`
+#[ignore]
+#[tokio::test]
+async fn real_worker_e2e() {
+    let url = std::env::var("POWERBOX_LIVE_URL").expect("POWERBOX_LIVE_URL");
+    let code = std::env::var("POWERBOX_LIVE_CODE").expect("POWERBOX_LIVE_CODE");
+    let verifier = std::env::var("POWERBOX_LIVE_VERIFIER").expect("POWERBOX_LIVE_VERIFIER");
+    let redirect = std::env::var("POWERBOX_LIVE_REDIRECT").expect("POWERBOX_LIVE_REDIRECT");
+    let client_id = std::env::var("POWERBOX_LIVE_CLIENT_ID").unwrap_or_else(|_| "powerbox-macos".into());
+
+    let client = PowerboxClient::new(&url, &client_id).expect("valid server url");
+    let tokens = client
+        .exchange_code(&code, &redirect, &verifier)
+        .await
+        .expect("PKCE code exchange against real Worker");
+    assert!(!tokens.access_token.is_empty());
+    assert!(!tokens.refresh_token.is_empty());
+    println!("[e2e] PKCE token exchange OK (expires_in={})", tokens.expires_in);
+
+    let store = Arc::new(Mutex::new(MailStore::open_in_memory().unwrap()));
+    let engine = SyncEngine::new(store.clone(), client.clone());
+
+    let boot = engine
+        .bootstrap()
+        .await
+        .expect("SyncEngine::bootstrap() against real Worker");
+    println!(
+        "[e2e] bootstrap OK: cursor={}, messages={}, drafts={}",
+        boot.cursor, boot.messages_synced, boot.drafts_synced
+    );
+    assert!(boot.messages_synced >= 2, "expected seeded messages");
+
+    // Verify FTS5 search on synced Worker messages.
+    let convs = {
+        let s = store.lock().unwrap();
+        let all = s.list_conversations(&ConversationQuery::folder("inbox")).unwrap();
+        assert!(all.len() >= 2, "expected >=2 inbox conversations, got {}", all.len());
+        let search = s
+            .list_conversations(&ConversationQuery {
+                folder: "inbox".into(),
+                query: "482913".into(),
+                ..ConversationQuery::folder("inbox")
+            })
+            .unwrap();
+        assert_eq!(search.len(), 1, "FTS5 should find OTP message");
+        all
+    };
+
+    // Idempotent mutation via /api/v1/actions + delta sync via /api/v1/sync.
+    let tid = convs[0].thread_id.clone();
+    let act_in = ActInput {
+        action: "star".into(),
+        threads: Some(vec![tid.clone()]),
+        ids: None,
+        until: None,
+        label: None,
+        pattern: None,
+        existing: None,
+        assignee: None,
+    };
+    let idem_key = format!("e2e-star-{tid}");
+    let r1 = client
+        .act(&act_in, &idem_key)
+        .await
+        .expect("POST /api/v1/actions star");
+    let r2 = client
+        .act(&act_in, &idem_key)
+        .await
+        .expect("idempotent replay POST /api/v1/actions star");
+    assert_eq!(r1.changed, r2.changed);
+    println!("[e2e] idempotent action star OK (changed={}, seq={:?})", r1.changed, r1.seq);
+
+    let delta = engine
+        .sync_once()
+        .await
+        .expect("SyncEngine::sync_once() delta against real Worker");
+    println!(
+        "[e2e] delta sync OK: cursor={}, changes_applied={}, did_reset={}",
+        delta.cursor, delta.changes_applied, delta.did_reset
+    );
+    assert!(delta.cursor >= boot.cursor);
+
+    // Draft create + save via /api/v1/drafts + sync_once.
+    let created = client
+        .draft_op(
+            &json!({
+                "op": "new",
+                "from": "hello@example.com",
+                "to": "alice@outside.test",
+                "subject": "Real Worker E2E Draft"
+            }),
+            "e2e-draft-new-1",
+        )
+        .await
+        .expect("POST /api/v1/drafts new");
+    let draft_id = created["draft"]["id"].as_str().expect("draft.id").to_string();
+    let draft_ver = created["draft"]["version"].as_i64().unwrap_or(1);
+    let _saved = client
+        .draft_op(
+            &json!({
+                "op": "save",
+                "id": draft_id,
+                "from": "hello@example.com",
+                "to": "alice@outside.test",
+                "cc": "",
+                "bcc": "",
+                "subject": "Real Worker E2E Draft",
+                "html": "<p>Saved from Rust powerbox-core!</p>",
+                "version": draft_ver
+            }),
+            "e2e-draft-save-1",
+        )
+        .await
+        .expect("POST /api/v1/drafts save");
+    let drafts_page = client.drafts().await.expect("GET /api/v1/drafts");
+    assert!(drafts_page.items.iter().any(|d| d.id == draft_id));
+    println!("[e2e] draft create+save+list OK (id={draft_id})");
+
+    // Live WebSocket connection to Durable Object LiveHub (/api/v1/live).
+    let mut live = LiveSession::connect(client.base_url(), &tokens.access_token)
+        .await
+        .expect("WebSocket /api/v1/live connect to real Worker LiveHub");
+    live.send_presence(Some(&tid), PresenceState::Viewing)
+        .await
+        .expect("send presence frame on /api/v1/live");
+    println!("[e2e] WebSocket /api/v1/live + presence OK");
+
+    // Device list + Refresh token rotation + Revoke.
+    let devices = client.list_devices().await.expect("GET /api/v1/devices");
+    assert!(!devices.is_empty());
+    let refreshed = client
+        .refresh_tokens()
+        .await
+        .expect("POST /api/v1/auth/token refresh_token");
+    assert_ne!(refreshed.refresh_token, tokens.refresh_token);
+    let revoked = client
+        .revoke_token(&refreshed.refresh_token)
+        .await
+        .expect("POST /api/v1/auth/revoke");
+    assert!(revoked);
+    println!("[e2e] devices ({}) + refresh rotation + revoke OK", devices.len());
+}
