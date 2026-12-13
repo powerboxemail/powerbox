@@ -11,7 +11,8 @@ export function scopeR2Key(workspaceId: string, key: string): string {
   if (
     !key ||
     key.startsWith('/') ||
-    key.includes('\0') ||
+    key.includes('\\') ||
+    /[\x00-\x1f\x7f]/.test(key) ||
     key.split('/').some((seg) => seg === '..' || seg === '.')
   ) {
     throw new Error('Unsafe R2 object key.')
@@ -28,39 +29,37 @@ export function prefixedR2(bucket: R2Bucket, workspaceId: string): R2Bucket {
     throw new Error('Invalid workspace ID for R2 isolation.')
   const prefix = `tenants/${workspaceId}/`
   const scope = (key: string) => scopeR2Key(workspaceId, key)
-  const strip = <T extends { key: string }>(obj: T | null): T | null =>
+  // R2 objects are native: their fields are prototype getters that must run
+  // with the real object as `this`. Spreading drops them, and a Proxy that
+  // passes itself as the receiver fails with "Illegal invocation". So read
+  // every field from the target and only rewrite `key`.
+  const unscope = <T extends object>(obj: T | null): T | null =>
     obj
-      ? {
-          ...obj,
-          key: obj.key.startsWith(prefix) ? obj.key.slice(prefix.length) : obj.key,
-        }
+      ? new Proxy(obj, {
+          get(target, prop) {
+            if (prop === 'key') {
+              const key = (target as { key: string }).key
+              return key.startsWith(prefix) ? key.slice(prefix.length) : key
+            }
+            const value = Reflect.get(target, prop, target)
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
       : null
 
   return {
     async head(key: string) {
-      return strip(await bucket.head(scope(key)))
+      return unscope(await bucket.head(scope(key)))
     },
     async get(key: string, options?: R2GetOptions) {
-      const obj = await bucket.get(scope(key), options)
-      if (!obj) return null
-      // Preserve R2ObjectBody prototype methods (text, json, arrayBuffer, body).
-      return new Proxy(obj, {
-        get(target, prop, receiver) {
-          if (prop === 'key')
-            return target.key.startsWith(prefix)
-              ? target.key.slice(prefix.length)
-              : target.key
-          const value = Reflect.get(target, prop, receiver)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
-      })
+      return unscope(await bucket.get(scope(key), options))
     },
     async put(
       key: string,
       value: Parameters<R2Bucket['put']>[1],
       options?: R2PutOptions,
     ) {
-      return strip(await bucket.put(scope(key), value, options))
+      return unscope(await bucket.put(scope(key), value, options))
     },
     async delete(keys: string | string[]) {
       const scoped = Array.isArray(keys) ? keys.map(scope) : scope(keys)
@@ -71,7 +70,7 @@ export function prefixedR2(bucket: R2Bucket, workspaceId: string): R2Bucket {
       const listed = await bucket.list({ ...options, prefix: subPrefix })
       return {
         ...listed,
-        objects: listed.objects.map((o) => strip(o)!),
+        objects: listed.objects.map((o) => unscope(o)!),
         delimitedPrefixes: listed.delimitedPrefixes.map((p) =>
           p.startsWith(prefix) ? p.slice(prefix.length) : p,
         ),

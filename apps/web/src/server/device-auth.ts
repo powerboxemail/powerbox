@@ -1,4 +1,5 @@
 import type { Store } from '@powerbox/storage'
+import edition from '#edition'
 import { Problem, type Settings } from './access'
 import type { Actor } from './edition'
 
@@ -15,7 +16,9 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 async function sha256Bytes(value: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(value)))
+  return new Uint8Array(
+    await crypto.subtle.digest('SHA-256', enc.encode(value)),
+  )
 }
 
 export async function sha256Hex(value: string): Promise<string> {
@@ -50,7 +53,9 @@ export function validRedirectUri(uri: string): boolean {
     if (u.protocol === 'powerbox:') return true
     if (
       u.protocol === 'http:' &&
-      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')
+      (u.hostname === '127.0.0.1' ||
+        u.hostname === 'localhost' ||
+        u.hostname === '[::1]')
     )
       return true
     return false
@@ -126,7 +131,10 @@ export async function exchangeAuthCode(
   )
   if (!row || row.used_at !== null || row.expires_at <= now)
     throw new Problem(400, 'Authorization code is invalid or expired.')
-  if (row.client_id !== input.clientId || row.redirect_uri !== input.redirectUri)
+  if (
+    row.client_id !== input.clientId ||
+    row.redirect_uri !== input.redirectUri
+  )
     throw new Problem(400, 'Authorization code mismatch.')
   const computed = await pkceChallenge(input.codeVerifier)
   if (!sameString(computed, row.code_challenge))
@@ -185,6 +193,7 @@ export async function refreshDeviceToken(
   db: Store,
   input: { refreshToken: string; clientId: string },
   now = Date.now(),
+  env?: Settings,
 ) {
   const hash = await sha256Hex(input.refreshToken)
   const [row] = await db.all<TokenRow>(
@@ -193,6 +202,17 @@ export async function refreshDeviceToken(
   )
   if (!row || row.revoked_at !== null || row.client_id !== input.clientId)
     throw new Problem(401, 'Refresh token is invalid or revoked.')
+  if (env) {
+    if (edition.member) {
+      const member = await edition.member(row.user_email, env)
+      if (!member) throw new Problem(403, 'Workspace access denied.')
+    } else if (
+      env.OWNER_EMAIL &&
+      row.user_email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()
+    ) {
+      throw new Problem(403, 'Workspace access denied.')
+    }
+  }
   const accessToken = randomToken('pbd_')
   const refreshToken = randomToken('pbr_')
   const expiresAt = now + ACCESS_TTL_MS
@@ -240,23 +260,34 @@ export async function verifyBearerToken(
   )
   if (!row || row.revoked_at !== null || row.expires_at <= now)
     throw new Problem(401, 'Device token is invalid or expired.')
-  if (
-    env.OWNER_EMAIL &&
-    row.user_email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()
-  )
-    throw new Problem(403, 'Workspace access denied.')
+  let actor: Actor
+  if (edition.member) {
+    const member = await edition.member(row.user_email, env)
+    if (!member) throw new Problem(403, 'Workspace access denied.')
+    actor = {
+      ...member,
+      id: member.id ?? row.id,
+    }
+  } else {
+    if (
+      env.OWNER_EMAIL &&
+      row.user_email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()
+    )
+      throw new Problem(403, 'Workspace access denied.')
+    actor = {
+      email: row.user_email,
+      admin: true,
+      send: true,
+      id: row.id,
+    }
+  }
   if (!row.last_used_at || now - row.last_used_at >= TOUCH_INTERVAL_MS)
     await db.run(
       'UPDATE device_tokens SET last_used_at=? WHERE id=?',
       now,
       row.id,
     )
-  return {
-    email: row.user_email,
-    admin: true,
-    send: true,
-    id: row.id,
-  }
+  return actor
 }
 
 /** Revokes a device by token string (public OAuth revocation) or by device ID. */

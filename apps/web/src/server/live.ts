@@ -43,9 +43,15 @@ export function connectLive(request: Request, env: Settings, actor?: Actor) {
   const hub = hubOf(env)
   if (!hub)
     return new Response('Live updates are off on this Worker.', { status: 404 })
-  if (!actor) return hub.fetch(request)
   const headers = new Headers(request.headers)
-  headers.set('x-powerbox-actor-email', actor.email)
-  if (actor.name) headers.set('x-powerbox-actor-name', actor.name)
-  return hub.fetch(new Request(request.url, { method: request.method, headers }))
+  // Always strip client-supplied actor headers so presence identity cannot be spoofed.
+  headers.delete('x-powerbox-actor-email')
+  headers.delete('x-powerbox-actor-name')
+  if (actor) {
+    headers.set('x-powerbox-actor-email', actor.email)
+    if (actor.name) headers.set('x-powerbox-actor-name', actor.name)
+  }
+  return hub.fetch(
+    new Request(request.url, { method: request.method, headers }),
+  )
 }

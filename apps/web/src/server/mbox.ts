@@ -52,8 +52,18 @@ function mboxFromDate(ms: number): string {
   const d = new Date(ms)
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ]
   const day = String(d.getUTCDate()).padStart(2, ' ')
   const hh = String(d.getUTCHours()).padStart(2, '0')
@@ -68,7 +78,9 @@ export async function buildSentEml(
   row: ExportRow,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const sent = row.content_key
-    ? ((await (await env.MAIL.get(row.content_key))
+    ? ((await (
+        await env.MAIL.get(row.content_key)
+      )
         ?.json()
         .catch(() => null)) as SentContent | null | undefined)
     : null
@@ -115,7 +127,9 @@ export async function buildSentEml(
       ].join('\r\n')
 
   if (!attachments.length) {
-    return enc.encode(headers.join('\r\n') + '\r\n' + bodyPart + '\r\n') as Uint8Array<ArrayBuffer>
+    return enc.encode(
+      headers.join('\r\n') + '\r\n' + bodyPart + '\r\n',
+    ) as Uint8Array<ArrayBuffer>
   }
 
   const parts: string[] = [
@@ -172,11 +186,20 @@ export function unescapeMboxrd(raw: string): string {
  * messages. Recognizes standard mbox `From <addr> <date>` separator lines.
  */
 export function splitMbox(input: Uint8Array): Uint8Array[] {
-  const text = dec.decode(input).replace(/\r\n/g, '\n')
+  const text = dec
+    .decode(input)
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
   if (!text.trim()) return []
   const lines = text.split('\n')
+  const isStrictFrom = (line: string) =>
+    /^From \S+ (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2} \d{2}:\d{2}:\d{2}(?: [+-]\d{4}| [A-Z]{2,5})? \d{4}$/.test(
+      line,
+    )
   const isSeparator = (line: string) =>
-    /^From \S+ .+\d{4}$/.test(line) || /^From \S+ \w{3} \w{3}\s+\d+ /.test(line)
+    isStrictFrom(line) ||
+    /^From \S+ .+\d{4}$/.test(line) ||
+    /^From \S+ \w{3} \w{3}\s+\d+ /.test(line)
   if (!isSeparator(lines[0])) {
     return [enc.encode(text.replace(/\n/g, '\r\n'))]
   }
@@ -184,10 +207,14 @@ export function splitMbox(input: Uint8Array): Uint8Array[] {
   let current: string[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (isSeparator(line) && (i === 0 || lines[i - 1] === '')) {
+    if (
+      (isSeparator(line) && (i === 0 || lines[i - 1] === '')) ||
+      (i > 0 && isStrictFrom(line))
+    ) {
       if (current.length) {
         const body = unescapeMboxrd(current.join('\n')).replace(/\n+$/, '')
-        if (body.trim()) messages.push(enc.encode(body.replace(/\n/g, '\r\n') + '\r\n'))
+        if (body.trim())
+          messages.push(enc.encode(body.replace(/\n/g, '\r\n') + '\r\n'))
         current = []
       }
       continue
@@ -196,7 +223,8 @@ export function splitMbox(input: Uint8Array): Uint8Array[] {
   }
   if (current.length) {
     const body = unescapeMboxrd(current.join('\n')).replace(/\n+$/, '')
-    if (body.trim()) messages.push(enc.encode(body.replace(/\n/g, '\r\n') + '\r\n'))
+    if (body.trim())
+      messages.push(enc.encode(body.replace(/\n/g, '\r\n') + '\r\n'))
   }
   return messages
 }
@@ -287,7 +315,10 @@ export async function importMail(
   if (fallbackAddress) {
     const dom = fallbackAddress.split('@')[1] ?? ''
     if (!domains.has(dom))
-      throw new Problem(400, `Connect ${dom || 'that domain'} before importing into ${fallbackAddress}.`)
+      throw new Problem(
+        400,
+        `Connect ${dom || 'that domain'} before importing into ${fallbackAddress}.`,
+      )
   }
 
   const rawList =
