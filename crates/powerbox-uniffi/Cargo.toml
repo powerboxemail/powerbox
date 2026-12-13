@@ -1,0 +1,22 @@
+[package]
+name = "powerbox-uniffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "UniFFI bridge exposing powerbox-core (SQLite + FTS5 + Sync + Outbox + PKCE) to Swift (iOS) and Kotlin (Android)"
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+name = "powerbox_uniffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+powerbox-core = { path = "../powerbox-core" }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+uniffi = { version = "0.29", features = ["cli"] }
