@@ -5,6 +5,20 @@ import { Problem, type Settings } from './access'
 import { accountForAddress, transportFor } from './accounts'
 import { ACTIONS, SETTABLE, act, blockedSenders } from './actions'
 import {
+  assertApiKeyAddress,
+  assertApiKeyMode,
+  assertApiKeyRecipients,
+  consumeApiKeySendQuota,
+  createApiKey,
+  isApiKeyToken,
+  listApiKeys,
+  listAuditLog,
+  recordAuditLog,
+  revokeApiKey,
+  verifyApiKey,
+  type ApiKeyRecord,
+} from './api-keys'
+import {
   bearerOf,
   createAuthCode,
   exchangeAuthCode,
@@ -24,7 +38,15 @@ import {
 import type { Actor } from './edition'
 import { storageUsed } from './limits'
 import { announce, connectLive, tabOf } from './live'
+import { handleMcpRpc } from './mcp-http'
 import { latestSeq, syncDelta } from './sync'
+import {
+  WEBHOOK_EVENTS,
+  createWebhook,
+  deleteWebhook,
+  dispatchWebhookEvent,
+  listWebhooks,
+} from './webhooks'
 
 const MAX_BODY_BYTES = 1_200_000
 
@@ -59,9 +81,15 @@ async function resolveActor(
   request: Request,
   env: Settings,
   db: Store,
-): Promise<{ actor: Actor; bearer: boolean }> {
+): Promise<{ actor: Actor; bearer: boolean; apiKey?: ApiKeyRecord }> {
   const token = bearerOf(request)
-  if (token) return { actor: await verifyBearerToken(db, token, env), bearer: true }
+  if (token) {
+    if (isApiKeyToken(token)) {
+      const verified = await verifyApiKey(db, token)
+      return { actor: verified.actor, bearer: true, apiKey: verified.key }
+    }
+    return { actor: await verifyBearerToken(db, token, env), bearer: true }
+  }
   if (request.method !== 'GET' && request.headers.get('origin') !== env.BETTER_AUTH_URL)
     throw new Problem(403, 'Origin mismatch.')
   return { actor: await edition.identity(request, env), bearer: false }
@@ -244,8 +272,138 @@ export async function v1Api(
     return Response.json({ ok: true, revoked })
   }
 
-  // Everything else requires either a Bearer device token or a browser session.
-  const { actor, bearer } = await resolveActor(request, env, db)
+  // Everything else requires either a Bearer device token, a scoped API key, or a browser session.
+  const { actor, bearer, apiKey } = await resolveActor(request, env, db)
+
+  // Hosted Remote Streamable HTTP MCP Server (Wave 4).
+  if (path === '/api/v1/mcp' && method === 'POST') {
+    const rpc = (await readJsonBody(request)) as Record<string, unknown>
+    return Response.json(await handleMcpRpc(rpc, { env, db, actor, apiKey }))
+  }
+
+  // Scoped API Key management (human admin/session only — never manageable by an API key).
+  if (path === '/api/v1/keys' && method === 'GET') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to list API keys.')
+    return Response.json({ items: await listApiKeys(db) })
+  }
+
+  if (path === '/api/v1/keys' && method === 'POST') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to create API keys.')
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        mode: z.enum(['read-only', 'draft-only', 'send-guarded']),
+        addresses: z.array(z.string().trim().email()).max(50).optional(),
+        recipientAllowlist: z.array(z.string().trim().min(2).max(254)).max(100).optional(),
+        maxSendsPerDay: z.number().int().min(1).max(100_000).optional(),
+      })
+      .parse(await readJsonBody(request))
+    const created = await createApiKey(db, actor, input)
+    await recordAuditLog(db, {
+      actor: actor.email,
+      action: 'api_key.create',
+      target: created.key.id,
+      status: 'ok',
+      detail: `${created.key.name} (${created.key.mode})`,
+    })
+    return Response.json(created, { status: 201 })
+  }
+
+  if (path.startsWith('/api/v1/keys/') && method === 'DELETE') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to revoke API keys.')
+    const id = z.uuid().parse(path.slice('/api/v1/keys/'.length))
+    const revoked = await revokeApiKey(db, id)
+    if (revoked) {
+      await recordAuditLog(db, {
+        actor: actor.email,
+        action: 'api_key.revoke',
+        target: id,
+        status: 'ok',
+      })
+    }
+    return Response.json({ ok: true, revoked })
+  }
+
+  if (path === '/api/v1/audit' && method === 'GET') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to view audit logs.')
+    const limit = Number(url.searchParams.get('limit') ?? '100') || 100
+    return Response.json({ items: await listAuditLog(db, limit) })
+  }
+
+  // Signed Webhook management (Wave 4).
+  if (path === '/api/v1/webhooks' && method === 'GET') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to list webhooks.')
+    return Response.json({ items: await listWebhooks(db) })
+  }
+
+  if (path === '/api/v1/webhooks' && method === 'POST') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to create webhooks.')
+    const input = z
+      .object({
+        url: z.string().trim().min(1).max(2000),
+        events: z
+          .array(z.enum(WEBHOOK_EVENTS as [string, ...string[]]))
+          .min(1)
+          .max(10),
+        addressFilter: z.string().trim().email().optional(),
+        domainFilter: z.string().trim().min(2).max(253).optional(),
+      })
+      .parse(await readJsonBody(request))
+    const created = await createWebhook(db, actor.email, {
+      url: input.url,
+      events: input.events as ('mail.received' | 'mail.sent' | 'mail.bounced')[],
+      addressFilter: input.addressFilter,
+      domainFilter: input.domainFilter,
+    })
+    return Response.json(created, { status: 201 })
+  }
+
+  if (path.startsWith('/api/v1/webhooks/') && method === 'DELETE') {
+    if (apiKey || !actor.admin) throw new Problem(403, 'Admin session required to delete webhooks.')
+    const id = z.uuid().parse(path.slice('/api/v1/webhooks/'.length))
+    const deleted = await deleteWebhook(db, id)
+    return Response.json({ ok: true, deleted })
+  }
+
+  if (path.startsWith('/api/v1/threads/') && method === 'GET') {
+    assertApiKeyMode(apiKey, 'read')
+    const threadId = decodeURIComponent(path.slice('/api/v1/threads/'.length))
+    const params: (string | number)[] = [threadId]
+    let scopeSql = ''
+    if (apiKey?.addresses?.length) {
+      scopeSql = `AND lower(address) IN (${apiKey.addresses.map(() => '?').join(',')})`
+      params.push(...apiKey.addresses)
+    }
+    const rows = await db.all<{
+      id: string
+      thread_id: string
+      address: string
+      folder: string
+      sender: string
+      sender_name: string | null
+      recipient: string
+      subject: string
+      body: string
+      created_at: number
+      unread: number
+      starred: number
+      attachments: string
+    }>(
+      `SELECT id, thread_id, address, folder, sender, sender_name, recipient, subject, body, created_at, unread, starred, attachments
+       FROM messages WHERE thread_id = ? ${scopeSql} ORDER BY created_at ASC`,
+      ...params,
+    )
+    if (!rows.length) throw new Problem(404, 'Thread not found.')
+    return Response.json({
+      threadId,
+      items: rows.map((m) => ({
+        ...m,
+        unread: !!m.unread,
+        starred: !!m.starred,
+        attachments: JSON.parse(m.attachments || '[]') as string[],
+      })),
+    })
+  }
 
   if (path === '/api/v1/live' && method === 'GET') {
     if (!bearer && request.headers.get('origin') !== env.BETTER_AUTH_URL)
@@ -330,6 +488,16 @@ export async function v1Api(
       where.push('m.folder = ?')
       params.push(folder)
     }
+    if (apiKey?.addresses?.length) {
+      where.push(`lower(m.address) IN (${apiKey.addresses.map(() => '?').join(',')})`)
+      params.push(...apiKey.addresses)
+    }
+    const qParam = url.searchParams.get('q')?.trim()
+    if (qParam) {
+      const like = `%${qParam.toLowerCase()}%`
+      where.push('(lower(m.subject) LIKE ? OR lower(m.body) LIKE ? OR lower(m.sender) LIKE ?)')
+      params.push(like, like, like)
+    }
     if (before && Number.isFinite(Number(before))) {
       where.push('(m.created_at < ? OR (m.created_at = ? AND m.id < ?))')
       params.push(Number(before), Number(before), afterId)
@@ -409,17 +577,47 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/actions' && method === 'POST') {
+    assertApiKeyMode(apiKey, 'mutate')
     const input = actionSchema.parse(await readJsonBody(request))
+    if (apiKey?.addresses?.length && input.threads?.length) {
+      for (const tid of input.threads) {
+        const rows = await db.all<{ address: string }>(
+          'SELECT DISTINCT address FROM messages WHERE thread_id=?',
+          tid,
+        )
+        for (const r of rows) assertApiKeyAddress(apiKey, r.address)
+      }
+    }
     return withIdempotency(db, actor, request, async () => {
       const result = await act(env, db, input, Date.now(), actor.email)
       const seq = await latestSeq(db)
+      if (apiKey) {
+        await recordAuditLog(db, {
+          keyId: apiKey.id,
+          actor: actor.email,
+          action: `api.action:${input.action}`,
+          target: input.threads?.join(',') ?? input.ids?.join(',') ?? '',
+          status: 'ok',
+        })
+      }
       ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
       return { body: { ...result, seq } }
     })
   }
 
   if (path === '/api/v1/drafts' && method === 'POST') {
+    assertApiKeyMode(apiKey, 'draft')
     const input = draftActionSchema.parse(await readJsonBody(request))
+    if ('from' in input && input.from) assertApiKeyAddress(apiKey, input.from)
+    if ('to' in input && input.to) {
+      assertApiKeyRecipients(
+        apiKey,
+        input.to
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+    }
     return withIdempotency(db, actor, request, async () => {
       if (input.op === 'new') {
         const draft = await newDraft(env, db, actor.email, input)
@@ -441,23 +639,124 @@ export async function v1Api(
   }
 
   if (path === '/api/v1/send' && method === 'POST') {
+    assertApiKeyMode(apiKey, 'send')
     if (!actor.send)
       throw new Problem(403, 'You do not have permission to send mail.')
-    const input = z.object({ id: z.uuid() }).parse(await readJsonBody(request))
+    const raw = await readJsonBody(request)
+    const sendSchema = z.union([
+      z.object({ id: z.uuid() }),
+      z.object({
+        from: z.string().trim().email(),
+        to: z.union([z.string().trim().min(3).max(4000), z.array(z.string().trim().email()).min(1).max(50)]),
+        cc: z.string().max(4000).optional(),
+        bcc: z.string().max(4000).optional(),
+        subject: z
+          .string()
+          .max(500)
+          .regex(/^[^\r\n]*$/),
+        text: z.string().max(1_000_000).optional(),
+        html: z.string().max(1_000_000).optional(),
+        inReplyTo: z.string().max(512).optional(),
+      }),
+    ])
+    const input = sendSchema.parse(raw)
     return withIdempotency(db, actor, request, async () => {
-      const draft = await getDraft(db, actor.email, input.id)
-      const owner = await accountForAddress(db, env, draft.from.toLowerCase())
-      await sendStoredDraft(
-        env,
-        db,
-        actor.email,
-        input.id,
-        transportFor(env, owner),
-        undefined,
-        { actor, account: owner },
-      )
+      let draftId: string
+      let fromAddr: string
+      let toList: string[]
+      let subjectLine: string
+      if ('id' in input) {
+        const draft = await getDraft(db, actor.email, input.id)
+        draftId = input.id
+        fromAddr = draft.from.toLowerCase()
+        toList = [draft.to, draft.cc, draft.bcc]
+          .filter(Boolean)
+          .join(',')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+        subjectLine = draft.subject
+      } else {
+        fromAddr = input.from.toLowerCase()
+        const toStr = Array.isArray(input.to) ? input.to.join(', ') : input.to
+        toList = [toStr, input.cc ?? '', input.bcc ?? '']
+          .filter(Boolean)
+          .join(',')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+        subjectLine = input.subject
+        assertApiKeyAddress(apiKey, fromAddr)
+        assertApiKeyRecipients(apiKey, toList)
+        const html =
+          input.html ??
+          (input.text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\n/g, '<br>')
+        const created = await newDraft(env, db, actor.email, {
+          from: fromAddr,
+          to: toStr,
+          subject: input.subject,
+          parent: input.inReplyTo,
+          mode: input.inReplyTo ? 'reply' : undefined,
+        })
+        await saveDraft(
+          db,
+          actor.email,
+          {
+            id: created.id,
+            from: fromAddr,
+            to: toStr,
+            cc: input.cc ?? '',
+            bcc: input.bcc ?? '',
+            subject: input.subject,
+            html,
+            parent: input.inReplyTo,
+          },
+          created.version,
+        )
+        draftId = created.id
+      }
+      assertApiKeyAddress(apiKey, fromAddr)
+      assertApiKeyRecipients(apiKey, toList)
+      const releaseQuota = await consumeApiKeySendQuota(db, apiKey)
+      try {
+        const owner = await accountForAddress(db, env, fromAddr)
+        await sendStoredDraft(
+          env,
+          db,
+          actor.email,
+          draftId,
+          transportFor(env, owner),
+          undefined,
+          { actor, account: owner },
+        )
+      } catch (err) {
+        await releaseQuota()
+        throw err
+      }
+      if (apiKey) {
+        await recordAuditLog(db, {
+          keyId: apiKey.id,
+          actor: actor.email,
+          action: 'api.send',
+          target: toList.join(','),
+          status: 'ok',
+          detail: subjectLine,
+        })
+      }
       const seq = await latestSeq(db)
       ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+      ctx.waitUntil(
+        dispatchWebhookEvent(db, 'mail.sent', {
+          address: fromAddr,
+          from: fromAddr,
+          to: toList.join(', '),
+          subject: subjectLine,
+        }),
+      )
       return { body: { ok: true, seq } }
     })
   }
