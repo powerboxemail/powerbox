@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The deploy script sets the name from RELAY_WORKER in your relay env file.
+  "name": "powerbox-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "workers_dev": true,
+  "keep_vars": true,
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "send_email": [{ "name": "EMAIL" }]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "/mail/inbox",
+  "name": "powerbox",
+  "short_name": "powerbox",
+  "description": "Fast, private, multi-domain email for solo founders and small teams.",
+  "start_url": "/mail/inbox",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7fb",
+  "theme_color": "#3a2df0",
+  "categories": ["productivity", "communication"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New message",
+      "short_name": "Compose",
+      "url": "/compose"
+    },
+    {
+      "name": "Inbox",
+      "short_name": "Inbox",
+      "url": "/mail/inbox"
+    }
+  ]
+}

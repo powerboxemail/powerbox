@@ -1,0 +1,13 @@
+{
+  "name": "@powerbox/storage",
+  "license": "Apache-2.0",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./sqlite": "./src/sqlite.ts",
+    "./do-sqlite": "./src/do-sqlite.ts",
+    "./prefixed-r2": "./src/prefixed-r2.ts"
+  }
+}

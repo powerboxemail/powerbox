@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "Bundler",
+    "jsx": "react-jsx", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "strict": true, "skipLibCheck": true, "noEmit": true,
+    "types": ["vite/client", "node", "@cloudflare/workers-types"]
+  },
+  "include": ["src", "worker-bindings.d.ts", "../../packages/storage/src", "../../packages/relay-protocol/src"]
+}

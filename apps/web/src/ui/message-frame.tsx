@@ -1,0 +1,400 @@
+import { Button } from '@ui-sdk/react/button'
+import { usePreference } from '@ui-sdk/react/preferences'
+import { EyeOff, ImageIcon, ShieldCheck } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Mail, RenderedMail } from '../model'
+import { api } from '../mail-api'
+import { remoteImages } from './preferences'
+import { toast } from './toast'
+import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
+import { highlight, highlightStyles, searchPattern } from './search-highlight'
+
+/**
+ * Shows a message's sanitized HTML in a sandboxed iframe. The sandbox has no
+ * allow-scripts, so nothing in the mail can run, whatever slipped past the
+ * server's sanitizer. Its CSP allows only same-origin images (powerbox's
+ * proxy and inline images) and inline styles. Links open in a new tab.
+ * allow-same-origin is only there so powerbox can size the frame and the
+ * proxy request carries your session; without scripts it grants the mail
+ * nothing.
+ */
+const CSP =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
+
+type Palette = {
+  scheme: 'light' | 'dark'
+  bg: string
+  text: string
+  muted: string
+  link: string
+  rule: string
+}
+
+/** Mail that brings its own colours keeps the white page it was designed on. */
+const PAPER: Palette = {
+  scheme: 'light',
+  bg: '#fff',
+  text: '#1f2328',
+  muted: '#57606a',
+  link: '#0b57d0',
+  rule: '#d0d7de',
+}
+
+/** The app's current colours, resolved to concrete values for the frame. */
+function themePalette(host: HTMLElement): Palette {
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  host.appendChild(probe)
+  const read = (value: string, prop: 'color' | 'backgroundColor' = 'color') => {
+    probe.style[prop] = value
+    return getComputedStyle(probe)[prop]
+  }
+  const palette: Palette = {
+    bg: read('var(--surface)', 'backgroundColor'),
+    text: read('var(--text)'),
+    muted: read('var(--text-2)'),
+    link: read('var(--a-text)'),
+    rule: read('var(--border-strong)'),
+    scheme: 'light',
+  }
+  probe.remove()
+  const [r = 255, g = 255, b = 255] = (palette.bg.match(/[\d.]+/g) || []).map(
+    Number,
+  )
+  palette.scheme = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 ? 'dark' : 'light'
+  return palette
+}
+
+/** Re-renders when the app theme or the system colour scheme changes. */
+function useThemeVersion() {
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1)
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    media.addEventListener('change', bump)
+    const observer = new MutationObserver(bump)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-mode', 'class', 'style'],
+    })
+    return () => {
+      media.removeEventListener('change', bump)
+      observer.disconnect()
+    }
+  }, [])
+  return version
+}
+
+const frameDocument = (
+  body: string,
+  p: Palette,
+  inset: boolean,
+  open: boolean,
+) => `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="${p.scheme}">
+<base target="_blank">
+<style>
+html{background:${p.bg};color-scheme:${p.scheme}}
+body{display:flow-root;margin:0;padding:${inset ? '18px 20px' : '2px 0'};color:${p.text};font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+img{max-width:100%;height:auto}
+table{max-width:100%}
+pre{white-space:pre-wrap}
+blockquote{margin:.4em 0 0 .2em;border-left:2px solid ${p.rule};padding-left:1ex;color:${p.muted}}
+a{color:${p.link}}
+::selection{background:${p.link};color:${p.bg}}
+${foldStyles(p)}
+${highlightStyles}
+</style></head><body>${
+  // Reopened as it was when the frame is rebuilt (a theme change).
+  open
+    ? body.replace(`<details ${FOLD_BAR}=""`, `<details open ${FOLD_BAR}=""`)
+    : body
+}</body></html>`
+
+/**
+ * Rendered mail, kept for as long as the page is open: a message's HTML never
+ * changes, so reopening a conversation shows it straight away instead of
+ * fetching it again. Its last measured height comes along, so the frame opens
+ * at full size rather than growing into place. Oldest entries go first.
+ */
+const rendered = new Map<string, { data: RenderedMail; height?: number }>()
+const RENDERED_LIMIT = 300
+const renderKey = (id: string, images: boolean) =>
+  images ? id + ':images' : id
+function remember(key: string, data: RenderedMail) {
+  rendered.delete(key)
+  rendered.set(key, { data })
+  if (rendered.size > RENDERED_LIMIT)
+    rendered.delete(rendered.keys().next().value!)
+}
+
+export function MessageFrame({
+  message,
+  find = '',
+  paper = false,
+  onReady,
+}: {
+  message: Mail
+  /** A search whose words to highlight. */
+  find?: string
+  /** Always the white page, as for printing. */
+  paper?: boolean
+  /** Called once the message has rendered and been sized. */
+  onReady?: () => void
+}) {
+  const outgoing = message.folder === 'sent' || message.folder === 'outbox'
+  // Mail held as spam always asks: loading its images tells the sender that
+  // someone reads this address.
+  const always =
+    usePreference(remoteImages).value === 'always' &&
+    message.folder !== 'quarantine'
+  const [asked, setAsked] = useState(false)
+  const images = asked || always
+  const key = renderKey(message.id, images)
+  const [data, setData] = useState<RenderedMail | null>(
+    () => rendered.get(key)?.data ?? null,
+  )
+  const [failed, setFailed] = useState(false)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const host = useRef<HTMLDivElement>(null)
+  const themeVersion = useThemeVersion()
+  const [palette, setPalette] = useState<Palette | null>(null)
+  const adaptive = !paper && !!data?.adaptive
+  // The quoted history at the end of a reply starts folded (not in print).
+  const body = useMemo(() => {
+    if (!data) return ''
+    if (paper) return data.html
+    try {
+      return foldQuote(data.html, message.subject) ?? data.html
+    } catch {
+      return data.html
+    }
+  }, [data, paper, message.subject])
+  const quoteOpen = useRef(false)
+  // Built only when the message or colours change: a new srcDoc reloads the frame.
+  const srcDoc = useMemo(
+    () =>
+      palette ? frameDocument(body, palette, !adaptive, quoteOpen.current) : '',
+    [body, palette, adaptive],
+  )
+  useLayoutEffect(() => {
+    if (host.current) setPalette(adaptive ? themePalette(host.current) : PAPER)
+  }, [adaptive, themeVersion, data])
+  const ready = useRef(onReady)
+  ready.current = onReady
+  const announced = useRef(false)
+  const announce = () => {
+    if (announced.current) return
+    announced.current = true
+    ready.current?.()
+  }
+
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    const cached = rendered.get(key)
+    if (cached) {
+      setData(cached.data)
+      return
+    }
+    api<RenderedMail>(
+      'message?' +
+        new URLSearchParams({
+          id: message.id,
+          ...(images ? { images: '1' } : {}),
+        }),
+    )
+      .then((d) => {
+        remember(key, d)
+        if (live) setData(d)
+      })
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [key])
+
+  // Size the frame to its content, including images that load later. The
+  // body is a block formatting context, so its box covers every margin;
+  // documentElement.scrollHeight would never drop below the frame's height.
+  useEffect(() => {
+    const el = frame.current
+    if (!el || !data || !palette) return
+    let observer: ResizeObserver | null = null
+    let frameDoc: Document | null = null
+    // Keys pressed inside the frame never reach the app (the mail has no
+    // scripts to pass them on), so forward them: J/K, E, R… keep working
+    // after you click into a message.
+    const forward = (e: KeyboardEvent) => {
+      const copy = new KeyboardEvent(e.type, {
+        key: e.key,
+        code: e.code,
+        location: e.location,
+        repeat: e.repeat,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        bubbles: true,
+        cancelable: true,
+      })
+      el.dispatchEvent(copy)
+      if (copy.defaultPrevented) e.preventDefault()
+    }
+    const detach = () => {
+      frameDoc?.removeEventListener('keydown', forward)
+      frameDoc?.removeEventListener('keyup', forward)
+    }
+    const fit = () => {
+      detach()
+      frameDoc = el.contentDocument
+      frameDoc?.addEventListener('keydown', forward)
+      frameDoc?.addEventListener('keyup', forward)
+      const body = el.contentDocument?.body
+      if (!body) return
+      const size = () => {
+        // Opening or closing the quote resizes the body, so this sees it.
+        const fold = body.querySelector<HTMLDetailsElement>(`[${FOLD_BAR}]`)
+        if (fold) quoteOpen.current = fold.open
+        const height = Math.min(
+          Math.ceil(body.getBoundingClientRect().height),
+          40000,
+        )
+        el.style.height = height + 'px'
+        const entry = rendered.get(key)
+        if (entry?.data === data) entry.height = height
+      }
+      size()
+      observer?.disconnect()
+      observer = new ResizeObserver(size)
+      observer.observe(body)
+      announce()
+    }
+    el.addEventListener('load', fit)
+    if (el.contentDocument?.readyState === 'complete') fit()
+    return () => {
+      el.removeEventListener('load', fit)
+      detach()
+      observer?.disconnect()
+    }
+  }, [data, palette, body])
+
+  // Highlights what the search found, again whenever the frame reloads. When
+  // that's only in the quoted history, the quote opens to show it.
+  useEffect(() => {
+    const el = frame.current
+    if (!el || !srcDoc) return
+    const pattern = searchPattern(find)
+    const mark = () => {
+      const doc = el.contentDocument
+      if (!doc) return
+      const found = highlight(doc, pattern, `style,[${FOLD_BAR}]`)
+      const fold = doc.querySelector<HTMLDetailsElement>(`[${FOLD_BAR}]`)
+      if (
+        fold &&
+        found.length &&
+        found.every((r) =>
+          r.startContainer.parentElement?.closest(`[${FOLDED}]`),
+        )
+      )
+        fold.open = true
+    }
+    el.addEventListener('load', mark)
+    if (el.contentDocument?.readyState === 'complete') mark()
+    return () => el.removeEventListener('load', mark)
+  }, [srcDoc, find])
+
+  const trust = async (trusted: boolean) => {
+    try {
+      await api('trust', { sender: message.sender, trusted })
+      // Every cached message from this sender rendered under the old choice.
+      rendered.clear()
+      setAsked(trusted)
+      setData(null)
+      toast(
+        trusted
+          ? `Images from ${message.sender} will show automatically`
+          : 'Images will be hidden again',
+      )
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' })
+    }
+  }
+
+  useEffect(() => {
+    if (failed) announce()
+  }, [failed])
+  if (failed) return <div className="messageText">{message.body}</div>
+  return (
+    <>
+      {data &&
+        !outgoing &&
+        ((data.blocked > 0 && !data.remote) ||
+          data.trackers > 0 ||
+          (data.trusted && !always)) && (
+          <div className="privacyBar">
+            {data.blocked > 0 && !data.remote ? (
+              <>
+                <EyeOff size={15} />
+                <span>Images are hidden to protect your privacy.</span>
+                <Button className="ghost small" onClick={() => setAsked(true)}>
+                  <ImageIcon size={14} /> Show images
+                </Button>
+                <Button
+                  className="ghost small"
+                  onClick={() => void trust(true)}
+                >
+                  Always from this sender
+                </Button>
+              </>
+            ) : data.trusted && !always ? (
+              <>
+                <ImageIcon size={15} />
+                <span>Images from this sender show automatically.</span>
+                <Button
+                  className="ghost small"
+                  onClick={() => void trust(false)}
+                >
+                  Stop
+                </Button>
+              </>
+            ) : null}
+            {data.trackers > 0 && (
+              <span
+                className="trackerBadge"
+                title="Invisible images used to tell the sender you opened this message"
+              >
+                <ShieldCheck size={14} />
+                {data.trackers} {data.trackers === 1 ? 'tracker' : 'trackers'}{' '}
+                blocked
+              </span>
+            )}
+          </div>
+        )}
+      <div
+        ref={host}
+        className="mailFrame"
+        data-adaptive={adaptive || undefined}
+        aria-busy={!data}
+      >
+        {data && palette ? (
+          <iframe
+            ref={frame}
+            title={'Message: ' + (message.subject || 'no subject')}
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="no-referrer"
+            style={{ height: rendered.get(key)?.height }}
+            srcDoc={srcDoc}
+          />
+        ) : (
+          <div className="framePlaceholder">
+            <span className="skeleton line long" />
+            <span className="skeleton line" />
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

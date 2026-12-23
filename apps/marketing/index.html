@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>powerbox — Fast, private, multi-domain email (Cloud &amp; Open Source)</title>
+    <meta
+      name="description"
+      content="Fast, private, multi-domain email for solo founders and small teams. Self-host free under Apache 2.0, or start free on Powerbox Cloud."
+    />
+    <link rel="canonical" href="__SITE_URL__/" />
+    <meta name="theme-color" content="#a3d7ff" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/powerbox.svg" type="image/svg+xml" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="powerbox" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:title" content="powerbox — One inbox for every domain" />
+    <meta
+      property="og:description"
+      content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
+    />
+    <meta property="og:image" content="__SITE_URL__/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The powerbox inbox showing a conversation and messages from multiple domains"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="powerbox — One inbox for every domain" />
+    <meta
+      name="twitter:description"
+      content="A free, open-source inbox for the domains you own, running entirely on your own Cloudflare account."
+    />
+    <meta name="twitter:image" content="__SITE_URL__/og.jpg" />
+
+    <link rel="stylesheet" href="/src/waitlist.css" />
+  </head>
+  <body id="top">
+    <header class="masthead">
+      <a class="brand" href="#top">
+        <img src="/powerbox.svg" alt="" width="36" height="38" />powerbox
+      </a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#setup">How it works</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="github" href="https://github.com/powerboxemail/powerbox">
+        <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+          <path
+            d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.8 1.4 3.4 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.3-3.2-.1-.4-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.4 4.9 18.4 5.2 18.4 5.2c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.4c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"
+          />
+        </svg>
+        GitHub
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16">
+          <path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+      </a>
+    </header>
+    <main>
+      <section class="hero" aria-label="Introducing powerbox">
+        <div class="sky" aria-hidden="true">
+          <svg class="flight left" viewBox="0 0 400 290">
+            <path
+              d="M-10 252C66 270 185 227 163 161C141 96 53 177 118 197C158 209 213 153 250 104"
+            />
+            <image href="/plane.svg" x="218" y="10" width="168" height="108" />
+          </svg>
+          <svg class="flight right" viewBox="0 0 400 240">
+            <path d="M409 207Q248 243 132 101" />
+            <g transform="translate(165 0) scale(-1 1) rotate(-8 85 60)">
+              <image href="/plane.svg" x="18" y="18" width="129" height="83" />
+            </g>
+          </svg>
+        </div>
+        <h1>One inbox for <em>every domain.</em></h1>
+        <p class="lede">
+          Fast, private, multi-domain email for solo founders and small teams.<br />
+          Start free on Powerbox Cloud, or self-host free under Apache 2.0.
+        </p>
+        <!-- Hidden for now. Remove `hidden` to bring the buttons back. -->
+        <div class="hero-tracks" hidden>
+          <a class="track-primary" href="#pricing">Start Free on Cloud (1 domain)</a>
+          <a class="track-secondary" href="https://github.com/powerboxemail/powerbox">
+            Self-Host Free on GitHub ↗
+          </a>
+        </div>
+        <div id="waitlist-root"></div>
+        <div class="preview">
+          <picture>
+            <source
+              media="(max-width: 650px)"
+              srcset="/phone-inbox.png"
+              width="1170"
+              height="2532"
+            />
+            <img
+              src="/inbox-desktop.png"
+              width="3024"
+              height="1890"
+              alt="The powerbox inbox with messages for several domains and addresses"
+            />
+          </picture>
+          <div id="demo-root"></div>
+          <noscript><a class="demo-badge" href="/powerbox-demo.mp4">Watch demo · 0:49</a></noscript>
+        </div>
+      </section>
+
+      <section class="features wrap" id="features">
+        <h2>Your mail, <em>your rules.</em></h2>
+        <div class="highlights">
+          <article>
+            <div class="stamp"></div>
+            <h3>Every address together</h3>
+            <p>
+              Read work, personal and project mail in one place. Filter by domain or address
+              when you want to focus.
+            </p>
+          </article>
+          <article>
+            <div class="stamp"></div>
+            <h3>Private by default</h3>
+            <p>
+              Messages and attachments stay in your Cloudflare account. Remote images and
+              trackers stay blocked until you allow them.
+            </p>
+          </article>
+          <article>
+            <div class="stamp"></div>
+            <h3>Reply as yourself</h3>
+            <p>
+              Give each address its own sender name and signature. Reply from the right address
+              without switching accounts.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="pricing wrap" id="pricing">
+        <h2>Simple pricing, <em>zero lock-in.</em></h2>
+        <p class="pricing-lede">
+          100% Apache 2.0 open source if you self-host, or managed Cloud with a free starter tier
+          and 1-click .mbox export anytime.
+        </p>
+        <div id="pricing-root"></div>
+      </section>
+
+      <section class="split wrap" id="setup">
+        <div>
+          <h2>How it <em>works.</em></h2>
+          <a
+            class="guide"
+            href="https://github.com/powerboxemail/powerbox/blob/main/docs/deployment.md"
+          >
+            Read the deployment guide <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <ol>
+          <li>
+            <h3>Start on Cloud or run <code>npm run init</code></h3>
+            <p>
+              Launch in seconds on Powerbox Cloud (free for 1 domain), or self-host on your own
+              Cloudflare account with one CLI command.
+            </p>
+          </li>
+          <li>
+            <h3>Connect any domain</h3>
+            <p>
+              Point MX, SPF, and DKIM from any registrar with live verification, or use 1-click
+              Cloudflare DNS setup.
+            </p>
+          </li>
+          <li>
+            <h3>Add addresses &amp; teammates</h3>
+            <p>
+              Create founder@, support@, and catch-all addresses, import existing .mbox backups,
+              and invite your team when you’re ready.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="split wrap" id="faq">
+        <h2>Common <em>questions.</em></h2>
+        <div id="questions-root"></div>
+      </section>
+    </main>
+    <footer>
+      <a class="brand" href="#top">
+        <img src="/powerbox.svg" alt="" width="36" height="38" />powerbox
+      </a>
+      <div class="links">
+        <a href="https://github.com/powerboxemail/powerbox">GitHub</a>
+        <a href="https://github.com/powerboxemail/powerbox/tree/main/docs">Documentation</a>
+        <a href="#top">Join waitlist ↑</a>
+      </div>
+    </footer>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
