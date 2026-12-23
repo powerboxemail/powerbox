@@ -21,7 +21,7 @@ export function Demo() {
           >
             <path d="M3 2.8a1.3 1.3 0 0 1 2-1.1l8.4 5.2a1.3 1.3 0 0 1 0 2.2L5 14.3a1.3 1.3 0 0 1-2-1.1Z" />
           </svg>
-          Watch demo <span>0:49</span>
+          Watch demo <span>1:47</span>
         </span>
       </DialogTrigger>
       <DialogContent className="demo-player">
@@ -39,7 +39,7 @@ export function Demo() {
           </DialogClose>
         </header>
         <video
-          aria-label="Replying, undoing a send, searching mail and changing themes in powerbox"
+          aria-label="A tour of powerbox: every domain in one inbox, search, undo send, send later, snooze, themes, dark mode and the phone"
           controls
           playsInline
           autoPlay
