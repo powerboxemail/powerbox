@@ -46,7 +46,7 @@ export const manifest = {
  * }} Item
  */
 
-const HINT = /\b(receipt|invoice|order (confirmation|#|number)|payment (received|confirmation|due|reminder)|your (order|purchase|bill)|billing statement|amount (due|paid)|refund(ed)?|subscription (renewed|renewal)|facture|rechnung|factura|recibo|quittung|total)\b/i
+const HINT = /\b(receipt|invoice|order (confirmation|#|number)|payment (received|confirmation|due|reminder)|your (order|purchase|bill)|billing statement|amount (due|paid)|refund(ed)?|subscription (renewed|renewal)|facture|re[cç]u de paiement|rechnung|quittung|factura|fatura|recibo|fattura|ricevuta|factuur|faktura|fakturan|kvittering|kvitto|lasku|kuitti|faktúra|paragon|rachunek|total)\b/i
 const MONEY = /[$€£¥₹৳]\s?\d|\d(?:[.,\s]\d{3})*[.,]\d{2}\s?(usd|eur|gbp|bdt|inr|cad|aud|chf|sek|nok|dkk|jpy|kr|€|£)(?![a-z])|\b(usd|eur|gbp|bdt|inr|cad|aud|chf|sek|nok|dkk|jpy)\s?\d/i
 const DOCUMENT = /\.(pdf|docx?|xlsx?|html?)$/i
 
@@ -55,7 +55,7 @@ export const looksLikeReceipt = (mail) =>
   !mail.outgoing &&
   (HINT.test(mail.subject) ||
     (HINT.test(mail.text.slice(0, 5000)) && MONEY.test(mail.text)) ||
-    mail.attachments.some((a) => DOCUMENT.test(a.name) && /inv|receipt|rechnung|facture|factura|bill|order|statement/i.test(a.name)))
+    mail.attachments.some((a) => DOCUMENT.test(a.name) && /inv|receipt|rechnung|quittung|fa[ck]tur|fatura|fattur|recibo|ricevut|kvitt|bill|order|statement/i.test(a.name)))
 
 const FOUND = {
   type: 'object',
@@ -91,15 +91,17 @@ export function appears(amount, text) {
   return false
 }
 
-/** @param {MailEvent} mail @param {Pb} pb @returns {Promise<Item | null>} */
+/** @param {MailEvent} mail @param {Pb} pb @returns {Promise<Item | { unread: string, vendor: string } | null>} */
 async function extract(mail, pb) {
   // Most invoices are a PDF with a one-line message.
   const files = []
+  /** @type {string[]} */
+  const unread = []
   for (const [i, a] of mail.attachments.entries()) {
     if (files.length >= 2 || !DOCUMENT.test(a.name)) continue
     const file = await pb.mail.attachment(mail.id, i)
     if (file?.text.trim()) files.push(file)
-    else pb.log('Couldn’t read', a.name)
+    else unread.push(a.name)
   }
   const material = [
     `Subject: ${mail.subject}`,
@@ -115,14 +117,19 @@ async function extract(mail, pb) {
       '- currency: ISO 4217 code. A plain $ is USD unless the vendor’s address or text says otherwise.',
       '- date: when it was paid or issued, YYYY-MM-DD. due: when it must be paid, or null.',
       '- number: the invoice, order or receipt number, or null. paid: whether it’s already settled.',
-      '- description: what was bought, in a few words.',
+      '- description: what was bought, in a few words. Empty when the email doesn’t say.',
     ].join('\n'),
     prompt: `Received ${pb.local(mail.receivedAt).date}.\n\n${pb.ai.quote('email', `From: ${mail.from.name ?? ''} <${mail.from.address}>\n${material}`)}`,
     schema: FOUND,
     maxTokens: 1200,
     temperature: 0,
   })
-  if (data.kind === 'other' || data.amount === null || !Number.isFinite(data.amount)) return null
+  if (data.kind === 'other' || data.amount === null || !Number.isFinite(data.amount)) {
+    // The amount may be in the file nobody could read: say so.
+    if (unread.length && data.kind !== 'other') return { unread: unread[0], vendor: data.vendor || mail.from.name || mail.from.address }
+    if (unread.length) pb.log('Couldn’t read', unread.join(', '))
+    return null
+  }
   const amount = Math.round(Math.abs(data.amount) * 100) / 100
   return {
     kind: data.kind,
@@ -216,6 +223,8 @@ export default {
     if (!looksLikeReceipt(mail)) return []
     const item = await extract(mail, pb)
     if (!item) return []
+    if ('unread' in item)
+      return [pb.label('Invoice'), pb.notify(`Couldn’t read the invoice from ${item.vendor}`, `${item.unread} has no text it can read, so it isn’t in your ledger.`)]
     const { effects } = await record(item, pb)
     return [pb.label(item.kind === 'invoice' && !item.paid ? 'Invoice' : 'Receipt'), ...effects]
   },
@@ -262,6 +271,7 @@ export default {
     if (command.id === 'add' && command.mail) {
       const item = await extract(command.mail, pb)
       if (!item) return pb.card({ title: 'No purchase found in this message', tone: 'warning' })
+      if ('unread' in item) return pb.card({ title: `Couldn’t read ${item.unread}`, body: 'It may be a scan without text, or protected.', tone: 'warning' })
       const { effects, twin } = await record(item, pb)
       return [
         pb.label('Receipt'),
@@ -293,7 +303,7 @@ export default {
   /** @param {Pb} pb */
   async onHome(pb) {
     const items = (await ledger(pb)).reverse()
-    const { month } = pb.local()
+    const { month, date: today } = pb.local()
     const now = items.filter((r) => r.date.startsWith(month))
     const owed = items.filter((r) => r.paid === false)
     return pb.card({
@@ -315,7 +325,7 @@ export default {
             date: r.date,
             vendor: r.vendor,
             description: r.description,
-            status: r.check ? 'Check the amount' : r.paid === false ? (r.due ? 'Due ' + r.due : 'To pay') : r.kind === 'refund' ? 'Refund' : 'Paid',
+            status: r.check ? 'Check the amount' : r.paid === false ? (r.due ? (r.due < today ? 'Overdue since ' : 'Due ') + r.due : 'To pay') : r.kind === 'refund' ? 'Refund' : 'Paid',
             amount: money(r.amount, r.currency),
           },
           messageId: r.messageId,

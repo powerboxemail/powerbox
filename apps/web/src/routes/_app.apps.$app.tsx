@@ -9,13 +9,6 @@ import {
   AlertDialogTrigger,
 } from '@ui-sdk/react/alert-dialog'
 import { Button } from '@ui-sdk/react/button'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import {
@@ -44,10 +37,10 @@ import {
   EVENT_TEXT,
   eventText,
   modeText,
+  permissionText,
   type Activity,
   type AppDetail,
-  type Card,
-  type Outcome,
+  type PendingWork,
   type Permission,
   type ReplayItem,
   type Run,
@@ -64,10 +57,14 @@ import {
   StringSelect,
   useAutosave,
 } from '../ui/apps'
-import { CardView, OutcomeList, STATUS_TEXT } from '../ui/app-cards'
+import { STATUS_TEXT } from '../ui/app-cards'
+import { AppHomeCards, PastMail, WaitingWork } from '../ui/app-home'
 import { ago, longDate } from '../ui/data'
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
+
+/** What starts an app. The rest is how it shows itself. */
+const RUNS_ON = ['mail.received', 'mail.sent', 'schedule'] as const
 
 const TABS = ['overview', 'settings', 'knowledge', 'memory', 'activity', 'code'] as const
 type Tab = (typeof TABS)[number]
@@ -193,7 +190,6 @@ function Replay({ app, code }: { app: AppDetail; code?: string }) {
 
 function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => void }) {
   const { busy, run } = useRun()
-  const [result, setResult] = useState<{ title: string; cards: Card[]; outcomes: Outcome[]; error: string | null } | null>(null)
   const [confidence, setConfidence] = useState(String(Math.round(app.autopilot.minConfidence * 100)))
   const [intents, setIntents] = useState(app.autopilot.intents)
   const [limit, setLimit] = useState(String(app.aiDailyLimit))
@@ -206,7 +202,7 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
       intents: next.intents ?? intents,
     },
   })
-  const global = app.commands.filter((c) => c.context === 'global')
+  const off = app.requested.filter((p) => !app.granted.includes(p))
   const sends = app.requested.includes('mail.send')
   return (
     <>
@@ -222,32 +218,31 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
             Failed {app.failures} time{app.failures === 1 ? '' : 's'} in a row, last {ago(app.lastErrorAt)}: {app.lastError}
           </p>
         )}
+        {app.waiting + app.failed > 0 && (
+          <p className="notice warn">
+            {[
+              app.waiting ? `${app.waiting} ${app.waiting === 1 ? 'message is' : 'messages are'} waiting to be tried again` : '',
+              app.failed ? `${app.failed} ${app.failed === 1 ? 'message' : 'messages'} couldn’t be handled` : '',
+            ]
+              .filter(Boolean)
+              .join(', and ')}
+            .{' '}
+            <Link to="/apps/$app" params={{ app: app.id }} search={{ tab: 'activity' }}>
+              See which
+            </Link>
+          </p>
+        )}
+        {off.length > 0 && (
+          <p className="hint">
+            Not allowed: {off.map((p) => permissionText(p).label.toLowerCase()).join(', ')}. Parts of it may not work.{' '}
+            <Link to="/apps/$app" params={{ app: app.id }} search={{ tab: 'settings' }} className="link">
+              Permissions
+            </Link>
+          </p>
+        )}
         <Stats app={app} />
       </section>
-      {global.length > 0 && (
-        <section className="card">
-          <h2>Commands</h2>
-          <div className="commandButtons">
-            {global.map((c) => (
-              <Button
-                key={c.id}
-                disabled={!!busy || app.mode === 'off'}
-                onClick={() =>
-                  run('command', async () => {
-                    const r = await api<{ cards: Card[]; outcomes: Outcome[]; error: string | null }>('app/command', { id: app.id, command: c.id })
-                    setResult({ title: c.label, ...r })
-                  })
-                }
-              >
-                <Play size={15} /> {c.label}
-              </Button>
-            ))}
-          </div>
-          {app.commands.some((c) => c.context === 'message') && (
-            <p className="hint">Commands for one message are on each message, under the apps button.</p>
-          )}
-        </section>
-      )}
+      <PastMail app={app} apply={apply} />
       <Replay app={app} />
       {(sends || app.requested.includes('ai')) && (
         <section className="card">
@@ -309,18 +304,6 @@ function Overview({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => voi
           </div>
         </section>
       )}
-      <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
-        <DialogBackdrop className="backdrop" />
-        <DialogContent className="dialog">
-          <DialogTitle>{result?.title}</DialogTitle>
-          {result?.error && <p className="error">{result.error}</p>}
-          {result?.cards.map((c, i) => <CardView key={i} card={c} />)}
-          {!!result?.outcomes.length && <OutcomeList outcomes={result.outcomes} />}
-          <div className="dialogActions">
-            <DialogClose className="primary">Done</DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
     </>
   )
 }
@@ -640,22 +623,26 @@ const FILTERS = [
   { value: 'failed', label: 'Failed' },
 ]
 
-function ActivityTab({ app }: { app: AppDetail }) {
+function ActivityTab({ app, admin }: { app: AppDetail; admin: boolean }) {
   const [status, setStatus] = useState('')
   const [items, setItems] = useState<Activity[]>([])
   const [runs, setRuns] = useState<Run[]>([])
+  const [work, setWork] = useState<PendingWork[]>([])
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const { busy, run } = useRun()
   const load = async (before?: number) => {
     setLoading(true)
     try {
-      const r = await api<{ items: Activity[]; more: boolean; runs: Run[] }>(
+      const r = await api<{ items: Activity[]; more: boolean; runs: Run[]; work: PendingWork[] }>(
         'app/activity?' + new URLSearchParams({ id: app.id, status, ...(before ? { before: String(before) } : {}) }),
       )
       setItems((list) => (before ? [...list, ...r.items] : r.items))
       setMore(r.more)
-      if (!before) setRuns(r.runs)
+      if (!before) {
+        setRuns(r.runs)
+        setWork(r.work)
+      }
     } catch (e) {
       toast((e as Error).message, { type: 'error' })
     } finally {
@@ -667,6 +654,7 @@ function ActivityTab({ app }: { app: AppDetail }) {
   }, [app.id, status])
   return (
     <div className="tabStack">
+      <WaitingWork app={app} work={work} admin={admin} onRetried={() => setWork([])} />
       <section className="card">
         <div className="cardHead">
           <h2>
@@ -840,7 +828,7 @@ function AppPage() {
           <div className="domainTitle">
             <h1>{app.name}</h1>
             <small>
-              {[scopeText(app.addresses), app.events.map((e) => EVENT_TEXT[e]).join(', ')].filter(Boolean).join(' · ')}
+              {[scopeText(app.addresses), RUNS_ON.filter((e) => app.events.includes(e)).map((e) => EVENT_TEXT[e].toLowerCase()).join(', ')].filter(Boolean).join(' · ')}
             </small>
           </div>
         </div>
@@ -848,26 +836,27 @@ function AppPage() {
       <div className="settingsBody">
         {app.description && <p className="lead">{app.description}</p>}
         {!session.admin && (
-          <p className="hint">You can see what this app did and undo it. Only admins of this workspace can change the app.</p>
+          <p className="hint">You can use this app, see what it did and undo it. Only admins of this workspace can change the app.</p>
         )}
         <Tabs
-          value={session.admin ? (tab ?? 'overview') : 'activity'}
+          value={session.admin || tab === 'activity' ? (tab ?? 'overview') : 'overview'}
           onValueChange={(value) => void navigate({ search: { tab: value === 'overview' ? undefined : (value as Tab) }, replace: true })}
           className="appTabs"
         >
           <TabsList aria-label={app.name}>
-            {session.admin && <TabsTab value="overview">Overview</TabsTab>}
+            <TabsTab value="overview">Overview</TabsTab>
             {session.admin && <TabsTab value="settings">Settings</TabsTab>}
             {session.admin && app.requested.includes('knowledge') && <TabsTab value="knowledge">Knowledge</TabsTab>}
             {session.admin && <TabsTab value="memory">Memory</TabsTab>}
             <TabsTab value="activity">Activity</TabsTab>
             {session.admin && <TabsTab value="code">Code</TabsTab>}
           </TabsList>
+          <TabsPanel value="overview">
+            <AppHomeCards app={app} />
+            {session.admin ? <Overview app={app} apply={apply} /> : <section className="card"><Stats app={app} /></section>}
+          </TabsPanel>
           {session.admin && (
             <>
-              <TabsPanel value="overview">
-                <Overview app={app} apply={apply} />
-              </TabsPanel>
               <TabsPanel value="settings">
                 <SettingsTab app={app} apply={apply} session={session} />
               </TabsPanel>
@@ -882,7 +871,7 @@ function AppPage() {
             </>
           )}
           <TabsPanel value="activity">
-            <ActivityTab app={app} />
+            <ActivityTab app={app} admin={session.admin} />
           </TabsPanel>
           {session.admin && (
             <TabsPanel value="code">

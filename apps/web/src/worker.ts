@@ -7,6 +7,7 @@ import { receive } from './server/mail'
 import { mailHousekeeping } from './server/actions'
 import type { Queued } from './server/apps/runner'
 import { afterScheduledSend, appsRuntime } from './server/apps/runtime'
+import type { AppsRuntime } from './server/apps/runner'
 import { pruneAudit } from './server/audit'
 import { announce } from './server/live'
 import { sendDue } from './server/schedule'
@@ -65,21 +66,28 @@ export default {
   },
   /** App work that shouldn't hold up mail: async apps, knowledge, learning. */
   async queue(batch: MessageBatch<Queued>, env: Env, ctx: ExecutionContext) {
-    for (const message of batch.messages) {
-      try {
-        const workspace = await edition.workspace({ id: message.body.workspace }, env)
-        // The workspace is gone, or its apps are off, so its work is too.
-        if (!workspace || !(await appsEnabled(workspace))) {
-          message.ack()
-          continue
-        }
-        await runJob(appsRuntime(workspace, ctx), message.body)
-        message.ack()
-      } catch {
-        console.error('powerbox app job failed', message.body.type)
-        message.retry({ delaySeconds: 30 })
-      }
+    // Most of a job is waiting for a model, so a batch runs together. The
+    // runtime limits how many apps run at once.
+    const runtimes = new Map<string | undefined, Promise<AppsRuntime | null>>()
+    const runtimeOf = async (id: string | undefined) => {
+      const workspace = await edition.workspace({ id }, env)
+      // The workspace is gone, or its apps are off, so its work is too.
+      return workspace && (await appsEnabled(workspace)) ? appsRuntime(workspace, ctx) : null
     }
+    await Promise.all(
+      batch.messages.map(async (message) => {
+        const id = message.body.workspace
+        try {
+          if (!runtimes.has(id)) runtimes.set(id, runtimeOf(id))
+          const runtime = await runtimes.get(id)!
+          if (runtime) await runJob(runtime, message.body)
+          message.ack()
+        } catch {
+          console.error('powerbox app job failed', message.body.type)
+          message.retry({ delaySeconds: 30 })
+        }
+      }),
+    )
   },
   /**
    * Every 5 minutes, in each workspace: snoozed mail that's due, old Trash,

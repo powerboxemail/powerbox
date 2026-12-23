@@ -6320,6 +6320,144 @@ kbd,
   font-variant-numeric: tabular-nums;
 }
 
+/* What an app keeps, on its own page ---------------------------------------- */
+.appStats dd.statHint {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.appHomeLoading {
+  min-height: 9rem;
+}
+.appHomeNote {
+  padding: 0 0.25rem;
+}
+.appTable {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.appTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.appTable th {
+  padding: 0.55rem 0.5rem;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+}
+.appTable td {
+  padding: 0.6rem 0.5rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: break-word;
+}
+.appTable td[data-main] {
+  min-width: 11rem;
+}
+.appTable :is(th, td):first-child {
+  padding-inline-start: 0.9rem;
+}
+.appTable [data-align='end'] {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.appTable .appTableActions {
+  width: 1px;
+  padding-block: 0.3rem;
+}
+.appTableActions > div {
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+.appTableActions .button,
+.appTableActions button {
+  padding-inline: 0.5rem;
+}
+/* On a phone each row is a small block: its cells, labeled. */
+@media (max-width: 720px) {
+  .appTable table,
+  .appTable tbody,
+  .appTable tr {
+    display: block;
+  }
+  .appTable thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .appTable tr {
+    padding: 0.7rem 0.9rem;
+  }
+  .appTable tr + tr {
+    border-top: 1px solid var(--border);
+  }
+  .appTable td,
+  .appTable td[data-align='end'] {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.15rem 0;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+  }
+  .appTable td:empty {
+    display: none;
+  }
+  .appTable td::before {
+    content: attr(data-label);
+    color: var(--text-3);
+  }
+  .appTable .appTableActions {
+    display: block;
+    width: auto;
+  }
+  .appTable .appTableActions::before {
+    content: none;
+  }
+  .appTableActions > div {
+    justify-content: flex-start;
+    margin-inline-start: -0.6rem;
+  }
+}
+.appProgress {
+  display: grid;
+  gap: 0.5rem;
+}
+.appProgressHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.appProgressHead small {
+  color: var(--text-3);
+}
+.appProgress [data-slot='progress-track'] {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.appProgress [data-slot='progress-indicator'] {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--a);
+  transition: width 0.3s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .appProgress [data-slot='progress-indicator'] {
+    transition: none;
+  }
+}
+
 /* Attachments: a name that opens the file, and a download beside it -------- */
 .fileItem {
   display: inline-flex;

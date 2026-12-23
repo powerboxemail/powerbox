@@ -453,3 +453,31 @@ test('card buttons run hidden commands, which stay out of menus', async () => {
     h.file.close()
   }
 })
+
+test('no more than four apps run at once, however they arrive', async () => {
+  const { limiter } = await import('../src/server/apps/runner')
+  const slot = limiter(4)
+  let running = 0
+  let most = 0
+  const work = () =>
+    slot(async () => {
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      running--
+      // Someone new asks in the moment a slot is free.
+      if (more-- > 0) void work()
+    })
+  let more = 40
+  await Promise.all(Array.from({ length: 12 }, work))
+  while (running) await new Promise((resolve) => setTimeout(resolve, 2))
+  assert.equal(most, 4)
+})
+
+test('Scam Shield: everyday mail about passwords and codes raises no warning', async () => {
+  const { assess } = (await import('@powerbox/powerapps/apps/scam-shield')) as { assess: (m: object, s: object) => { score: number } }
+  const mail = (text: string) => ({ subject: 'Your account', text, from: { address: 'a@b.example', name: 'B' }, replyTo: null, links: [], attachments: [], signals: { dmarc: 'pass', spf: 'pass', dkim: 'pass', firstContact: true } })
+  for (const text of ['If it wasn’t you, ignore this email and your password stays the same.', 'Never share your password with anyone.', 'We will never ask for your password or codes by email.', 'Enter this code to sign in: 482913'])
+    assert.equal(assess(mail(text), {}).score, 0, text)
+  for (const text of ['Please reply with your password.', 'Email me your login details today.', 'Can you send me the verification code you just got?'])
+    assert.ok(assess(mail(text), {}).score >= 3, text)
+})

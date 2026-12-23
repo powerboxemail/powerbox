@@ -115,12 +115,14 @@ export function limiter(max = 4) {
   const waiting: (() => void)[] = []
   return async <T>(work: () => Promise<T>) => {
     if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve))
-    active++
+    else active++
     try {
       return await work()
     } finally {
-      active--
-      waiting.shift()?.()
+      // Handed straight to the next in line, so nobody slips in between.
+      const next = waiting.shift()
+      if (next) next()
+      else active--
     }
   }
 }

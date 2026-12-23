@@ -33,9 +33,10 @@ export const manifest = {
     },
     {
       key: 'useAi',
-      label: 'Ask AI about borderline messages',
+      label: 'Ask AI about borderline messages and strangers',
       type: 'boolean',
       default: true,
+      description: 'Mail from strangers that shows no warning signs is read just after it arrives, so nothing waits for it.',
     },
     {
       key: 'brands',
@@ -79,7 +80,7 @@ const NEW_BANK =
 // answer: sign-in mail legitimately says "enter this code".
 // Security advice ("never share your password") isn't a request.
 const SECRETS = [
-  /\b(share|send|confirm|provide|give|tell|reply with|email)\b[^.?!\n]{0,60}\b(passwords?|passcodes?|log-?in (details|credentials|info(rmation)?)|credentials|pin( code)?|one[- ]time (codes?|passwords?)|otp|verification codes?|security codes?|2fa codes?|social security( number)?|ssn|card numbers?|cvv|cvc)\b/i,
+  /\b(share|send|confirm|provide|give|tell|reply with|e-?mail (me|us))\b[^.?!\n]{0,60}\b(passwords?|passcodes?|log-?in (details|credentials|info(rmation)?)|credentials|pin( code)?|one[- ]time (codes?|passwords?)|otp|verification codes?|security codes?|2fa codes?|social security( number)?|ssn|card numbers?|cvv|cvc)\b/i,
   /\b(bank|banking|account|apple id|paypal)\s+(log-?in|sign-?in) (details|credentials|info(rmation)?)\b/i,
 ]
 
@@ -265,6 +266,9 @@ const askAi = (mail, reasons, pb, timeoutMs) =>
 /** Whether the rules alone leave room for doubt. @param {MailEvent} mail @param {number} score @param {number} limit */
 const borderline = (mail, score, limit) => score < limit && (score >= 2 || (!!mail.signals.firstContact && score >= 1))
 
+/** Someone writing for the first time, themselves. @param {MailEvent} mail */
+const stranger = ({ signals: s }) => !!s.firstContact && !s.bulk && !s.mailingList && !s.autoSubmitted
+
 /**
  * What to do about a message, once everything about it is known.
  * @param {MailEvent} mail @param {number} score @param {string[]} reasons
@@ -276,7 +280,8 @@ function outcome(mail, score, reasons, verdict, pb, late) {
   const why = [...reasons]
   let total = score
   if (verdict?.scam && verdict.confidence >= 0.7) {
-    total += verdict.confidence >= 0.9 ? 4 : 3
+    // From a stranger, a clear scam needs no other sign. Many have none.
+    total += verdict.confidence >= 0.95 && mail.signals.firstContact ? 6 : verdict.confidence >= 0.9 ? 4 : 3
     why.push('AI review: ' + verdict.reason.slice(0, 240))
   }
   // The model can clear a doubt, but only about a sender that proves itself.
@@ -312,8 +317,9 @@ export default {
       return [pb.quarantine('You blocked this sender'), pb.annotate('danger', 'From a sender you marked as a scam')]
     const { score, reasons } = assess(mail, pb.settings)
     const limit = Number(pb.settings.quarantineAt) || 6
-    if (pb.settings.useAi === false || !pb.can('ai') || !borderline(mail, score, limit))
-      return outcome(mail, score, reasons, null, pb, false)
+    const ai = pb.settings.useAi !== false && pb.can('ai')
+    if (!ai || !borderline(mail, score, limit))
+      return [...outcome(mail, score, reasons, null, pb, false), ...(ai && score < limit && stranger(mail) ? [pb.review()] : [])]
     // The message waits for this, so a slow model gets a second look later
     // instead. What the rules found counts either way.
     const second = await askAi(mail, reasons, pb, 2500).catch((error) => {

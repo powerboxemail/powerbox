@@ -276,6 +276,10 @@ export async function searchKnowledge(env: Settings, db: Store, app: string, que
       console.error('powerbox knowledge vector search failed', app)
     }
   }
+  // When it all fits, the app gets all of it: a question in another
+  // language, or in other words, shares none with the answer.
+  const every = await db.all<{ id: string }>('SELECT id FROM app_chunks WHERE app_id=? ORDER BY rowid LIMIT ?', app, k + 1)
+  if (every.length <= k) for (const { id } of every) if (!scores.has(id)) scores.set(id, 0)
   const ids = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, k)
   if (!ids.length) return []
   const rows = await db.all<{ id: string; text: string; title: string; url: string | null }>(

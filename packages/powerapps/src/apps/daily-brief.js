@@ -112,6 +112,17 @@ async function write(pb) {
   return { date, headline: result.headline.slice(0, 300), needsYou, toKnow: lines(result.toKnow, 6) }
 }
 
+/**
+ * “today”, “tomorrow”, “Friday” or “January 19”.
+ * @param {string} due @param {string} today
+ */
+export function by(due, today) {
+  const days = Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000)
+  if (days < 0) return 'overdue'
+  if (days < 2) return days ? 'by tomorrow' : 'by today'
+  return 'by ' + new Date(due + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...(days < 7 ? { weekday: 'long' } : { month: 'long', day: 'numeric' }) })
+}
+
 /** @param {string} s */
 const html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -127,7 +138,7 @@ function deliver(b, pb) {
   return [
     pb.post(
       `${day}: ${count ? `${count} ${count === 1 ? 'message needs' : 'messages need'} you` : 'nothing needs you'}`,
-      `${b.headline}\n\n` + groups.map((g) => `${g.title}\n${g.items.map((l) => `• ${l.from}: ${l.subject}\n  ${l.why}${l.due ? ` (by ${l.due})` : ''}`).join('\n')}`).join('\n\n'),
+      `${b.headline}\n\n` + groups.map((g) => `${g.title}\n${g.items.map((l) => `• ${l.from}: ${l.subject}\n  ${l.why}${l.due ? ` (${by(l.due, b.date)})` : ''}`).join('\n')}`).join('\n\n'),
       {
         address: /** @type {string | undefined} */ (pb.settings.address) || undefined,
         html:
@@ -136,7 +147,7 @@ function deliver(b, pb) {
             .map(
               (g) =>
                 `<h3>${g.title}</h3><ul>` +
-                g.items.map((l) => `<li><b>${html(l.from)}</b>: ${html(l.subject)}<br>${html(l.why)}${l.due ? ` <b>By ${l.due}.</b>` : ''}</li>`).join('') +
+                g.items.map((l) => `<li><b>${html(l.from)}</b>: ${html(l.subject)}<br>${html(l.why)}${l.due ? ` <b>(${by(l.due, b.date)})</b>` : ''}</li>`).join('') +
                 '</ul>',
             )
             .join(''),

@@ -299,7 +299,10 @@ export async function documentText(env: Settings, name: string, type: string, by
     return new TextDecoder().decode(bytes)
   if (/html/.test(type) || /\.html?$/i.test(name)) return htmlToText(new TextDecoder().decode(bytes))
   if (!env.AI) throw new Problem(503, 'Reading this kind of file needs Workers AI.')
-  const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }])) as unknown as (
+  // A document it can't read comes back as a result; a throw is the service.
+  const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }]).catch((error) => {
+    throw new AiBusy('The document reader didn’t answer: ' + String(error instanceof Error ? error.message : error).slice(0, 160))
+  })) as unknown as (
     | { format: 'markdown' | 'text'; data: string }
     | { format: 'error'; error: string }
   )[]

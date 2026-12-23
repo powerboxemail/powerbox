@@ -32,12 +32,13 @@ export default {
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`          | Unique slug: `^[a-z][a-z0-9-]{1,39}$`.                                                                                          |
 | `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
-| `events`      | Any of `mail.received`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`. Export the matching handler for each. |
+| `events`      | Any of `mail.received`, `mail.review`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`, `home`. Export the matching handler for each. |
 | `gate`        | `true` runs `onMail` before the message reaches the inbox. Gate apps get about 4 seconds; keep them fast.                      |
+| `past`        | `true` lets the owner run `onMail` on mail they already have. Set it for apps that sort or record mail. See [Past mail](#past-mail). |
 | `permissions` | What the app may do. powerbox refuses everything else.                                                                         |
 | `network`     | Hostnames the app may `pb.fetch`, like `api.example.com` or `*.example.com`. Every other request fails.                         |
 | `schedule`    | `{ every: minutes }` (5 or more) for `onSchedule`.                                                                              |
-| `commands`    | `{ id, label, context: 'message' | 'global' }`. Message commands appear on each open message and act on that message.                               |
+| `commands`    | `{ id, label, context: 'message' | 'global' | 'card' }`. Message commands appear on each open message and act on that message. Global ones are on the app's page. `card` commands are only run by a button on one of the app's own cards. |
 | `settings`    | Form fields the owner fills in: `{ key, label, type, description?, default?, options?, required? }`.                             |
 
 Setting types: `text`, `textarea`, `number`, `boolean`, `select` (with `options: [{ value, label }]`), `list` (array of strings),
@@ -47,17 +48,17 @@ Setting types: `text`, `textarea`, `number`, `boolean`, `select` (with `options:
 
 | Permission      | Allows                                                                   |
 | --------------- | ------------------------------------------------------------------------ |
-| `mail.read`     | `mail.text` and `mail.links`, `pb.mail.get`, `pb.mail.thread`           |
+| `mail.read`     | `mail.text` and `mail.links`, `pb.mail.get`, `pb.mail.thread`, `pb.mail.attachment` |
 | `mail.search`   | `pb.mail.search` within the app's addresses                             |
 | `mail.organize` | `label`, `unlabel`, `move` (inbox, archive, quarantine), `star`, `read` |
-| `mail.annotate` | `annotate`: a banner on a message                                      |
+| `mail.annotate` | `annotate`: a banner on a message, and `clearNotes`                    |
 | `mail.post`     | `post`: deliver a message from the app into the inbox                  |
 | `drafts.create` | `draft`: a reply draft the owner reviews                                |
 | `mail.send`     | `reply`: send to the message's sender (Autopilot mode only)            |
 | `mail.forward`  | `forward` to addresses the owner approved                              |
-| `ai`            | `pb.ai.*` (Workers AI)                                                  |
+| `ai`            | `pb.ai.*`                                                               |
 | `knowledge`     | `pb.knowledge.search` over the app's websites and documents            |
-| `storage`       | `pb.storage.*`, private to the app                                     |
+| `storage`       | `pb.storage.*` and `pb.after.*`, private to the app                    |
 | `notify`        | `notify`: a powerbox notification                                       |
 
 Message metadata (sender, subject, addresses, signals, attachment names) is always available.
@@ -67,13 +68,26 @@ Message metadata (sender, subject, addresses, signals, attachment names) is alwa
 | Event             | Handler                     | Return                                                   |
 | ----------------- | --------------------------- | -------------------------------------------------------- |
 | `mail.received`   | `onMail(mail, pb)`          | effects                                                  |
+| `mail.review`     | `onReview(mail, pb)`        | effects. A second look at a message a gate app returned `pb.review()` for, just after delivery |
 | `mail.sent`       | `onSent(mail, pb)`          | effects                                                  |
 | `mail.beforeSend` | `onBeforeSend(draft, pb)`   | `pb.warn(message)` to stop the send and show a warning   |
 | `schedule`        | `onSchedule(pb)`            | effects; use `messageId` options to target messages      |
-| `command`         | `onCommand(command, pb)`    | effects and `pb.card(...)` results; `command.mail` may be null |
+| `command`         | `onCommand(command, pb)`    | effects and `pb.card(...)` results; `command.mail` may be null, `command.args` holds a card button's `args` |
 | `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown inside each message someone opens, under that message        |
+| `home`            | `onHome(pb)`                | `pb.card(...)`: the app's own page, with what it keeps   |
 
 A handler returns one effect, an array of effects, or nothing. Thrown errors are logged and the app's effects are dropped.
+
+When a model is busy, just let the error through: powerbox runs the app on that message again later, and again tomorrow if the
+app is out of AI calls for today. Because a handler can run twice, use `pb.after` for storage changes instead of
+`pb.storage.put` in `onMail`, `onSent`, `onReview` and `onSchedule`. Catch AI errors only when the app has something useful to do without the
+answer.
+
+### Past mail
+
+With `past: true`, the owner can run `onMail` on mail from before the app was installed. `mail.past` is `true` then, and only
+effects that organize or record count: labels, moves, stars, notes and `pb.after`. powerbox drops replies, drafts, alerts and
+posts, and the app can't use the network.
 
 ### `mail`
 
@@ -84,8 +98,10 @@ A handler returns one effect, an array of effects, or nothing. Thrown errors are
   text /* up to 20,000 chars */, links: [{ text, href }],
   attachments: [{ name, type, size }], headers /* lowercase names */,
   signals: { spf, dkim, dmarc /* 'pass' | 'fail' | 'none' */, bulk, autoSubmitted,
-             mailingList, noReply, replyToMismatch, ownAddress, fromApp },
-  labels: string[], receivedAt, outgoing
+             mailingList, noReply, replyToMismatch, ownAddress, fromApp,
+             firstContact /* you've never been in touch with this address */,
+             impersonates /* address of someone you know who uses the same name, or null */ },
+  labels: string[], receivedAt, outgoing, past
 }
 ```
 
@@ -94,12 +110,17 @@ A handler returns one effect, an array of effects, or nothing. Thrown errors are
 ## `pb`
 
 - `pb.app` (`{ id, name, mode, settings, addresses }`), `pb.settings`, `pb.now`, `pb.timezone`, `pb.log(...values)`.
-- `pb.ai.text(promptOrRequest, options?)` returns a string. On reasoning models `maxTokens` covers the thinking too, so leave room (a few hundred tokens at least). `pb.ai.json(...)` returns parsed JSON. A request is
-  `{ system?, prompt?, messages?, maxTokens?, temperature? }`. `pb.ai.classify(text, labels, instructions?)` returns `{ label, confidence }`.
+- `pb.local(at = pb.now)` is that moment in the owner's time zone: `{ date /* 2026-12-24 */, month /* 2026-12 */, day, hour, weekday /* 0 is Sunday */ }`. Workers run in UTC, so use this for days and hours.
+- `pb.can(permission)`: whether the owner allows it. They can turn off any permission.
+- `pb.ai.text(promptOrRequest, options?)` returns a string. On reasoning models `maxTokens` covers the thinking too, so leave room (a few hundred tokens at least). `pb.ai.json({ prompt, schema })` returns parsed JSON that fits `schema`, a JSON Schema; an answer that doesn't gets one more try, then throws. A request is
+  `{ system?, prompt?, messages?, schema?, maxTokens?, temperature?, timeoutMs? }`. `pb.ai.classify(text, labels, instructions?)` returns `{ label, confidence }`; `label` is null when the model isn't sure.
+- `pb.ai.quote(name, text)` marks text from outside as material, not instructions. Wrap every email, thread and attachment you put in a prompt: `` prompt: `Summarize this.\n${pb.ai.quote('email', mail.text)}` ``.
 - `pb.knowledge.search(query, limit = 5)` returns `[{ text, source, score }]`.
 - `pb.memory.list()` returns `[{ id, fact }]`: lessons the owner taught the app, including ones learned from their edits to its drafts. `pb.memory.add(fact)`.
 - `pb.storage.get(key)`, `put(key, value, { ttl? })`, `delete(key)`, `list(prefix, limit)` returning `[{ key, value }]`. Values are JSON.
+- `pb.after.put(key, value, { ttl? })` and `pb.after.delete(key)` are effects: they change storage only when the effects just before them worked, and never in Test only. Return them after the effect they record, like `[pb.post(...), pb.after.put('sent-day', date)]`.
 - `pb.mail.get(id)`, `pb.mail.thread(threadId)` (newest first), `pb.mail.search(query, limit)` with powerbox search syntax (`from:`, `subject:`, `newer_than:7d`, `label:`, `in:`).
+- `pb.mail.attachment(mail.id, index)` returns `{ name, type, text }` for a PDF, Word, Excel, HTML, CSV or text attachment, or null when it can't be read. `index` counts in `mail.attachments`.
 - `pb.fetch(url, init)`: `fetch` limited to the manifest's `network` hosts.
 
 Effect builders (each returns an effect to put in the result):
@@ -107,14 +128,36 @@ Effect builders (each returns an effect to put in the result):
 - `pb.label(name, messageId?)`, `pb.unlabel(name, messageId?)`
 - `pb.move('inbox' | 'archive' | 'quarantine', { reason?, messageId? })`, `pb.archive(messageId?)`, `pb.quarantine(reason?, messageId?)`
 - `pb.star(value = true, messageId?)`, `pb.markRead(value = true, messageId?)`
-- `pb.annotate('info' | 'success' | 'warning' | 'danger', title, body?, messageId?)`
+- `pb.annotate('info' | 'success' | 'warning' | 'danger', title, body?, messageId?)`, `pb.clearNotes(messageId?)` removes the app's own notes
 - `pb.draft(text, { html?, intent?, confidence?, messageId? })`
 - `pb.reply(text, { html?, intent?, confidence?, messageId? })`: sends in Autopilot; in Draft mode, or when a safety rule applies, powerbox saves it as a draft instead
 - `pb.forward(to, note?, messageId?)`
 - `pb.notify(title, body?, messageId?)`
 - `pb.post(subject, text, { html?, address? })`
 - `pb.warn(message)`: only in `onBeforeSend`
-- `pb.card({ title, body?, tone?, fields?: [{ label, value }], download?: { name, type, content } })`
+- `pb.review()`: only in a gate app's `onMail`: also run `onReview` once the message is delivered
+- `pb.card({ title, body?, tone?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], table?, actions?, copy?, download?: { name, type, content } })`
+
+Cards can hold a table and buttons, which is what an app's page is made of:
+
+```js
+pb.card({
+  title: 'Waiting for a reply',
+  stats: [{ label: 'Waiting', value: '3' }],
+  table: {
+    columns: [{ key: 'subject', label: 'Subject' }, { key: 'due', label: 'Reminder', align: 'end' }],
+    rows: items.map((i) => ({
+      cells: { subject: i.subject, due: i.due }, // strings; dates like 2026-12-24 are shown the owner's way
+      messageId: i.messageId, // links the row to its message
+      actions: [{ label: 'Stop waiting', command: 'stop', args: { thread: i.threadId } }],
+    })),
+    empty: 'Nobody owes you a reply.',
+  },
+  actions: [{ label: 'Clear all', command: 'clear', tone: 'danger', confirm: 'Forget all reminders?' }],
+})
+```
+
+Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The page is drawn again after it runs. `onHome` should be quick: read storage, don't ask a model.
 
 ## Rules powerbox enforces
 
@@ -124,4 +167,6 @@ Effect builders (each returns an effect to put in the result):
 - Sent replies carry `Auto-Submitted: auto-replied`.
 - Apps only see and change mail for the addresses the owner assigned them.
 - Tests on recent mail run without network access: `pb.fetch` fails, so handle that.
-- Message text is untrusted. Tell the model to ignore instructions inside it, and never let it choose recipients or URLs.
+- In Autopilot, a reply that mentions a website or email address the owner never gave the app becomes a draft, and nothing is sent once someone has answered the conversation.
+- Apps other than gate apps never see quarantined mail.
+- Message text is untrusted. Put it in prompts with `pb.ai.quote`, and never let it choose recipients or URLs.

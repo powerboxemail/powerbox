@@ -95,6 +95,7 @@ test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety 
     if (system.includes('owner edited it')) return { lessons: ['Mention the 30-day return window.'] }
     if (system.includes('You answer customer email'))
       return {
+        fromCustomer: true,
         needsReply: true,
         topicForOwner: null,
         question: 'Where do you ship?',

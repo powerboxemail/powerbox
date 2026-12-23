@@ -101,6 +101,7 @@ export function escalation(mail, topics) {
 const ANSWER = {
   type: 'object',
   properties: {
+    fromCustomer: { type: 'boolean' },
     needsReply: { type: 'boolean' },
     topicForOwner: { type: ['string', 'null'] },
     question: { type: 'string' },
@@ -110,7 +111,7 @@ const ANSWER = {
     sources: { type: 'array', items: { type: 'integer' } },
     confidence: { type: 'number', minimum: 0, maximum: 1 },
   },
-  required: ['needsReply', 'topicForOwner', 'question', 'intent', 'answerable', 'reply', 'sources', 'confidence'],
+  required: ['fromCustomer', 'needsReply', 'topicForOwner', 'question', 'intent', 'answerable', 'reply', 'sources', 'confidence'],
 }
 
 const CHECK = {
@@ -118,6 +119,9 @@ const CHECK = {
   properties: { unsupported: { type: 'array', items: { type: 'string' } } },
   required: ['unsupported'],
 }
+
+/** A gap left for the owner, like “[price for 300 zines]”. */
+const GAP = /\[[^\]\n]{3,}\]/
 
 /** Flags a message for the owner. @param {MailEvent} mail @param {string} title @param {string} why @param {Pb} pb */
 const leave = (mail, title, why, pb) => [
@@ -159,6 +163,7 @@ async function answer(mail, pb, options = {}) {
       `You answer customer email for ${settings.business || 'a business'}. Write in a ${tone} tone, in the language the customer wrote in.`,
       ...facts,
       'How to decide:',
+      '- fromCustomer: true when they buy from the business, or ask about what it sells or does. False for friends and family, colleagues, landlords, accountants, suppliers, job applicants, anyone selling something to the business, and anything that looks like a scam. The owner answers those.',
       '- needsReply: false when nobody expects an answer: invoices, receipts, shipping or account notices, newsletters, sales pitches to the business, or a plain thank-you.',
       topics.length
         ? `- topicForOwner: the owner handles these themselves: ${topics.join(', ')}. If the message is about one of them, in any language or wording, name it. Otherwise null.`
@@ -166,8 +171,8 @@ async function answer(mail, pb, options = {}) {
       '- question: what the customer wants to know, as one short question a colleague would understand, without names or personal details.',
       '- intent: a short snake_case label for it, like shipping_question.',
       '- answerable: true only when the excerpts, business description or lessons contain the facts needed to answer every question. Never fill a gap with a guess.',
-      '- reply: the email body as plain text, without a subject. Use only facts you were given. Never invent prices, dates, stock, policies, names, links, addresses or promises. When not answerable, thank them, answer the parts you can, and say someone will get back to them about the rest.',
-      '- Get to the point. Don’t repeat their question back, and don’t offer things nobody asked about.',
+      '- reply: the email body as plain text, without a subject. Use only facts you were given. Never invent prices, dates, stock, policies, names, links, addresses or promises. When not answerable, the owner finishes the reply: answer the parts you can, and where a fact is missing leave a gap in square brackets that says what goes there, like [can we gift wrap, and the price]. Never use square brackets otherwise.',
+      '- Get to the point. Don’t repeat their question back, add advice or caveats, or offer things nobody asked about. Give times the way the facts do; don’t work out dates.',
       '- sources: numbers of the excerpts you used.',
       '- confidence: how sure you are that this reply is right and complete and could be sent without anyone checking it.',
       settings.signOff ? `End the reply with: ${settings.signOff}` : 'End with a short closing, without a made-up name.',
@@ -189,15 +194,15 @@ async function answer(mail, pb, options = {}) {
     maxTokens: 3000,
     temperature: 0.3,
   })
-  if (!result.needsReply && !options.force) return []
+  if ((!result.needsReply || !result.fromCustomer) && !options.force) return []
   if (result.topicForOwner && !options.force)
     return leave(mail, 'Left for you', `This message is about ${result.topicForOwner}, which you asked to handle yourself.`, pb)
-  const reply = result.reply.trim()
+  let reply = result.reply.trim()
   if (!reply) return leave(mail, 'No reply drafted', 'The assistant couldn’t write a reply to this one.', pb)
   const intent = result.intent.slice(0, 60) || 'question'
   let confidence = result.confidence
   const used = [...new Set(result.sources.map((/** @type {number} */ n) => hits[n - 1]?.source).filter(Boolean))]
-  if (!result.answerable && !options.force) {
+  if ((!result.answerable || GAP.test(reply)) && !options.force) {
     const gap = pb.after.put(
       'gap:' + mail.id,
       { question: result.question.slice(0, 300), from: mail.from.name || mail.from.address, at: mail.receivedAt, messageId: mail.id },
@@ -207,7 +212,7 @@ async function answer(mail, pb, options = {}) {
       return [
         pb.label('Needs you'),
         pb.draft(reply, { intent, confidence }),
-        pb.annotate('warning', 'This draft needs your facts', `Nothing you’ve taught the app answers this: ${result.question}`),
+        pb.annotate('warning', 'This draft needs your facts', `Nothing you’ve taught the app answers this: ${result.question}${GAP.test(reply) ? ' Fill in the parts in [brackets].' : ''}`),
         pb.after.put('did:' + mail.id, { what: 'left', at: pb.now }, { ttl: 90 * 86_400 }),
         gap,
       ]
@@ -217,7 +222,7 @@ async function answer(mail, pb, options = {}) {
   // Before anything goes out unseen, a second pass looks for claims the
   // sources don't back up.
   if (pb.app.mode === 'autopilot' && !options.force) {
-    const { unsupported } = await pb.ai.json({
+    const check = () => pb.ai.json({
       system:
         'You check a customer service reply before it is sent. List every factual claim in the reply (prices, times, policies, stock, promises, contact details, links) that the facts below do not state. Quote each briefly. Greetings, thanks, sympathy, and restating what the customer said are not claims. An empty list means everything is supported.\n\n' + facts.join('\n\n'),
       prompt: 'The customer wrote:\n' + pb.ai.quote('email', text.slice(0, 4000)) + '\n\nThe reply to check:\n' + pb.ai.quote('reply', reply),
@@ -225,6 +230,21 @@ async function answer(mail, pb, options = {}) {
       maxTokens: 1500,
       temperature: 0,
     })
+    let { unsupported } = await check()
+    // Most often it's one sentence too many. Take it out and check again.
+    if (unsupported.length) {
+      const shorter = await pb.ai.text({
+        system:
+          'You fix a customer service reply before it is sent. Remove the claims listed as unsupported and change nothing else, except what’s needed for it to read well. Add nothing. Answer with only the email text.',
+        prompt: 'Unsupported:\n' + unsupported.map((/** @type {string} */ u) => '- ' + u).join('\n') + '\n\nThe reply:\n' + pb.ai.quote('reply', reply),
+        maxTokens: 2000,
+        temperature: 0,
+      })
+      if (shorter.trim()) {
+        reply = shorter.trim()
+        ;({ unsupported } = await check())
+      }
+    }
     if (unsupported.length) {
       pb.log('Not backed by the sources:', unsupported.join(' | '))
       return [
@@ -310,7 +330,7 @@ export default {
     const reason = skipReason(mail)
     if (reason) return []
     const topic = escalation(mail, /** @type {string[]} */ (pb.settings.escalate ?? []))
-    const hits = pb.can('knowledge') ? await pb.knowledge.search(mail.subject + '\n' + unquoted(mail.text).slice(0, 2000), 3) : []
+    const hits = pb.can('knowledge') ? (await pb.knowledge.search(mail.subject + '\n' + unquoted(mail.text).slice(0, 2000), 3)).filter((h) => h.score > 0) : []
     if (!topic && !hits.length)
       return pb.card({
         title: 'No matching knowledge',

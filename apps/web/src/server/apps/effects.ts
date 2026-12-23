@@ -545,6 +545,9 @@ async function applyOne(
       // Work can wait hours for a busy model; by then you may have answered.
       if (event.type !== 'command' && !followUp && (await answered(rt, target)))
         return { effect, status: 'blocked', detail: 'Someone already answered this conversation.', messageId }
+      // Another app found something wrong with it while this one was writing.
+      if (event.type !== 'command' && target.folder === 'quarantine')
+        return { effect, status: 'blocked', detail: 'The message is in Quarantine.', messageId }
       const [drafted] = await db.all('SELECT 1 FROM app_drafts WHERE app_id=? AND message_id=?', spec.id, messageId)
       if (effect.type === 'draft' || spec.mode !== 'autopilot') {
         const why = effect.type === 'reply' ? ' (the app is in ' + (spec.mode === 'draft' ? 'Draft' : 'Dry run') + ' mode)' : ''

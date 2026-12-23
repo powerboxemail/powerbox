@@ -29,7 +29,7 @@ function Missing({ bindings }: { bindings: AppsOverview['bindings'] }) {
   if (!bindings.ai)
     return (
       <p className="notice warn" role="status">
-        Apps that use AI need the Workers AI binding (AI). Add it in <code>wrangler.jsonc</code> and deploy again.
+        Apps that use AI need the Workers AI binding (AI). Add it in <code>wrangler.jsonc</code>, or set <code>LLM_URL</code> to use another model service, and deploy again.
       </p>
     )
   return null
@@ -153,6 +153,11 @@ function AppsPage() {
       </header>
       <div className="settingsBody appsBody">
         <Missing bindings={overview.bindings} />
+        {overview.outside && overview.bindings.loader && (
+          <p className="hint">
+            Apps that use AI send message text to <b>{overview.outside.host}</b> ({overview.outside.model}), the model service set for this server.
+          </p>
+        )}
         <section className="card">
           <div className="cardHead">
             <div>

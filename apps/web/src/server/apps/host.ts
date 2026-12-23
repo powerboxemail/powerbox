@@ -205,7 +205,11 @@ export class HostApi implements Host {
     if (!part || !READABLE.test(part.type + ' ' + part.name)) return null
     const bytes = new Uint8Array(await part.load())
     if (bytes.length > MAX_ATTACHMENT) return null
-    const text = await documentText(this.env, part.name, part.type, bytes).catch(() => null)
+    const text = await documentText(this.env, part.name, part.type, bytes).catch((error) => {
+      // Worth another try later, unlike a file it can't make sense of.
+      if (error instanceof AiBusy) throw new Error('[busy] ' + error.message)
+      return null
+    })
     return text === null ? null : { name: part.name, type: part.type, text: text.slice(0, 60_000) }
   }
 }

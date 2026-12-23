@@ -35,6 +35,9 @@ const CONTEXT = /\b(code|passcode|one[- ]time|otp|verification|2fa|two[- ](facto
 // Numbers that are something else: “invoice 10234”, “order #48213”, “$1200”.
 const OTHER = /(#|no\.?|number|invoice|order|ref(erence)?|case|ticket|id|zip|postal|promo|discount|coupon|gift|error|[$€£])\s*(code)?\s*[:#]?\s*$/i
 
+// “20% off with code DRUM20”.
+const PROMO = /\d\s?%|\b(off|discount|coupon|promo(tion)?|voucher|sale|save|checkout|shipping|deal)\b/i
+
 /** @param {MailEvent} mail */
 export function findCode(mail) {
   const text = mail.subject + '\n' + mail.text.slice(0, 5000)
@@ -54,6 +57,7 @@ export function findCode(mail) {
         if (!/\d/.test(code)) continue
         if (/^(19|20)\d{2}$/.test(code)) continue
         if (OTHER.test(line.slice(0, line.indexOf(match[1], match.index)))) continue
+        if (PROMO.test(line)) continue
         // A bare number counts next to the words, or alone on its own line.
         const near = [line, ...lines.slice(0, i).filter((l) => l.trim()).slice(-2)].join(' ')
         if (pattern !== patterns[0] && !CONTEXT.test(near)) continue

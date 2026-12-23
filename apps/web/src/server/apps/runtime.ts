@@ -4,12 +4,16 @@ import { runJob, wants } from './dispatch'
 import { appsEnabled } from './enabled'
 import { limiter, loaderRunner, type AppsRuntime, type Runner } from './runner'
 
+/** The platform counts app Workers per invocation, whoever starts them. */
+const slots = new WeakMap<ExecutionContext, ReturnType<typeof limiter>>()
+
 /**
  * The apps runtime for one request, email, queue batch or cron run. Without
  * the queue binding, background work runs after the response instead.
  */
 export function appsRuntime(env: Settings, ctx: ExecutionContext, run: Runner = loaderRunner(env, ctx)): AppsRuntime {
-  const slot = limiter(4)
+  const slot = slots.get(ctx) ?? limiter(4)
+  slots.set(ctx, slot)
   const db = d1Store(env.DB)
   return {
     env,
