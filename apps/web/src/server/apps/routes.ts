@@ -173,6 +173,36 @@ async function removeApp(rt: AppsRuntime, id: string) {
   await db.run('DELETE FROM apps WHERE id=?', id)
 }
 
+/**
+ * What a change to an app was, for the audit log. Settings are named, not
+ * quoted: they can hold keys and passwords.
+ */
+export function appChange(input: Record<string, unknown>): string | null {
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : null)
+  const names = (label: string, value: unknown) => {
+    const found = list(value)
+    return found && `${label}: ${found.join(', ') || 'none'}`
+  }
+  const settings = input.settings && typeof input.settings === 'object' ? Object.keys(input.settings) : []
+  return (
+    [
+      typeof input.mode === 'string' && 'Mode: ' + (MODE_NAMES[input.mode] ?? input.mode),
+      typeof input.paused === 'boolean' && (input.paused ? 'All apps paused' : 'All apps resumed'),
+      names('Permissions', input.granted),
+      names('Addresses', input.addresses),
+      names('Websites', input.network),
+      names('Forwards to', input.forwardTo),
+      typeof input.aiDailyLimit === 'number' && `AI calls a day: ${input.aiDailyLimit}`,
+      typeof input.version === 'number' && `Version ${input.version}`,
+      typeof input.days === 'number' && `Last ${input.days} days`,
+      settings.length > 0 && 'Settings: ' + settings.join(', '),
+    ]
+      .filter(Boolean)
+      .join(' · ') || null
+  )
+}
+const MODE_NAMES: Record<string, string> = { off: 'Off', 'dry-run': 'Test only', draft: 'Draft', autopilot: 'Autopilot' }
+
 /** Owner endpoints for Powerapps. Returns null for paths it doesn't own. */
 export async function appsApi(
   rt: AppsRuntime,

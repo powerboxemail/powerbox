@@ -157,7 +157,7 @@ pb.card({
 })
 ```
 
-Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The page is drawn again after it runs. `onHome` should be quick: read storage, don't ask a model.
+Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The page is drawn again after it runs. Buttons show only on the app's page (`onHome`). In a message, offer a `context: 'message'` command instead. `onHome` should be quick: read storage, don't ask a model.
 
 ## Rules powerbox enforces
 

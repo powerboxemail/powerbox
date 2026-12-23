@@ -70,9 +70,25 @@ export function messagesOf(request: AiRequest): ChatMessage[] {
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 60_000
 
+/** What a service said went wrong, short enough to show: no markup, no stack. */
+export function detailOf(text: string) {
+  let said = text
+  try {
+    const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown }
+    const message = typeof parsed.error === 'string' ? parsed.error : (parsed.error?.message ?? parsed.message)
+    if (typeof message === 'string') said = message
+  } catch {}
+  return said
+    .replace(/<(style|script|title)\b[\s\S]*?<\/\1>|<[^>]+>/gi, ' ')
+    .replace(/\s+at (?:async )?(?:[^\s()]+ \([^()]*(?::\d+)|(?:node|file|https?):)[\s\S]*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200)
+}
+
 /** What a failed call means: try again, out of allowance, or a real error. */
 function failure(status: number, text: string): Problem {
-  const detail = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const detail = detailOf(text)
   if (/daily free allocation|insufficient_quota|credit balance|billing/i.test(text))
     return new AiSpent('The AI allowance for this account is used up: ' + detail)
   if (
@@ -97,7 +113,7 @@ async function send(env: Settings, model: string, inputs: Record<string, unknown
       body: JSON.stringify({ model: env.LLM_MODEL, ...inputs }),
       signal,
     }).catch((error) => {
-      throw new AiBusy('The AI model couldn’t be reached: ' + String(error instanceof Error ? error.message : error).slice(0, 120))
+      throw new AiBusy('The AI model couldn’t be reached: ' + detailOf(String(error instanceof Error ? error.message : error)))
     })
     if (!response.ok) throw failure(response.status, await response.text().catch(() => ''))
     return inputs.stream ? response.body : response.json()
@@ -301,7 +317,7 @@ export async function documentText(env: Settings, name: string, type: string, by
   if (!env.AI) throw new Problem(503, 'Reading this kind of file needs Workers AI.')
   // A document it can't read comes back as a result; a throw is the service.
   const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }]).catch((error) => {
-    throw new AiBusy('The document reader didn’t answer: ' + String(error instanceof Error ? error.message : error).slice(0, 160))
+    throw new AiBusy('The document reader didn’t answer: ' + detailOf(String(error instanceof Error ? error.message : error)))
   })) as unknown as (
     | { format: 'markdown' | 'text'; data: string }
     | { format: 'error'; error: string }

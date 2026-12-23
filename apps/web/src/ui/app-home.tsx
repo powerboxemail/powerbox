@@ -26,7 +26,7 @@ import {
   type PendingWork,
 } from '../apps-model'
 import { api } from '../mail-api'
-import { CardParts, CardView, OutcomeList } from './app-cards'
+import { CardParts, CardView, OutcomeList, readable } from './app-cards'
 import { StringSelect } from './apps'
 import { ago } from './data'
 import { toast } from './toast'
@@ -92,7 +92,7 @@ export function AppHomeCards({ app }: { app: AppDetail }) {
       )}
       {home?.cards.map((card, i) => (
         <section className="card appHome" key={card.title + i}>
-          <h2>{card.title}</h2>
+          <h2>{readable(card.title)}</h2>
           <CardParts card={card} links={home.links} onRun={(a) => run(a.label, a.command, a.args)} />
         </section>
       ))}

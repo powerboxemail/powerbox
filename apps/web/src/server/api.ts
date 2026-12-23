@@ -115,7 +115,7 @@ import {
   type DomainRow,
 } from './domains'
 import type { Mail } from '../model'
-import { appsApi, uploadSource } from './apps/routes'
+import { appChange, appsApi, uploadSource } from './apps/routes'
 import { appsRuntime } from './apps/runtime'
 import { beforeSend, wants } from './apps/dispatch'
 import { appsEnabled } from './apps/enabled'
@@ -1575,7 +1575,7 @@ async function dispatch(
       ? ((await request
           .clone()
           .json()
-          .catch(() => null)) as { id?: unknown; template?: unknown } | null)
+          .catch(() => null)) as Record<string, unknown> | null)
       : null
     const handled = await appsApi(apps, request, {
       email: actor.email,
@@ -1595,6 +1595,7 @@ async function dispatch(
         // /api/app/source/upload becomes app.source.upload.
         action: path.slice('/api/'.length).replace(/^apps/, 'app').replaceAll('/', '.'),
         target: typeof target === 'string' ? target : null,
+        detail: named && appChange(named),
       })
     }
     if (handled) return handled

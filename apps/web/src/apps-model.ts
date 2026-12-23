@@ -288,7 +288,14 @@ export function modesFor(app: ModeSubject): Mode[] {
 export function modeText(mode: Mode, app: ModeSubject) {
   const asked = app.requested ?? app.permissions ?? []
   if (mode === 'autopilot' && !asked.includes('mail.send'))
-    return { label: 'On', detail: app.events.some((e) => AUTOMATIC.includes(e)) ? 'Acts on your mail as it arrives.' : 'Ready when you open a message or run a command.' }
+    return {
+      label: 'On',
+      detail: app.events.some((e) => e !== 'schedule' && AUTOMATIC.includes(e))
+        ? 'Acts on your mail as it arrives.'
+        : app.events.includes('schedule')
+          ? 'Runs on its schedule.'
+          : 'Ready when you open a message or run a command.',
+    }
   return MODE_TEXT[mode]
 }
 

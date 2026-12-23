@@ -338,7 +338,11 @@ export function createPb(host, event, logs) {
        * Null when it can't be read. `index` counts from 0 in `mail.attachments`.
        * @param {string} id @param {number=} index
        */
-      attachment: (id, index = 0) => host.mailAttachment(id, index),
+      attachment: (id, index = 0) =>
+        host.mailAttachment(id, index).catch((error) => {
+          // The reader being down is like a busy model: worth another try.
+          throw MARK.test(String(error?.message ?? error)) ? new AiError(error) : error
+        }),
     },
     /** @param {string} label @param {string=} messageId */
     label: (label, messageId) => fx({ type: 'label', label, messageId }),

@@ -135,7 +135,7 @@ const FOLDERS = ['sent', 'archive', 'quarantine', 'trash']
  * Apps write dates as 2026-12-24, which sorts and stores well. People get
  * their own way of writing them.
  */
-const readable = (text: string) =>
+export const readable = (text: string) =>
   text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, y, m, d) =>
     new Date(+y, +m - 1, +d)
       .toLocaleDateString([], {
@@ -313,7 +313,7 @@ export function CardView({ card, onRun }: { card: Card; onRun?: RunAction }) {
     <div className="appCard" data-tone={card.tone ?? 'info'}>
       <div className="appCardHead">
         <Icon size={16} aria-hidden="true" />
-        <b>{card.title}</b>
+        <b>{readable(card.title)}</b>
       </div>
       <CardParts card={card} onRun={onRun} />
     </div>

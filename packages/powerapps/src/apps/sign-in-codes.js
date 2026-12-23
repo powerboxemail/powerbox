@@ -37,6 +37,8 @@ const OTHER = /(#|no\.?|number|invoice|order|ref(erence)?|case|ticket|id|zip|pos
 
 // “20% off with code DRUM20”.
 const PROMO = /\d\s?%|\b(off|discount|coupon|promo(tion)?|voucher|sale|save|checkout|shipping|deal)\b/i
+// “Your verification code for checkout is 482913” isn't one.
+const SIGN_IN = /\b(verif\w*|sign[- ]?in|log[- ]?in|one[- ]time|passcode|otp|2fa|security)\b/i
 
 /** @param {MailEvent} mail */
 export function findCode(mail) {
@@ -57,7 +59,7 @@ export function findCode(mail) {
         if (!/\d/.test(code)) continue
         if (/^(19|20)\d{2}$/.test(code)) continue
         if (OTHER.test(line.slice(0, line.indexOf(match[1], match.index)))) continue
-        if (PROMO.test(line)) continue
+        if (PROMO.test(line) && !SIGN_IN.test(line)) continue
         // A bare number counts next to the words, or alone on its own line.
         const near = [line, ...lines.slice(0, i).filter((l) => l.trim()).slice(-2)].join(' ')
         if (pattern !== patterns[0] && !CONTEXT.test(near)) continue
@@ -79,7 +81,7 @@ export default {
     const tidy = pb.settings.tidy
     return [
       pb.label('Code'),
-      pb.annotate('success', 'Code: ' + code, 'Found by Sign-in Codes.'),
+      pb.annotate('success', 'Code: ' + code),
       ...(tidy === 'now' ? [pb.archive()] : []),
       ...(tidy === 'hour' ? [pb.after.put('code:' + mail.id, { at: pb.now }, { ttl: 7 * 86_400 })] : []),
     ]

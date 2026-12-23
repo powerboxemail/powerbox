@@ -4,7 +4,9 @@ import { ingest } from '../src/server/mail'
 import { dueSchedules, homeCards, runCommand, runJob } from '../src/server/apps/dispatch'
 import { applyEffects } from '../src/server/apps/effects'
 import { HostApi } from '../src/server/apps/host'
-import { chat } from '../src/server/apps/ai'
+import { chat, detailOf } from '../src/server/apps/ai'
+import { searchKnowledge } from '../src/server/apps/knowledge'
+import { appChange } from '../src/server/apps/routes'
 import { appRow, specOf } from '../src/server/apps/store'
 import { registrable } from '../src/server/apps/events'
 import type { AppSummary } from '../src/apps-model'
@@ -373,6 +375,8 @@ test('Sign-in Codes finds codes, not invoice or order numbers', async () => {
   assert.equal(code('Verify', 'Enter the code below\n\nX7K-29Q'), 'X7K-29Q')
   assert.equal(code('Invoice 10234', 'Sign in to view invoice 10234. For security, never share your password.'), null)
   assert.equal(code('Order #48213 confirmed', 'Your verification documents for order 48213 are attached. Total $1200.'), null)
+  assert.equal(code('Weekend sale', '20% off with code DRUM20'), null)
+  assert.equal(code('Checkout', 'Your verification code for checkout is 482913'), '482913')
   assert.equal(code('Discount', 'Use discount code 554433 today'), null)
 })
 
@@ -480,4 +484,198 @@ test('Scam Shield: everyday mail about passwords and codes raises no warning', a
     assert.equal(assess(mail(text), {}).score, 0, text)
   for (const text of ['Please reply with your password.', 'Email me your login details today.', 'Can you send me the verification code you just got?'])
     assert.ok(assess(mail(text), {}).score >= 3, text)
+})
+
+/** Mail with a PDF, which only Workers AI's document reader can open. */
+const withPdf = (subject: string, text: string) =>
+  new TextEncoder().encode(
+    [
+      'From: "Fjord Print" <a@fjord.example>',
+      'To: hello@example.com',
+      'Subject: ' + subject,
+      `Message-ID: <${crypto.randomUUID()}@fjord.example>`,
+      'Date: Sat, 28 Nov 2026 10:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      text,
+      '--b',
+      'Content-Type: application/pdf; name="invoice-88.pdf"',
+      'Content-Disposition: attachment; filename="invoice-88.pdf"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      btoa('%PDF-1.4 stand-in'),
+      '--b--',
+      '',
+    ].join('\r\n'),
+  )
+const RECEIPTS = ['mail.read', 'mail.organize', 'mail.post', 'ai', 'storage', 'notify']
+const EMPTY_INVOICE = { kind: 'invoice', vendor: 'Fjord Print', amount: null, currency: 'EUR', date: '2026-11-28', due: null, number: '88', paid: false, description: '' }
+
+test('Receipts waits when the document reader is down, then reads the PDF', async () => {
+  let down = true
+  const ai = Object.assign(fakeAi((_m, prompt) => (/480,00/.test(prompt) ? { ...EMPTY_INVOICE, amount: 480 } : EMPTY_INVOICE)), {
+    async toMarkdown() {
+      if (down) throw new Error('internal error')
+      return [{ format: 'markdown', data: 'Invoice 88\nTotal 480,00 EUR' }]
+    },
+  })
+  const h = setup({ ai })
+  try {
+    await seedMailbox(h.db)
+    await call(h.rt, 'app/install', { template: 'receipts', mode: 'autopilot', granted: RECEIPTS })
+    await deliver(h, withPdf('Invoice 88', 'Your invoice is attached.'))
+    await drain(h)
+    assert.deepEqual(await all(h, 'SELECT state FROM app_work'), [{ state: 'waiting' }])
+    assert.equal((await homeCards(h.rt, 'receipts')).cards[0].table?.rows.length, 0)
+    down = false
+    await h.db.run('UPDATE app_work SET at=1')
+    await dueSchedules(h.rt)
+    await drain(h)
+    const [row] = (await homeCards(h.rt, 'receipts')).cards[0].table!.rows
+    assert.match(JSON.stringify(row.cells), /480\.00/)
+  } finally {
+    h.file.close()
+  }
+})
+
+test('Receipts says so when a PDF can’t be read, instead of dropping the invoice', async () => {
+  const ai = Object.assign(fakeAi(() => EMPTY_INVOICE), {
+    toMarkdown: async () => [{ format: 'error', error: 'no text layer' }],
+  })
+  const h = setup({ ai })
+  try {
+    await seedMailbox(h.db)
+    await call(h.rt, 'app/install', { template: 'receipts', mode: 'autopilot', granted: RECEIPTS })
+    await deliver(h, withPdf('Invoice 88', 'Your invoice is attached.'))
+    await drain(h)
+    assert.deepEqual(await all(h, 'SELECT state FROM app_work'), [{ state: 'done' }])
+    const [note] = await all<{ title: string; body: string }>(h, 'SELECT title,body FROM app_notifications')
+    assert.match(note.title, /Couldn’t read the invoice from Fjord Print/)
+    assert.match(note.body, /invoice-88\.pdf/)
+  } finally {
+    h.file.close()
+  }
+})
+
+test('Receipts notices invoices in other languages', async () => {
+  const { looksLikeReceipt } = (await import('@powerbox/powerapps/apps/receipts')) as { looksLikeReceipt: (m: object) => boolean }
+  const mail = (subject: string, text = '') => ({ subject, text, attachments: [], outgoing: false })
+  for (const subject of ['Rechnung 2026-114', 'Votre facture', 'Faktura 5521', 'Tu factura de noviembre'])
+    assert.ok(looksLikeReceipt(mail(subject)), subject)
+  assert.ok(!looksLikeReceipt(mail('Lunch on Friday?', 'Shall we meet at 12?')))
+  assert.ok(!looksLikeReceipt({ ...mail('Invoice 12'), outgoing: true }), 'invoices you send aren’t purchases')
+})
+
+test('a small knowledge base reaches the app whole, and marks what doesn’t match', async () => {
+  const h = setup({ ai: fakeAi(() => 'ok') })
+  try {
+    await seedMailbox(h.db)
+    await install(h, AI_LABELER, ['mail.read', 'mail.organize', 'ai'])
+    for (const text of ['We ship to Sweden in 3 to 5 days.', 'The studio is closed on Mondays.'])
+      await call(h.rt, 'app/source', { id: 'labeler', kind: 'text', text })
+    await drain(h)
+    const find = (query: string) => searchKnowledge(h.env, h.db, 'labeler', query, 8)
+    const hits = await find('How long is shipping to Sweden?')
+    assert.equal(hits.length, 2)
+    assert.match(hits[0].text, /Sweden/)
+    assert.ok(hits[0].score > 0)
+    assert.equal(hits[1].score, 0)
+    const foreign = await find('Hvornår holder I lukket?')
+    assert.deepEqual(foreign.map((f) => f.score), [0, 0], 'no shared words, still both')
+  } finally {
+    h.file.close()
+  }
+})
+
+test('Scam Shield reads a stranger’s clean-looking mail after delivery, and other apps don’t answer what it caught', async () => {
+  const h = setup({
+    ai: fakeAi((_m, _p, system) =>
+      system.includes('security analyst')
+        ? { scam: true, confidence: 0.98, reason: 'It offers a grant nobody applied for.' }
+        : 'Thank you!',
+    ),
+  })
+  try {
+    await seedMailbox(h.db)
+    await call(h.rt, 'app/install', { template: 'scam-shield', mode: 'autopilot', granted: ['mail.read', 'mail.organize', 'mail.annotate', 'ai', 'storage', 'notify'] })
+    await deliver(h, rawMail({ from: 'grants@fund.example', subject: 'Good news about your studio', text: 'You were selected. Write back to hear more.', headers: { 'Authentication-Results': 'mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass' } }))
+    const folder = async () => (await all<{ folder: string }>(h, 'SELECT folder FROM messages'))[0].folder
+    assert.equal(await folder(), 'inbox', 'it isn’t held up')
+    await drain(h)
+    assert.equal(await folder(), 'quarantine')
+    const [note] = await all<{ title: string }>(h, 'SELECT title FROM app_notifications')
+    assert.equal(note.title, 'Moved to Quarantine')
+
+    // An app that was still writing its answer when that happened.
+    await install(
+      h,
+      `export const manifest = { id: 'polite', name: 'Polite', version: '1.0.0', events: ['mail.received'], permissions: ['mail.read','drafts.create','mail.send'] }
+export default { manifest, onMail: () => [] }`,
+      ['mail.read', 'drafts.create', 'mail.send'],
+    )
+    const [{ id }] = await all<{ id: string }>(h, 'SELECT id FROM messages')
+    const { outcomes } = await applyEffects(h.rt, await specOf(h.env, await appRow(h.db, 'polite')), { type: 'mail.received', mail: { id } as never }, [{ type: 'reply', text: 'Thank you!' }])
+    assert.equal(outcomes[0].status, 'blocked')
+    assert.match(outcomes[0].detail ?? '', /Quarantine/)
+    assert.equal(h.sent.length, 0)
+  } finally {
+    h.file.close()
+  }
+})
+
+const ANSWERED = { fromCustomer: true, needsReply: true, topicForOwner: null, question: 'Do you gift wrap?', intent: 'gift_wrap', answerable: true, reply: 'Hi! We ship in 3 days.', sources: [], confidence: 0.97 }
+const autoReply = async (answer: object, unsupported: () => string[] = () => []) => {
+  const h = setup({
+    ai: fakeAi((_m, _p, system) => (system.startsWith('You check') ? { unsupported: unsupported() } : system.startsWith('You fix') ? 'Hi! We ship soon.' : { ...ANSWERED, ...answer })),
+  })
+  await seedMailbox(h.db)
+  await call(h.rt, 'app/install', {
+    template: 'business-autoreply',
+    mode: 'autopilot',
+    settings: { business: 'Acme', about: 'We ship in 3 days.' },
+    granted: ['mail.read', 'mail.organize', 'mail.annotate', 'mail.search', 'drafts.create', 'mail.send', 'ai', 'knowledge', 'storage', 'notify'],
+  })
+  await deliver(h, rawMail({ subject: 'Question', text: 'Do you gift wrap?', headers: { 'Authentication-Results': 'mx.cloudflare.net; dkim=pass; spf=pass; dmarc=pass' } }))
+  await drain(h)
+  const drafts = await all<{ n: number }>(h, 'SELECT count(*) n FROM app_drafts')
+  const labels = (await all<{ label: string }>(h, 'SELECT label FROM message_labels')).map((l) => l.label)
+  h.file.close()
+  return { sent: h.sent, drafts: drafts[0].n, labels }
+}
+
+test('Business Auto-reply sends what it can back up, and only drafts the rest', async () => {
+  const good = await autoReply({})
+  assert.deepEqual([good.sent.length, good.drafts], [1, 0])
+  const friend = await autoReply({ fromCustomer: false })
+  assert.deepEqual([friend.sent.length, friend.drafts, friend.labels], [0, 0, []], 'mail that isn’t from a customer is left alone')
+  // Even when the model says it's sure, a gap is never sent.
+  const gap = await autoReply({ reply: 'Hi! Gift wrap costs [price of gift wrap].' })
+  assert.deepEqual([gap.sent.length, gap.drafts, gap.labels], [0, 1, ['Needs you']])
+  // One claim too many is cut, checked again and sent.
+  let checks = 0
+  const cut = await autoReply({}, () => (checks++ ? [] : ['3 days']))
+  assert.equal(cut.sent.length, 1)
+  assert.match(cut.sent[0].text, /We ship soon/)
+  const stubborn = await autoReply({}, () => ['3 days'])
+  assert.deepEqual([stubborn.sent.length, stubborn.drafts], [0, 1])
+})
+
+test('what a model service said is shown without markup or a stack', () => {
+  assert.equal(detailOf('TypeError: fetch failed\n    at node:internal/deps/undici/undici:14900:13\n    at async x (/Users/a/b.js:1:2)'), 'TypeError: fetch failed')
+  assert.equal(detailOf('Error: nope at run (file:///x.js:1:2) at y (z.js:3:4)'), 'Error: nope')
+  assert.equal(detailOf('{"error":{"message":"Overloaded","type":"x"}}'), 'Overloaded')
+  assert.equal(detailOf('<html><head><title>502</title></head><body><h1>Bad gateway</h1></body></html>'), 'Bad gateway')
+  assert.equal(detailOf('Meet at noon (local time)'), 'Meet at noon (local time)')
+})
+
+test('the audit log says what changed in an app, and never quotes a setting', () => {
+  assert.equal(
+    appChange({ id: 'receipts', mode: 'autopilot', granted: ['mail.read', 'ai'], settings: { token: 'hush' } }),
+    'Mode: Autopilot · Permissions: mail.read, ai · Settings: token',
+  )
+  assert.equal(appChange({ id: 'receipts' }), null)
 })

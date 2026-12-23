@@ -732,7 +732,8 @@ function ActivityTab({ app, admin }: { app: AppDetail; admin: boolean }) {
                 <div className="activityHead">
                   <b>{eventText(r.event)}</b>
                   <small>
-                    {ago(r.at)} · {r.duration_ms} ms · {r.effects} effect{r.effects === 1 ? '' : 's'}
+                    {ago(r.at)} · {r.duration_ms < 1000 ? 'under a second' : `${Math.round(r.duration_ms / 1000)} s`}
+                    {r.error ? '' : r.effects ? ` · ${r.effects} change${r.effects === 1 ? '' : 's'}` : ' · nothing to do'}
                   </small>
                 </div>
                 {r.error && <p className="danger">{r.error}</p>}
