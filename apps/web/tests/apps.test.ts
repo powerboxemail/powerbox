@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ingest } from '../src/server/mail'
-import { runJob, dueSchedules, beforeSend, appDraft, changeRatio, housekeeping, runCommand, panelCards } from '../src/server/apps/dispatch'
+import { runJob, dueSchedules, beforeSend, appDraft, changeRatio, housekeeping, runCommand, homeCards, panelCards } from '../src/server/apps/dispatch'
 import { applyEffects } from '../src/server/apps/effects'
 import { specOf, appRow, inScope, hostAllowed, parseManifest } from '../src/server/apps/store'
 import { searchKnowledge, chunk } from '../src/server/apps/knowledge'
@@ -91,10 +91,20 @@ test('dry-run mode explains effects without changing mail, and missing permissio
 })
 
 test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety rules, and learns from edits', async () => {
-  const ai = fakeAi((_model, prompt, system) => {
+  const ai = fakeAi((_model, _prompt, system) => {
     if (system.includes('owner edited it')) return { lessons: ['Mention the 30-day return window.'] }
-    if (prompt.includes('Knowledge excerpts'))
-      return { reply: 'Hi! We ship worldwide within 3 days.\nThe Acme team', intent: 'shipping', answerable: true, confidence: 0.92, sources: [1] }
+    if (system.includes('You answer customer email'))
+      return {
+        needsReply: true,
+        topicForOwner: null,
+        question: 'Where do you ship?',
+        reply: 'Hi! We ship worldwide within 3 days.\nThe Acme team',
+        intent: 'shipping',
+        answerable: true,
+        confidence: 0.92,
+        sources: [1],
+      }
+    if (system.includes('You check a customer service reply')) return { unsupported: [] }
     return {}
   })
   const h = setup({ ai })
@@ -115,8 +125,8 @@ test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety 
     await deliver(h, rawMail({ subject: 'Do you ship to Canada?', text: 'Hi, do you ship to Canada and how long does it take?' }))
     assert.equal(h.jobs.length, 1, 'the async app is queued')
     await drain(h)
-    const prompt = ai.calls.find((c) => c.prompt.includes('Knowledge excerpts'))!
-    assert.match(prompt.prompt, /Orders leave our warehouse within 3 days/, 'knowledge is in the prompt')
+    const prompt = ai.calls.find((c) => c.system.includes('You answer customer email'))!
+    assert.match(prompt.system, /Orders leave our warehouse within 3 days/, 'knowledge is in the prompt')
     assert.match(prompt.system, /untrusted/)
     const drafts = await all<{ id: string; content: string }>(h.db, 'SELECT id,content FROM drafts')
     assert.equal(drafts.length, 1, 'Draft mode writes a draft')
@@ -139,10 +149,11 @@ test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety 
     await deliver(h, rawMail({ subject: 'Shipping to Spain?', text: 'Do you ship to Spain?' }))
     await drain(h)
     assert.equal(h.sent.length, 1)
+    assert.ok(ai.calls.some((c) => c.system.includes('You check a customer service reply')), 'the facts are checked before it goes out')
     assert.equal(h.sent[0].headers?.['Auto-Submitted'], 'auto-replied')
     assert.equal(h.sent[0].headers?.['X-powerbox-App'], 'business-autoreply')
     assert.match(h.sent[0].text, /ship worldwide/)
-    const lesson = ai.calls.filter((c) => c.prompt.includes('Knowledge excerpts')).at(-1)!
+    const lesson = ai.calls.filter((c) => c.system.includes('You answer customer email')).at(-1)!
     assert.match(lesson.system, /30-day return window/, 'learned lessons reach the next prompt')
     await deliver(h, rawMail({ subject: 'And Portugal?', text: 'And Portugal?' }))
     await drain(h)
@@ -168,7 +179,7 @@ test('Follow-up Reminders tracks a conversation by command and reminds on schedu
   const h = setup()
   try {
     await seedMailbox(h.db)
-    await call(h.rt, 'app/install', { template: 'follow-up', granted: ['mail.read', 'mail.organize', 'mail.annotate', 'storage', 'notify'], mode: 'autopilot', settings: { days: 2 } })
+    await call(h.rt, 'app/install', { template: 'follow-up', granted: ['mail.read', 'mail.organize', 'mail.annotate', 'storage', 'notify'], mode: 'autopilot', settings: { days: 2, track: 'picked', draft: false } })
     await h.db.run(
       "INSERT INTO messages(id,address,folder,sender,recipient,subject,body,created_at,thread_id,unread) VALUES ('s1','hello@example.com','sent','hello@example.com','partner@biz.example','Proposal','See attached',?,'s1',0)",
       Date.now(),
@@ -180,14 +191,19 @@ test('Follow-up Reminders tracks a conversation by command and reminds on schedu
     await drain(h)
     assert.equal((await all(h.db, 'SELECT 1 FROM app_notifications')).length, 0, 'not due yet')
     await h.db.run("UPDATE app_storage SET value=json_set(value,'$.due',1) WHERE app_id='follow-up'")
+    // Reminders come on weekdays during the day, whenever this test runs.
+    const wednesday = Date.UTC(2026, 11, 16, 10)
+    const run = h.rt.run
+    h.rt.run = (spec, event) => run(spec, { ...event, now: wednesday })
     await runJob(h.rt, { type: 'schedule', appId: 'follow-up' })
     const [n] = await all<{ title: string; thread_id: string }>(h.db, 'SELECT title,thread_id FROM app_notifications')
     assert.deepEqual(n, { title: 'Time to follow up', thread_id: 's1' })
-    assert.equal((await all<{ starred: number }>(h.db, "SELECT starred FROM messages WHERE id='s1'"))[0].starred, 1)
+    assert.deepEqual(await all(h.db, "SELECT label FROM message_labels WHERE message_id='s1'"), [{ label: 'Follow up' }])
     await dueSchedules(h.rt, Date.now())
     assert.equal(h.jobs.length, 0, 'not due again until the next interval')
-    const list = await runCommand(h.rt, 'follow-up', 'list', null)
-    assert.match(list.cards[0].fields?.[0].value ?? '', /Overdue/)
+    const home = await homeCards(h.rt, 'follow-up')
+    assert.equal(home.cards[0].table?.rows[0].cells.due, 'Overdue')
+    assert.deepEqual(home.links.s1, { threadId: 's1', folder: 'sent' }, 'the row opens the conversation')
   } finally {
     h.file.close()
   }

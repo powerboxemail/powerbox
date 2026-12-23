@@ -57,6 +57,9 @@ export class AppHost extends WorkerEntrypoint<Settings, HostProps> {
   async mailSearch(query: string, limit?: number) {
     return (await this.#api()).mailSearch(query, limit)
   }
+  async mailAttachment(id: string, index: number) {
+    return (await this.#api()).mailAttachment(id, index)
+  }
 }
 
 /**

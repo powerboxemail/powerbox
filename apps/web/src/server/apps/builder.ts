@@ -1,4 +1,4 @@
-import type { ChatMessage, Manifest, Permission } from '@powerbox/powerapps'
+import { HANDLERS, type ChatMessage, type Manifest, type Permission } from '@powerbox/powerapps'
 import edition from '#edition'
 import { guide } from '@powerbox/powerapps/bundle'
 import { Problem } from '../access'
@@ -85,17 +85,9 @@ export async function inspectCode(rt: AppsRuntime, code: string) {
     throw new Problem(422, 'The code didn’t load: ' + (result.error ?? 'it has no default export.'))
   const manifest = parseManifest(result.manifest)
   const handlers = new Set(result.handlers)
-  const NAMES: Record<string, string> = {
-    'mail.received': 'onMail',
-    'mail.beforeSend': 'onBeforeSend',
-    'mail.sent': 'onSent',
-    schedule: 'onSchedule',
-    command: 'onCommand',
-    panel: 'onPanel',
-  }
-  const missing = manifest.events.filter((e) => !handlers.has(NAMES[e]))
+  const missing = manifest.events.filter((e) => !handlers.has(HANDLERS[e]))
   if (missing.length)
-    throw new Problem(422, `The manifest lists ${missing.join(', ')} but the code doesn’t export ${missing.map((e) => NAMES[e]).join(', ')}.`)
+    throw new Problem(422, `The manifest lists ${missing.join(', ')} but the code doesn’t export ${missing.map((e) => HANDLERS[e]).join(', ')}.`)
   return { manifest, handlers: [...handlers] }
 }
 

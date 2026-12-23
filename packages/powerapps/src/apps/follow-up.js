@@ -7,26 +7,33 @@ export const manifest = {
   id: 'follow-up',
   name: 'Follow-up Reminders',
   description:
-    'Watches the mail you send and reminds you when nobody has replied after a few days. Track every sent message, or only the ones you pick.',
+    'Watches the mail you send and reminds you when nobody has replied after a few working days, with a short follow-up already drafted. It can tell which messages expect an answer, or track only the ones you pick.',
   icon: 'clock',
-  version: '1.0.0',
-  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel'],
+  version: '2.0.0',
+  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel', 'home'],
   schedule: { every: 60 },
-  permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'storage', 'notify'],
+  permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'drafts.create', 'ai', 'storage', 'notify'],
   commands: [
     { id: 'track', label: 'Remind me if nobody replies', context: 'message' },
     { id: 'untrack', label: 'Stop the follow-up reminder', context: 'message' },
-    { id: 'list', label: 'Show waiting follow-ups', context: 'global' },
+    { id: 'stop', label: 'Stop waiting', context: 'card' },
+    { id: 'later', label: 'Remind me later', context: 'card' },
   ],
   settings: [
-    { key: 'days', label: 'Remind me after (days)', type: 'number', default: 3 },
+    { key: 'days', label: 'Remind me after (working days)', type: 'number', default: 3 },
     {
-      key: 'trackAll',
-      label: 'Track every message I send',
-      type: 'boolean',
-      default: false,
-      description: 'Otherwise only conversations you pick with “Remind me if nobody replies”.',
+      key: 'track',
+      label: 'Which messages',
+      type: 'select',
+      default: 'smart',
+      options: [
+        { value: 'smart', label: 'The ones that expect an answer (uses AI)' },
+        { value: 'all', label: 'Everything I send' },
+        { value: 'picked', label: 'Only the ones I pick' },
+      ],
+      description: 'Pick one yourself with “Remind me if nobody replies” in a message’s apps menu.',
     },
+    { key: 'draft', label: 'Draft the follow-up for me', type: 'boolean', default: true, description: 'You’ll find it in Drafts. It’s never sent on its own.' },
     {
       key: 'ignore',
       label: 'Never track mail to',
@@ -38,27 +45,73 @@ export const manifest = {
 }
 
 const DAY = 86_400_000
+/** @typedef {{ messageId: string, threadId: string, subject: string, to: string, sent: number, due: number, reminded?: boolean }} Waiting */
+
+/**
+ * `days` working days after `from`, in the owner's time zone. The hour stays
+ * the same, except that weekends are skipped.
+ * @param {number} from @param {number} days @param {(at: number) => { weekday: number }} local
+ */
+export function workingDays(from, days, local) {
+  let at = from
+  for (let left = days; left > 0; ) {
+    at += DAY
+    const { weekday } = local(at)
+    if (weekday !== 0 && weekday !== 6) left--
+  }
+  return at
+}
 
 /** @param {Pb} pb */
-const delay = (pb) => Math.max(1, Math.min(60, Number(pb.settings.days) || 3)) * DAY
+const wait = (pb) => Math.max(1, Math.min(60, Math.round(Number(pb.settings.days) || 3)))
 
 /** @param {MailEvent} mail @param {Pb} pb */
 function ignored(mail, pb) {
-  const list = /** @type {string[]} */ (pb.settings.ignore ?? []).map((v) => v.toLowerCase())
-  return mail.to.some((to) => {
-    const address = to.toLowerCase()
-    return list.some((v) => v === address || (v.startsWith('@') && address.endsWith(v)))
-  })
+  const list = /** @type {string[]} */ (pb.settings.ignore ?? []).map((v) => v.toLowerCase().trim())
+  const people = mail.to.map((t) => t.toLowerCase())
+  if (people.some((a) => /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster)/.test(a))) return true
+  return people.length > 0 && people.every((a) => list.some((v) => v === a || (v.startsWith('@') && a.endsWith(v))))
 }
 
-/** @param {MailEvent} mail @param {Pb} pb */
-async function track(mail, pb) {
-  await pb.storage.put('wait:' + mail.threadId, {
-    messageId: mail.id,
-    subject: mail.subject,
-    to: mail.to.join(', ') || mail.from.address,
-    due: pb.now + delay(pb),
+/** @param {MailEvent} mail @param {Pb} pb @returns {Waiting} */
+const waitingFor = (mail, pb) => ({
+  messageId: mail.id,
+  threadId: mail.threadId,
+  subject: mail.subject,
+  to: mail.to.join(', ') || mail.from.address,
+  sent: mail.receivedAt,
+  due: workingDays(pb.now, wait(pb), pb.local),
+})
+
+/** Whether a sent message leaves someone owing an answer. @param {MailEvent} mail @param {Pb} pb */
+async function expectsReply(mail, pb) {
+  const { expects } = await pb.ai.json({
+    system:
+      'You read an email someone sent and decide whether they’re now waiting for an answer: they asked a question, requested something, proposed a time, or sent something for approval. Answers, thank-yous, confirmations, news, and “let me know if you have questions” don’t expect one.',
+    prompt: pb.ai.quote('email', `To: ${mail.to.join(', ')}\nSubject: ${mail.subject}\n\n${mail.text.split(/\n\s*On .{5,160}wrote:/)[0].slice(0, 4000)}`),
+    schema: { type: 'object', properties: { expects: { type: 'boolean' } }, required: ['expects'] },
+    maxTokens: 300,
+    temperature: 0,
   })
+  return expects === true
+}
+
+/** @param {Waiting} item @param {Pb} pb */
+async function writeFollowUp(item, pb) {
+  const thread = (await pb.mail.thread(item.threadId)).slice(0, 6).reverse()
+  const lessons = await pb.memory.list()
+  const text = await pb.ai.text({
+    system: [
+      'You write a short follow-up to an email that got no answer, in the voice and language of the person who sent it. Two to four sentences. Say what you’re waiting for in a way that’s easy to answer. Friendly, no guilt, no “just checking in” or “per my last email”. Don’t add facts, dates or promises that aren’t in the conversation. Answer with only the email text, without a subject. Sign off the way they did.',
+      lessons.length ? 'Follow these lessons from their edits:\n' + lessons.map((l) => '- ' + l.fact).join('\n') : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    prompt: pb.ai.quote('conversation', thread.map((m) => `${m.outgoing ? 'Me' : m.from.name || m.from.address}:\n${m.text.split(/\n\s*On .{5,160}wrote:/)[0].slice(0, 2500)}`).join('\n---\n')),
+    maxTokens: 800,
+    temperature: 0.4,
+  })
+  return text.trim()
 }
 
 export default {
@@ -66,77 +119,136 @@ export default {
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onSent(mail, pb) {
-    if (pb.settings.trackAll && !ignored(mail, pb)) await track(mail, pb)
-    return []
+    // Writing again starts the wait over.
+    const already = await pb.storage.get('wait:' + mail.threadId)
+    const track = pb.settings.track ?? 'smart'
+    if (ignored(mail, pb)) return []
+    if (!already && track === 'picked') return []
+    if (!already && track === 'smart' && pb.can('ai') && !(await expectsReply(mail, pb))) return []
+    return [pb.after.put('wait:' + mail.threadId, waitingFor(mail, pb))]
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onMail(mail, pb) {
-    const waiting = /** @type {{ due: number, reminded?: boolean } | null} */ (
-      await pb.storage.get('wait:' + mail.threadId)
-    )
-    if (!waiting || mail.outgoing) return []
-    await pb.storage.delete('wait:' + mail.threadId)
-    return waiting.reminded ? [pb.unlabel('Follow up', /** @type {any} */ (waiting).messageId)] : []
+    if (mail.outgoing) return []
+    const waiting = /** @type {Waiting | null} */ (await pb.storage.get('wait:' + mail.threadId))
+    // An out-of-office isn't an answer.
+    if (!waiting || mail.signals.autoSubmitted || mail.signals.noReply) return []
+    return [
+      ...(waiting.reminded ? [pb.unlabel('Follow up', waiting.messageId), pb.clearNotes(waiting.messageId)] : []),
+      pb.after.delete('wait:' + mail.threadId),
+    ]
   },
 
   /** @param {Pb} pb */
   async onSchedule(pb) {
+    const { hour, weekday } = pb.local()
+    if (hour < 8 || hour > 18 || weekday === 0 || weekday === 6) return []
     const effects = []
-    for (const { key, value } of await pb.storage.list('wait:', 200)) {
-      const item = /** @type {{ messageId: string, subject: string, to: string, due: number, reminded?: boolean }} */ (value)
+    let drafted = 0
+    for (const { key, value } of await pb.storage.list('wait:', 1000)) {
+      const item = /** @type {Waiting} */ (value)
       if (item.reminded || item.due > pb.now) continue
-      const days = Math.round((pb.now - item.due + delay(pb)) / DAY)
+      // A few at a time; the rest get theirs within the hour.
+      if (++drafted > 10) break
+      const mail = await pb.mail.get(item.messageId)
+      if (!mail || mail.folder === 'trash') {
+        effects.push(pb.after.delete(key))
+        continue
+      }
+      const draft =
+        pb.settings.draft !== false && pb.can('ai') && pb.can('drafts.create')
+          ? await writeFollowUp(item, pb).catch((error) => {
+              pb.log('No draft:', error.message)
+              return ''
+            })
+          : ''
+      const days = Math.max(1, Math.round((pb.now - item.sent) / DAY))
+      const since = `${days} day${days === 1 ? '' : 's'}`
       effects.push(
         pb.label('Follow up', item.messageId),
-        pb.star(true, item.messageId),
-        pb.annotate('warning', `No reply in ${days} days`, `You wrote to ${item.to}. Consider following up.`, item.messageId),
-        pb.notify('Time to follow up', `${item.subject} — no reply from ${item.to} in ${days} days.`, item.messageId),
+        pb.annotate('warning', `No reply in ${since}`, `You wrote to ${item.to}.${draft ? ' A follow-up is ready in Drafts.' : ' Consider following up.'}`, item.messageId),
+        ...(draft ? [pb.draft(draft, { messageId: item.messageId, intent: 'follow_up' })] : []),
+        pb.notify('Time to follow up', `${item.subject}: no reply from ${item.to} in ${since}.`, item.messageId),
+        pb.after.put(key, { ...item, reminded: true }),
       )
-      await pb.storage.put(key, { ...item, reminded: true })
     }
     return effects
   },
 
-  /** @param {{ id: string, mail: MailEvent | null }} command @param {Pb} pb */
+  /** @param {{ id: string, mail: MailEvent | null, args: Record<string, unknown> }} command @param {Pb} pb */
   async onCommand(command, pb) {
-    if (command.id === 'list') {
-      const items = await pb.storage.list('wait:', 200)
-      return pb.card({
-        title: items.length ? `${items.length} conversation${items.length > 1 ? 's' : ''} waiting` : 'Nothing is waiting for a reply',
-        fields: items.map(({ value }) => {
-          const item = /** @type {{ subject: string, to: string, due: number, reminded?: boolean }} */ (value)
-          return {
-            label: item.subject || '(No subject)',
-            value: (item.reminded ? 'Overdue · ' : 'Due ' + new Date(item.due).toISOString().slice(0, 10) + ' · ') + item.to,
-          }
-        }),
-      })
+    if (command.id === 'stop' || command.id === 'later') {
+      const key = 'wait:' + command.args.thread
+      const item = /** @type {Waiting | null} */ (await pb.storage.get(key))
+      if (!item) return []
+      return [
+        ...(item.reminded ? [pb.unlabel('Follow up', item.messageId), pb.clearNotes(item.messageId)] : []),
+        command.id === 'stop'
+          ? pb.after.delete(key)
+          : pb.after.put(key, { ...item, reminded: false, due: workingDays(pb.now, wait(pb), pb.local) }),
+      ]
     }
     const mail = command.mail
     if (!mail) return []
-    if (command.id === 'untrack') {
-      await pb.storage.delete('wait:' + mail.threadId)
-      return [pb.unlabel('Follow up'), pb.card({ title: 'Reminder removed', tone: 'success' })]
-    }
+    if (command.id === 'untrack')
+      return [
+        pb.unlabel('Follow up'),
+        pb.clearNotes(),
+        pb.after.delete('wait:' + mail.threadId),
+        pb.card({ title: 'Reminder removed', tone: 'success' }),
+      ]
     const thread = await pb.mail.thread(mail.threadId)
     const last = thread.find((m) => m.outgoing) ?? mail
-    await track(last, pb)
+    const item = waitingFor(last, pb)
+    return [
+      pb.after.put('wait:' + mail.threadId, item),
+      pb.card({
+        title: 'Reminder set',
+        body: `If nobody replies by ${pb.local(item.due).date}, you’ll get a reminder.`,
+        tone: 'success',
+      }),
+    ]
+  },
+
+  /** @param {Pb} pb */
+  async onHome(pb) {
+    const items = (await pb.storage.list('wait:', 1000)).map((i) => /** @type {Waiting} */ (i.value)).sort((a, b) => a.due - b.due)
+    const late = items.filter((i) => i.reminded).length
     return pb.card({
-      title: 'Reminder set',
-      body: `If nobody replies by ${new Date(pb.now + delay(pb)).toDateString()}, you’ll get a reminder.`,
-      tone: 'success',
+      title: 'Waiting for a reply',
+      tone: late ? 'warning' : 'info',
+      stats: [
+        { label: 'Waiting', value: String(items.length) },
+        { label: 'Overdue', value: String(late) },
+      ],
+      table: {
+        columns: [
+          { key: 'subject', label: 'Subject' },
+          { key: 'to', label: 'Waiting on' },
+          { key: 'due', label: 'Reminder', align: 'end' },
+        ],
+        rows: items.slice(0, 200).map((i) => ({
+          cells: { subject: i.subject.slice(0, 200) || '(No subject)', to: i.to.slice(0, 200), due: i.reminded ? 'Overdue' : pb.local(i.due).date },
+          messageId: i.messageId,
+          actions: [
+            { label: 'Later', command: 'later', args: { thread: i.threadId } },
+            { label: 'Stop waiting', command: 'stop', args: { thread: i.threadId } },
+          ],
+        })),
+        empty: 'Nobody owes you a reply.',
+      },
     })
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onPanel(mail, pb) {
-    const item = /** @type {{ due: number, reminded?: boolean } | null} */ (await pb.storage.get('wait:' + mail.threadId))
+    const item = /** @type {Waiting | null} */ (await pb.storage.get('wait:' + mail.threadId))
     if (!item) return []
     return pb.card({
-      title: item.reminded ? 'Waiting for a reply — overdue' : 'Waiting for a reply',
+      title: item.reminded ? 'Waiting for a reply, overdue' : 'Waiting for a reply',
       tone: item.reminded ? 'warning' : 'info',
-      body: 'Reminder ' + (item.reminded ? 'sent' : 'due ' + new Date(item.due).toDateString()) + '.',
+      body: item.reminded ? 'You’ve been reminded.' : `Reminder on ${pb.local(item.due).date}.`,
     })
   },
 }

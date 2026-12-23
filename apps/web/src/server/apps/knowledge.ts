@@ -2,7 +2,7 @@ import type { Store } from '@powerbox/storage'
 import type { KnowledgeHit } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
 import { htmlToText } from '../html'
-import { embed } from './ai'
+import { documentText, embed } from './ai'
 import { config } from './config'
 
 export type SourceRow = {
@@ -89,20 +89,6 @@ async function readLimited(response: Response) {
   return out
 }
 
-/** Converts a document (PDF, Office, HTML…) to text with Workers AI. */
-async function toText(env: Settings, name: string, type: string, bytes: Uint8Array) {
-  if (/^text\/(plain|markdown|csv)/.test(type) || /\.(txt|md|csv)$/i.test(name)) return new TextDecoder().decode(bytes)
-  if (/html/.test(type) || /\.html?$/i.test(name)) return htmlToText(new TextDecoder().decode(bytes))
-  if (!env.AI) throw new Problem(503, 'Reading this kind of file needs Workers AI.')
-  const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }])) as unknown as (
-    | { format: 'markdown' | 'text'; data: string }
-    | { format: 'error'; error: string }
-  )[]
-  if (!result || result.format === 'error')
-    throw new Problem(422, 'Couldn’t read ' + name + (result && 'error' in result ? ': ' + result.error : '.'))
-  return result.data
-}
-
 type Page = { url: string; title: string; text: string; links: string[] }
 
 async function fetchPage(env: Settings, url: string): Promise<Page | null> {
@@ -130,7 +116,7 @@ async function fetchPage(env: Settings, url: string): Promise<Page | null> {
     return { url: final, title: title.slice(0, 200), text: htmlToText(body), links }
   }
   const name = decodeURIComponent(new URL(final).pathname.split('/').pop() || 'document')
-  return { url: final, title: name, text: await toText(env, name, type, bytes), links: [] }
+  return { url: final, title: name, text: await documentText(env, name, type, bytes), links: [] }
 }
 
 /** Reads a page, or crawls a site from it, staying on the same host. */
@@ -182,7 +168,7 @@ async function textOf(env: Settings, db: Store, source: SourceRow) {
   if (!object) throw new Problem(404, 'The stored copy of this source is missing.')
   const bytes = new Uint8Array(await object.arrayBuffer())
   if (source.kind === 'text') return [{ label: source.title, text: new TextDecoder().decode(bytes) }]
-  return [{ label: source.title, text: await toText(env, source.title, object.httpMetadata?.contentType ?? '', bytes) }]
+  return [{ label: source.title, text: await documentText(env, source.title, object.httpMetadata?.contentType ?? '', bytes) }]
 }
 
 async function dropChunks(env: Settings, db: Store, source: SourceRow) {

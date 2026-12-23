@@ -1,10 +1,44 @@
 import type { AiRequest, ChatMessage } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
+import { htmlToText } from '../html'
 
 export class AiUnavailable extends Problem {
-  constructor(message = 'Workers AI isn’t available. Add the AI binding to the Worker.') {
+  constructor(message = 'AI isn’t set up. Add the Workers AI binding (AI), or LLM_URL and LLM_MODEL, to the Worker.') {
     super(503, message)
   }
+}
+
+/**
+ * The model couldn't answer right now: it's overloaded, unreachable or too
+ * slow. Not the app's fault, and worth trying again later.
+ */
+export class AiBusy extends Problem {
+  constructor(message = 'The AI model is busy. Try again in a moment.') {
+    super(503, message)
+  }
+}
+
+/** Nothing more today: the account's or provider's allowance is used up. */
+export class AiSpent extends Problem {
+  constructor(message: string) {
+    super(429, message)
+  }
+}
+
+/** Whether this Worker can run a chat model at all. */
+export const hasAi = (env: Settings) => !!env.AI || !!env.LLM_URL
+
+/**
+ * The chat model's own service, when one is set in place of Workers AI:
+ * its host and model, for the owner to see where message text goes.
+ */
+export function outsideModel(env: Settings) {
+  if (!env.LLM_URL) return null
+  let host = env.LLM_URL
+  try {
+    host = new URL(env.LLM_URL).host
+  } catch {}
+  return { host, model: env.LLM_MODEL || 'default' }
 }
 
 type ChatOutput = {
@@ -33,9 +67,94 @@ export function messagesOf(request: AiRequest): ChatMessage[] {
   return messages
 }
 
-/** Runs a chat model. Returns its text and how many tokens it used. */
-export async function chat(env: Settings, model: string, request: AiRequest) {
+const DEFAULT_TIMEOUT_MS = 30_000
+const MAX_TIMEOUT_MS = 60_000
+
+/** What a failed call means: try again, out of allowance, or a real error. */
+function failure(status: number, text: string): Problem {
+  const detail = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (/daily free allocation|insufficient_quota|credit balance|billing/i.test(text))
+    return new AiSpent('The AI allowance for this account is used up: ' + detail)
+  if (
+    [408, 409, 425, 429, 500, 502, 503, 504, 529].includes(status) ||
+    /capacity|overloaded|rate.?limit|timed? ?out|temporar|unavailable|network|connection|\b(3040|3046)\b/i.test(text)
+  )
+    return new AiBusy('The AI model is busy: ' + (detail || status))
+  return new Problem(502, 'The AI model failed: ' + (detail || status))
+}
+
+const LLM_HEADERS = (env: Settings) => ({
+  'Content-Type': 'application/json',
+  ...(env.LLM_API_KEY ? { Authorization: 'Bearer ' + env.LLM_API_KEY } : {}),
+})
+
+/** One request to the chat model, wherever it runs. Throws a Problem. */
+async function send(env: Settings, model: string, inputs: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  if (env.LLM_URL) {
+    const response = await fetch(env.LLM_URL.replace(/\/+$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: LLM_HEADERS(env),
+      body: JSON.stringify({ model: env.LLM_MODEL, ...inputs }),
+      signal,
+    }).catch((error) => {
+      throw new AiBusy('The AI model couldn’t be reached: ' + String(error instanceof Error ? error.message : error).slice(0, 120))
+    })
+    if (!response.ok) throw failure(response.status, await response.text().catch(() => ''))
+    return inputs.stream ? response.body : response.json()
+  }
   if (!env.AI) throw new AiUnavailable()
+  try {
+    return await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)
+  } catch (error) {
+    throw failure(0, String(error instanceof Error ? error.message : error))
+  }
+}
+
+/** Settings not every model takes. Without them it still answers. */
+const OPTIONAL = ['response_format', 'temperature', 'reasoning_effort']
+
+/** Sends, dropping an optional setting the model says it doesn't take. */
+async function sendTolerant(env: Settings, model: string, inputs: Record<string, unknown>, signal?: AbortSignal) {
+  for (;;)
+    try {
+      return await send(env, model, inputs, signal)
+    } catch (error) {
+      const text = String(error)
+      const extra = OPTIONAL.find((k) => k in inputs && (text.includes(k) || (k === 'response_format' && /json/i.test(text))))
+      if (!extra || error instanceof AiBusy || error instanceof AiSpent) throw error
+      delete inputs[extra]
+    }
+}
+
+/** Runs `work` until `deadline`, then gives up on it. */
+async function until<T>(deadline: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const running = work(stop.signal)
+  // Once the race is lost, nobody is left to hear it fail.
+  running.catch(() => {})
+  try {
+    return await Promise.race([
+      running,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new AiBusy('The AI model took too long to answer.'))
+          stop.abort()
+        }, Math.max(0, deadline - Date.now()))
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Runs a chat model. Returns its text and how many tokens it used. A busy
+ * model gets a second try when there's time left; past the deadline it throws
+ * AiBusy.
+ */
+export async function chat(env: Settings, model: string, request: AiRequest) {
+  if (!hasAi(env)) throw new AiUnavailable()
   const inputs: Record<string, unknown> = {
     messages: messagesOf(request),
     max_tokens: Math.max(16, Math.min(MAX_ANSWER_TOKENS, request.maxTokens ?? 1024)),
@@ -43,17 +162,16 @@ export async function chat(env: Settings, model: string, request: AiRequest) {
   }
   if (request.json) inputs.response_format = { type: 'json_object' }
   if (/glm-5/.test(model)) inputs.reasoning_effort = 'low'
+  const deadline = Date.now() + Math.max(200, Math.min(MAX_TIMEOUT_MS, Number(request.timeoutMs) || DEFAULT_TIMEOUT_MS))
   const run = async () => {
-    try {
-      return (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
-    } catch (error) {
-      // Not every model takes JSON mode; the prompt still asks for JSON.
-      if (request.json && inputs.response_format && /response_format|json/i.test(String(error))) {
-        delete inputs.response_format
-        return (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ChatOutput
+    for (let attempt = 0; ; attempt++)
+      try {
+        return (await until(deadline, (signal) => sendTolerant(env, model, inputs, signal))) as ChatOutput
+      } catch (error) {
+        const wait = 400 + Math.random() * 600
+        if (!(error instanceof AiBusy) || attempt > 0 || Date.now() + wait + 1000 > deadline) throw error
+        await new Promise((resolve) => setTimeout(resolve, wait))
       }
-      throw new Problem(502, 'Workers AI failed: ' + String(error instanceof Error ? error.message : error).slice(0, 200))
-    }
   }
   const textOf = (out: ChatOutput) =>
     stripThinking(
@@ -95,7 +213,7 @@ export async function* chatStream(
   request: AiRequest,
   usage: { tokens: number },
 ): AsyncGenerator<StreamChunk> {
-  if (!env.AI) throw new AiUnavailable()
+  if (!hasAi(env)) throw new AiUnavailable()
   const inputs: Record<string, unknown> = {
     messages: messagesOf(request),
     max_tokens: Math.max(16, Math.min(MAX_STREAM_TOKENS, request.maxTokens ?? 1024)),
@@ -103,12 +221,7 @@ export async function* chatStream(
     stream: true,
   }
   if (/glm-5/.test(model)) inputs.reasoning_effort = 'low'
-  let stream: ReadableStream<BufferSource>
-  try {
-    stream = (await (env.AI.run as (m: string, i: object) => Promise<unknown>)(model, inputs)) as ReadableStream<BufferSource>
-  } catch (error) {
-    throw new Problem(502, 'Workers AI failed: ' + String(error instanceof Error ? error.message : error).slice(0, 200))
-  }
+  const stream = (await sendTolerant(env, model, inputs)) as ReadableStream<BufferSource>
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader()
   // Models that think inside <think> tags put them first in the answer.
   let opening = true
@@ -178,6 +291,21 @@ export async function* chatStream(
   } finally {
     await reader.cancel().catch(() => {})
   }
+}
+
+/** Turns a document (PDF, Office, HTML…) into text. */
+export async function documentText(env: Settings, name: string, type: string, bytes: Uint8Array) {
+  if (/^text\/(plain|markdown|csv|calendar)|^application\/json/.test(type) || /\.(txt|md|csv|json|ics)$/i.test(name))
+    return new TextDecoder().decode(bytes)
+  if (/html/.test(type) || /\.html?$/i.test(name)) return htmlToText(new TextDecoder().decode(bytes))
+  if (!env.AI) throw new Problem(503, 'Reading this kind of file needs Workers AI.')
+  const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }])) as unknown as (
+    | { format: 'markdown' | 'text'; data: string }
+    | { format: 'error'; error: string }
+  )[]
+  if (!result || result.format === 'error')
+    throw new Problem(422, 'Couldn’t read ' + name + (result && 'error' in result ? ': ' + result.error : '.'))
+  return result.data
 }
 
 /** Embeds texts for Vectorize. Returns null when Workers AI isn't bound. */

@@ -101,6 +101,7 @@ export const manifestSchema = z
     // Empty only for apps that just contribute to powerbox's screens (see parseManifest).
     events: z.array(z.enum(EVENTS)).max(EVENTS.length).default([]),
     gate: z.boolean().optional(),
+    past: z.boolean().optional(),
     permissions: permissionList(),
     network: z
       .array(z.string().toLowerCase().regex(host, 'Network entries are hostnames, like api.example.com.'))
@@ -112,7 +113,7 @@ export const manifestSchema = z
         z.object({
           id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
           label: z.string().min(1).max(80),
-          context: z.enum(['message', 'global']),
+          context: z.enum(['message', 'global', 'card']),
         }),
       )
       .max(20)
@@ -125,6 +126,10 @@ export const manifestSchema = z
       ctx.addIssue({ code: 'custom', message: `The app id ${m.id} is reserved.` })
     if (m.gate && !m.events.includes('mail.received'))
       ctx.addIssue({ code: 'custom', message: 'A gate app must handle mail.received.' })
+    if (m.events.includes('mail.review') && !m.gate)
+      ctx.addIssue({ code: 'custom', message: 'Only a gate app can handle mail.review.' })
+    if (m.past && !m.events.includes('mail.received'))
+      ctx.addIssue({ code: 'custom', message: 'An app that runs on past mail must handle mail.received.' })
     if (m.events.includes('schedule') && !m.schedule)
       ctx.addIssue({ code: 'custom', message: 'Add schedule.every for the schedule event.' })
     if (m.events.includes('command') && !m.commands?.length)
@@ -284,6 +289,7 @@ export const contextOf = (spec: AppSpec): AppContext => ({
   mode: spec.mode,
   settings: spec.settings,
   addresses: spec.addresses,
+  granted: spec.granted,
 })
 
 /** Whether an app assigned `scope` may see mail for `address`. */

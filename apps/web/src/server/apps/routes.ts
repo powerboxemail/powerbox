@@ -3,12 +3,13 @@ import { MODES, type ChatMessage, type Manifest, type Permission } from '@powerb
 import { Problem } from '../access'
 import { checkLimit, countAiCall } from '../limits'
 import { codeHash, inspectCode, previewSpec, replay, streamTurn, MAX_CODE, type BuildMessage } from './builder'
-import { AiUnavailable } from './ai'
+import { AiUnavailable, hasAi, outsideModel } from './ai'
 import { config, setConfig, defaults } from './config'
 import { undoActivity } from './effects'
 import { allTemplates, permissionList } from './extensions'
-import { panelCards, runCommand } from './dispatch'
+import { homeCards, panelCards, runCommand } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
+import { countPast, lastPast, startPast, stopPast } from './past'
 import { NEEDS_PAID, type AppsRuntime } from './runner'
 import {
   appRow,
@@ -19,6 +20,7 @@ import {
   template,
   type AppRow,
 } from './store'
+import { pendingWork, retryWork } from './work'
 
 const ok = () => Response.json({ ok: true })
 const appId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/)
@@ -64,6 +66,7 @@ function summary(row: AppRow, stats?: { events: number; ai_calls: number; applie
     appVersion: manifest.version,
     mode: row.mode,
     gate: !!manifest.gate,
+    past: !!manifest.past,
     events: manifest.events,
     requested: manifest.permissions,
     granted: parse<Permission[]>(row.granted, []).filter((p) => manifest.permissions.includes(p)),
@@ -94,7 +97,7 @@ async function detail(rt: AppsRuntime, id: string) {
   const row = await appRow(db, id)
   const { manifest, code } = codeOf(row)
   const since = new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10)
-  const [usage, versions, sources, memory, counts] = await Promise.all([
+  const [usage, versions, sources, memory, counts, pastRun] = await Promise.all([
     db.all<{ day: string; events: number; ai_calls: number; tokens: number }>(
       'SELECT day,events,ai_calls,tokens FROM app_usage WHERE app_id=? AND day>=? ORDER BY day',
       id,
@@ -109,11 +112,13 @@ async function detail(rt: AppsRuntime, id: string) {
       'SELECT id,fact,origin,created_at FROM app_memory WHERE app_id=? ORDER BY created_at DESC',
       id,
     ),
-    db.all<{ storage: number; drafts: number }>(
-      'SELECT (SELECT count(*) FROM app_storage WHERE app_id=?) storage, (SELECT count(*) FROM app_drafts WHERE app_id=?) drafts',
-      id,
+    db.all<{ storage: number; drafts: number; waiting: number; failed: number }>(
+      `SELECT (SELECT count(*) FROM app_storage WHERE app_id=?1) storage, (SELECT count(*) FROM app_drafts WHERE app_id=?1) drafts,
+      (SELECT count(*) FROM app_work WHERE app_id=?1 AND state='waiting') waiting,
+      (SELECT count(*) FROM app_work WHERE app_id=?1 AND state='failed') failed`,
       id,
     ),
+    lastPast(rt, id),
   ])
   return {
     ...summary(row),
@@ -140,6 +145,9 @@ async function detail(rt: AppsRuntime, id: string) {
     memory,
     storedKeys: counts[0]?.storage ?? 0,
     openDrafts: counts[0]?.drafts ?? 0,
+    waiting: counts[0]?.waiting ?? 0,
+    failed: counts[0]?.failed ?? 0,
+    pastRun,
   }
 }
 
@@ -159,7 +167,7 @@ async function saveVersion(rt: AppsRuntime, row: { id: string; version: number }
 async function removeApp(rt: AppsRuntime, id: string) {
   const { db, env } = rt
   for (const s of await db.all<SourceRow>('SELECT * FROM app_sources WHERE app_id=?', id)) await removeSource(env, db, s)
-  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications'])
+  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past'])
     await db.run(`DELETE FROM ${table} WHERE app_id=?`, id)
   await db.run('DELETE FROM message_notes WHERE app_id=?', id)
   await db.run('DELETE FROM apps WHERE id=?', id)
@@ -213,7 +221,8 @@ export async function appsApi(
         },
         defaults: { text: fallback['model.text'], code: fallback['model.code'], embedding: fallback['model.embedding'] },
       },
-      bindings: { loader: !!env.LOADER, ai: !!env.AI, vectorize: !!env.VECTORIZE, queue: !!env.APP_EVENTS },
+      bindings: { loader: !!env.LOADER, ai: hasAi(env), vectorize: !!env.VECTORIZE, queue: !!env.APP_EVENTS },
+      outside: outsideModel(env),
       builds: builds.map((b) => {
         const messages = parse<ChatMessage[]>(b.messages, [])
         return { id: b.id, appId: b.app_id, title: messages.find((m) => m.role === 'user')?.content.slice(0, 120) ?? 'New app', updatedAt: b.updated_at }
@@ -489,6 +498,19 @@ export async function appsApi(
         undoable: !!r.undo && (r.status === 'applied' || r.status === 'downgraded'),
       })),
       more: rows.length > 50,
+      work: before
+        ? []
+        : (await pendingWork(db, id)).map((w) => ({
+            event: w.event,
+            messageId: w.message_id,
+            threadId: w.thread_id,
+            folder: w.folder,
+            subject: w.subject,
+            state: w.state,
+            attempts: w.attempts,
+            at: w.at,
+            error: w.error,
+          })),
       runs: runs.map((r) => ({ ...r, logs: parse<string[]>(r.logs, []) })),
     })
   }
@@ -533,8 +555,43 @@ export async function appsApi(
   }
 
   if (path === '/api/app/command' && !get) {
-    const input = await body(z.object({ id: appId, command: z.string().max(40), messageId: z.string().max(600).nullable().optional() }))
-    return Response.json(await runCommand(rt, input.id, input.command, input.messageId ?? null))
+    const input = await body(
+      z.object({
+        id: appId,
+        command: z.string().max(40),
+        messageId: z.string().max(600).nullable().optional(),
+        // From a card's button: small values the app put there itself.
+        args: z.record(z.string().max(40), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()])).optional(),
+      }),
+    )
+    return Response.json(await runCommand(rt, input.id, input.command, input.messageId ?? null, input.args))
+  }
+
+  if (path === '/api/app/home' && get) return Response.json(await homeCards(rt, appId.parse(url.searchParams.get('id'))))
+
+  if (path === '/api/app/past' && get) {
+    const id = appId.parse(url.searchParams.get('id'))
+    const days = z.coerce.number().int().min(1).max(3650).parse(url.searchParams.get('days'))
+    return Response.json({ messages: await countPast(rt, await specOf(env, await appRow(db, id)), days) })
+  }
+
+  if (path === '/api/app/past' && !get) {
+    const input = await body(z.object({ id: appId, days: z.number().int().min(1).max(3650) }))
+    await startPast(rt, input.id, input.days)
+    return Response.json(await detail(rt, input.id))
+  }
+
+  if (path === '/api/app/past/stop' && !get) {
+    const { id } = await body(z.object({ id: appId }))
+    await stopPast(rt, id)
+    return Response.json(await detail(rt, id))
+  }
+
+  if (path === '/api/app/retry' && !get) {
+    const { id } = await body(z.object({ id: appId }))
+    const row = await appRow(db, id)
+    if (row.mode === 'off') throw new Problem(409, `Turn ${row.name} on first.`)
+    return Response.json({ queued: await retryWork(rt, id) })
   }
 
   if (path === '/api/app/panel' && get) return Response.json({ items: await panelCards(rt, url.searchParams.get('message') || '') })
@@ -543,7 +600,7 @@ export async function appsApi(
     const rows = await db.all<AppRow>("SELECT * FROM apps WHERE mode<>'off' ORDER BY name")
     return Response.json({
       items: rows.flatMap((r) =>
-        (codeOf(r).manifest.commands ?? []).map((c) => ({ app: r.id, appName: r.name, addresses: parse<string[]>(r.addresses, ['*']), ...c })),
+        (codeOf(r).manifest.commands ?? []).filter((c) => c.context !== 'card').map((c) => ({ app: r.id, appName: r.name, addresses: parse<string[]>(r.addresses, ['*']), ...c })),
       ),
       knowledge: rows
         .filter((r) => parse<string[]>(r.granted, []).includes('knowledge') && codeOf(r).manifest.permissions.includes('knowledge'))
@@ -710,7 +767,7 @@ export async function appsApi(
     if (messages[messages.length - 1]?.role !== 'user') throw new Problem(400, 'Describe what the app should do.')
     // Limits and a missing AI binding answer as plain errors, before the stream.
     await countAiCall(env, db, 'builder')
-    if (!env.AI) throw new AiUnavailable()
+    if (!hasAi(env)) throw new AiUnavailable()
     const now = Date.now()
     if (!build) {
       const start = input.appId ? codeOf(await appRow(db, input.appId)).code : null

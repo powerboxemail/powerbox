@@ -1,6 +1,8 @@
 import clientEdition from '#edition/client'
 import type {
   Card,
+  CardAction,
+  CardTable,
   Command,
   EventName,
   Icon,
@@ -11,7 +13,7 @@ import type {
   Tone,
 } from '@powerbox/powerapps'
 
-export type { Card, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone }
+export type { Card, CardAction, CardTable, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone }
 
 export type AppSummary = {
   id: string
@@ -23,6 +25,8 @@ export type AppSummary = {
   appVersion: string
   mode: Mode
   gate: boolean
+  /** It can run on mail you already have. */
+  past: boolean
   events: EventName[]
   requested: Permission[]
   granted: Permission[]
@@ -33,6 +37,39 @@ export type AppSummary = {
   lastErrorAt: number | null
   failures: number
   stats: { events: number; ai_calls: number; applied: number }
+}
+
+/** An app going through mail from before it was installed. */
+export type PastRun = {
+  id: string
+  state: 'running' | 'done' | 'stopped'
+  total: number
+  seen: number
+  acted: number
+  failed: number
+  note: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** A message an app still has to handle, or couldn't. */
+export type PendingWork = {
+  event: string
+  messageId: string
+  threadId: string | null
+  folder: string | null
+  subject: string | null
+  state: 'waiting' | 'failed'
+  attempts: number
+  at: number
+  error: string | null
+}
+
+/** What an app shows on its own page. */
+export type AppHome = {
+  cards: Card[]
+  links: Record<string, { threadId: string; folder: string }>
+  error: string | null
 }
 
 export type TemplateSummary = {
@@ -58,6 +95,8 @@ export type AppsOverview = {
     defaults: { text: string; code: string; embedding: string }
   }
   bindings: { loader: boolean; ai: boolean; vectorize: boolean; queue: boolean }
+  /** The chat model's own service, when it isn't Workers AI. */
+  outside: { host: string; model: string } | null
   builds: { id: string; appId: string | null; title: string; updatedAt: number }[]
 }
 
@@ -89,6 +128,11 @@ export type AppDetail = AppSummary & {
   memory: Lesson[]
   storedKeys: number
   openDrafts: number
+  /** Messages waiting to be tried again, and ones that failed. */
+  waiting: number
+  failed: number
+  past: boolean
+  pastRun: PastRun | null
 }
 
 export type OutcomeStatus = 'applied' | 'dry-run' | 'downgraded' | 'blocked' | 'failed' | 'undone'
@@ -253,11 +297,13 @@ export const startMode = (app: ModeSubject): Mode => (modesFor(app).includes('dr
 
 export const EVENT_TEXT: Record<EventName, string> = {
   'mail.received': 'New mail',
+  'mail.review': 'Second look',
   'mail.beforeSend': 'Before you send',
   'mail.sent': 'After you send',
   schedule: 'On a schedule',
   command: 'Commands',
   panel: 'Message panel',
+  home: 'App page',
 }
 
 /** How an event reads, including ones an edition adds. */

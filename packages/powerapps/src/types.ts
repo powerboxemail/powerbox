@@ -25,22 +25,26 @@ export type Permission = (typeof PERMISSIONS)[number]
 
 export const EVENTS = [
   'mail.received',
+  'mail.review',
   'mail.beforeSend',
   'mail.sent',
   'schedule',
   'command',
   'panel',
+  'home',
 ] as const
 export type EventName = (typeof EVENTS)[number]
 
 /** The handler each event calls. */
 export const HANDLERS: Record<EventName, string> = {
   'mail.received': 'onMail',
+  'mail.review': 'onReview',
   'mail.beforeSend': 'onBeforeSend',
   'mail.sent': 'onSent',
   schedule: 'onSchedule',
   command: 'onCommand',
   panel: 'onPanel',
+  home: 'onHome',
 }
 
 export const MODES = ['off', 'dry-run', 'draft', 'autopilot'] as const
@@ -105,8 +109,11 @@ export type SettingField = {
 export type Command = {
   id: string
   label: string
-  /** `message` commands run on an open conversation; `global` ones anywhere. */
-  context: 'message' | 'global'
+  /**
+   * `message` commands run on an open conversation; `global` ones anywhere.
+   * `card` ones aren't in any menu: only buttons on the app's cards run them.
+   */
+  context: 'message' | 'global' | 'card'
 }
 
 export type Manifest = {
@@ -128,6 +135,12 @@ export type Manifest = {
   network?: string[]
   /** How often `onSchedule` runs, in minutes (at least 5). */
   schedule?: { every: number }
+  /**
+   * The app can also run on mail that arrived before it was installed. It
+   * then only organizes, annotates and remembers: it never sends, drafts,
+   * notifies or contacts a website about old mail.
+   */
+  past?: boolean
   commands?: Command[]
   settings?: SettingField[]
   /**
@@ -157,6 +170,10 @@ export type Signals = {
   ownAddress: boolean
   /** A powerbox app sent this message. */
   fromApp: boolean
+  /** You've never had mail from this address or written to it. */
+  firstContact?: boolean
+  /** Someone you know uses the same name with this other address. */
+  impersonates?: string | null
 }
 
 export type MailEvent = {
@@ -182,6 +199,8 @@ export type MailEvent = {
   labels: string[]
   receivedAt: number
   outgoing: boolean
+  /** Set while the app runs on mail from before it was installed. */
+  past?: boolean
 }
 
 export type OutgoingDraft = {
@@ -204,7 +223,12 @@ export type AppContext = {
   settings: Record<string, unknown>
   /** Addresses this app may act on: `*`, `@domain` or full addresses. */
   addresses: string[]
+  /** What the owner allows, of the permissions the manifest asks for. */
+  granted: Permission[]
 }
+
+/** What a card's button passes to its command. */
+export type CommandArgs = Record<string, string | number | boolean | null>
 
 type EventBase = {
   app: AppContext
@@ -216,11 +240,13 @@ type EventBase = {
 export type AppEvent = EventBase &
   (
     | { type: 'mail.received'; mail: MailEvent }
+    | { type: 'mail.review'; mail: MailEvent }
     | { type: 'mail.sent'; mail: MailEvent }
     | { type: 'mail.beforeSend'; draft: OutgoingDraft }
     | { type: 'schedule' }
-    | { type: 'command'; command: { id: string; mail: MailEvent | null } }
+    | { type: 'command'; command: { id: string; mail: MailEvent | null; args: CommandArgs } }
     | { type: 'panel'; mail: MailEvent }
+    | { type: 'home' }
     | { type: 'inspect' }
     /** An event the edition's runtime extension handles (see RuntimeExtension). */
     | { type: 'edition'; name: string; input: unknown }
@@ -263,6 +289,8 @@ export type Effect =
       intent?: string
       confidence?: number
     }
+  /** Removes the notes this app put on a message. */
+  | { type: 'unannotate'; messageId?: string }
   | { type: 'forward'; to: string; note?: string; messageId?: string }
   | { type: 'notify'; title: string; body?: string; messageId?: string }
   | {
@@ -274,12 +302,49 @@ export type Effect =
     }
   | { type: 'warn'; message: string }
   | { type: 'card'; card: Card }
+  /** Runs `onReview` on this message once it's delivered, without the gate's time limit. */
+  | { type: 'review' }
+  /**
+   * A change to the app's own storage, made only if the effects just before
+   * it didn't fail. Skipped in Test only.
+   */
+  | { type: 'store'; key: string; value: unknown; ttl?: number }
+  | { type: 'forget'; key: string }
+
+/** A button on a card. It runs one of the app's commands. */
+export type CardAction = {
+  label: string
+  /** The id of a command in the manifest. */
+  command: string
+  args?: CommandArgs
+  /** Asks the owner this before it runs. */
+  confirm?: string
+  tone?: 'default' | 'danger'
+}
+
+export type CardTable = {
+  columns: { key: string; label: string; align?: 'start' | 'end' }[]
+  rows: {
+    cells: Record<string, string>
+    /** Opens this message when the row is chosen. */
+    messageId?: string
+    actions?: CardAction[]
+  }[]
+  /** Shown instead of an empty table. */
+  empty?: string
+}
 
 export type Card = {
   title: string
   body?: string
   tone?: Tone
   fields?: { label: string; value: string }[]
+  /** Text worth copying, like a code: the card gets a Copy button. */
+  copy?: string
+  /** Big numbers, side by side. */
+  stats?: { label: string; value: string; hint?: string }[]
+  table?: CardTable
+  actions?: CardAction[]
   /** A file the owner can save, such as a CSV export. */
   download?: { name: string; type: string; content: string }
 }
@@ -288,6 +353,12 @@ export type AppResult = {
   effects: Effect[]
   logs: string[]
   error?: string
+  /**
+   * Set when the run failed for a reason that isn't the app's: `busy` (the
+   * model didn't answer, so it's worth trying again) or `limit` (the app or
+   * workspace is out of AI calls for today).
+   */
+  cause?: 'busy' | 'limit'
   /** What an edition handler returned besides effects, as its extension read it. */
   output?: unknown
   /** For `inspect`: the handlers the module exports, and its manifest. */
@@ -317,7 +388,17 @@ export type AiRequest = {
   json?: boolean
   maxTokens?: number
   temperature?: number
+  /**
+   * JSON Schema the answer must match (with `pb.ai.json`). An answer that
+   * doesn't match is sent back to the model once.
+   */
+  schema?: Record<string, unknown>
+  /** Give up after this long, up to 60,000 ms. */
+  timeoutMs?: number
 }
+
+/** One attachment, as text the app can read. */
+export type AttachmentText = { name: string; type: string; text: string }
 
 export type KnowledgeHit = { text: string; source: string; score: number }
 
@@ -334,4 +415,5 @@ export interface Host {
   mailGet(id: string): Promise<MailEvent | null>
   mailThread(threadId: string): Promise<MailEvent[]>
   mailSearch(query: string, limit?: number): Promise<MailEvent[]>
+  mailAttachment(id: string, index: number): Promise<AttachmentText | null>
 }
