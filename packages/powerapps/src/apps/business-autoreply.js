@@ -9,8 +9,10 @@ export const manifest = {
   description:
     'Answers customer email from your website, documents and past corrections. Starts by writing drafts for you to check; in Autopilot it checks its own facts, replies to the questions it can answer, and leaves the rest to you.',
   icon: 'reply',
-  version: '2.0.0',
+  version: '2.1.0',
   events: ['mail.received', 'panel', 'command', 'home'],
+  // Says “Draft ready” in the list, which powerbox works out itself.
+  chips: true,
   permissions: [
     'mail.read',
     'mail.organize',

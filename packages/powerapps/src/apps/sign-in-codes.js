@@ -7,10 +7,11 @@ export const manifest = {
   id: 'sign-in-codes',
   name: 'Sign-in Codes',
   description:
-    'Finds one-time sign-in and verification codes, shows them at the top of the message, and can tidy them away once they expire.',
+    'Finds one-time sign-in and verification codes, shows them in your message list and at the top of the message, and can tidy them away once they expire.',
   icon: 'key',
-  version: '2.0.0',
+  version: '2.1.0',
   events: ['mail.received', 'schedule', 'panel'],
+  chips: true,
   schedule: { every: 15 },
   gate: true,
   permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'storage'],
@@ -82,6 +83,8 @@ export default {
     return [
       pb.label('Code'),
       pb.annotate('success', 'Code: ' + code),
+      // Most stop working within minutes.
+      pb.chip(code, { tone: 'success', ttl: 15 * 60 }),
       ...(tidy === 'now' ? [pb.archive()] : []),
       ...(tidy === 'hour' ? [pb.after.put('code:' + mail.id, { at: pb.now }, { ttl: 7 * 86_400 })] : []),
     ]

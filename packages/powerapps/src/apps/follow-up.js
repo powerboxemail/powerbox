@@ -9,8 +9,8 @@ export const manifest = {
   description:
     'Watches the mail you send and reminds you when nobody has replied after a few working days, with a short follow-up already drafted. It can tell which messages expect an answer, or track only the ones you pick.',
   icon: 'clock',
-  version: '2.2.0',
-  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel', 'home', 'widget'],
+  version: '2.3.0',
+  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel', 'home', 'widget', 'compose'],
   schedule: { every: 60 },
   permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'drafts.create', 'ai', 'storage', 'notify'],
   commands: [
@@ -18,7 +18,9 @@ export const manifest = {
     { id: 'untrack', label: 'Stop the follow-up reminder', context: 'message' },
     { id: 'stop', label: 'Stop waiting', context: 'card' },
     { id: 'later', label: 'Remind me later', context: 'card' },
+    { id: 'pick', label: 'Remind me if nobody replies', context: 'card' },
   ],
+  chips: true,
   widgets: [{ id: 'waiting', title: 'Waiting for a reply' }],
   settings: [
     { key: 'days', label: 'Remind me after (working days)', type: 'number', default: 3 },
@@ -32,7 +34,7 @@ export const manifest = {
         { value: 'all', label: 'Everything I send' },
         { value: 'picked', label: 'Only the ones I pick' },
       ],
-      description: 'Pick one yourself with “Remind me if nobody replies” in a message’s apps menu.',
+      description: 'Pick one yourself with “Remind me if nobody replies”, under Apps while you write or on a message.',
     },
     { key: 'draft', label: 'Draft the follow-up for me', type: 'boolean', default: true, description: 'You’ll find it in Drafts. It’s never sent on its own.' },
     {
@@ -95,6 +97,9 @@ async function overdue(pb, key, change) {
   return pb.badge(late, late ? 'warning' : undefined)
 }
 
+/** Shown on the message while you wait. Once it's overdue, its label says so. */
+const WAITING = 'Waiting for a reply'
+
 /** Whether a sent message leaves someone owing an answer. @param {MailEvent} mail @param {Pb} pb */
 async function expectsReply(mail, pb) {
   const { expects } = await pb.ai.json({
@@ -134,11 +139,19 @@ export default {
     // Writing again starts the wait over.
     const already = await pb.storage.get('wait:' + mail.threadId)
     const track = pb.settings.track ?? 'smart'
-    if (ignored(mail, pb)) return []
-    if (!already && track === 'picked') return []
-    if (!already && track === 'smart' && pb.can('ai') && !(await expectsReply(mail, pb))) return []
+    // What you ticked, or unticked, while writing it goes before everything else.
+    const pick = mail.draftId ? /** @type {{ on: boolean } | null} */ (await pb.storage.get('pick:' + mail.draftId)) : null
+    if (pick) await pb.storage.delete('pick:' + mail.draftId)
+    if (pick?.on === false || (!pick && ignored(mail, pb))) return []
+    if (!pick && !already && track === 'picked') return []
+    if (!pick && !already && track === 'smart' && pb.can('ai') && !(await expectsReply(mail, pb))) return []
     const item = waitingFor(mail, pb)
-    return [pb.after.put('wait:' + mail.threadId, item), await overdue(pb, 'wait:' + mail.threadId, item)]
+    return [
+      pb.after.put('wait:' + mail.threadId, item),
+      await overdue(pb, 'wait:' + mail.threadId, item),
+      ...(already ? [pb.chip('', { messageId: /** @type {Waiting} */ (already).messageId })] : []),
+      pb.chip(WAITING, { tone: 'info' }),
+    ]
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */
@@ -150,6 +163,7 @@ export default {
     return [
       ...(waiting.reminded ? [pb.unlabel('Follow up', waiting.messageId), pb.clearNotes(waiting.messageId)] : []),
       pb.after.delete('wait:' + mail.threadId),
+      pb.chip('', { messageId: waiting.messageId }),
       await overdue(pb, 'wait:' + mail.threadId, null),
     ]
   },
@@ -183,6 +197,7 @@ export default {
       const since = `${days} day${days === 1 ? '' : 's'}`
       effects.push(
         pb.label('Follow up', item.messageId),
+        pb.chip('', { messageId: item.messageId }),
         pb.annotate('warning', `No reply in ${since}`, `You wrote to ${item.to}.${draft ? ' A follow-up is ready in Drafts.' : ' Consider following up.'}`, item.messageId),
         ...(draft ? [pb.draft(draft, { messageId: item.messageId, intent: 'follow_up' })] : []),
         pb.notify('Time to follow up', `${item.subject}: no reply from ${item.to} in ${since}.`, item.messageId),
@@ -193,8 +208,13 @@ export default {
     return effects.length ? [...effects, pb.badge(late, late ? 'warning' : undefined)] : []
   },
 
-  /** @param {{ id: string, mail: MailEvent | null, args: Record<string, unknown> }} command @param {Pb} pb */
+  /** @param {{ id: string, mail: MailEvent | null, args: Record<string, unknown>, draft?: import('../types').WritingDraft | null }} command @param {Pb} pb */
   async onCommand(command, pb) {
+    if (command.id === 'pick') {
+      // Kept until it's sent, which can be weeks away.
+      if (command.draft) await pb.storage.put('pick:' + command.draft.draftId, { on: command.args.on === true }, { ttl: 60 * 86_400 })
+      return []
+    }
     if (command.id === 'stop' || command.id === 'later') {
       const key = 'wait:' + command.args.thread
       const item = /** @type {Waiting | null} */ (await pb.storage.get(key))
@@ -203,6 +223,7 @@ export default {
       return [
         ...(item.reminded ? [pb.unlabel('Follow up', item.messageId), pb.clearNotes(item.messageId)] : []),
         next ? pb.after.put(key, next) : pb.after.delete(key),
+        pb.chip(next ? WAITING : '', { tone: 'info', messageId: item.messageId }),
         await overdue(pb, key, next),
       ]
     }
@@ -213,6 +234,7 @@ export default {
         pb.unlabel('Follow up'),
         pb.clearNotes(),
         pb.after.delete('wait:' + mail.threadId),
+        ...(await pb.mail.thread(mail.threadId)).filter((m) => m.outgoing).slice(0, 10).map((m) => pb.chip('', { messageId: m.id })),
         await overdue(pb, 'wait:' + mail.threadId, null),
         pb.card({ title: 'Reminder removed', tone: 'success' }),
       ]
@@ -221,12 +243,33 @@ export default {
     const item = waitingFor(last, pb)
     return [
       pb.after.put('wait:' + mail.threadId, item),
+      pb.chip(WAITING, { tone: 'info', messageId: item.messageId }),
       pb.card({
         title: 'Reminder set',
         body: `If nobody replies by ${pb.local(item.due).date}, you’ll get a reminder.`,
         tone: 'success',
       }),
     ]
+  },
+
+  /** @param {import('../types').WritingDraft} draft @param {Pb} pb */
+  async onCompose(draft, pb) {
+    const pick = /** @type {{ on: boolean } | null} */ (await pb.storage.get('pick:' + draft.draftId))
+    const track = pb.settings.track ?? 'smart'
+    const on = pick ? pick.on : track === 'all'
+    const days = wait(pb)
+    return pb.card({
+      title: 'Follow up',
+      list: {
+        items: [
+          {
+            title: 'Remind me if nobody replies',
+            detail: `After ${days} working day${days === 1 ? '' : 's'}.${!pick && track === 'smart' ? ' Messages that ask for an answer are watched anyway.' : ''}`,
+            check: { done: on, command: 'pick', args: { on: !on } },
+          },
+        ],
+      },
+    })
   },
 
   /** @param {Pb} pb */

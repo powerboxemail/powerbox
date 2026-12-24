@@ -22,6 +22,7 @@ const HANDLERS = {
   panel: 'onPanel',
   home: 'onHome',
   widget: 'onWidget',
+  compose: 'onCompose',
 }
 const MAX_LOGS = 50
 const MAX_EFFECTS = 100
@@ -383,6 +384,19 @@ export function createPb(host, event, logs) {
      * @param {number} count @param {Tone=} tone
      */
     badge: (count, tone) => fx({ type: 'badge', count, tone }),
+    /**
+     * The app's label on a message in the message list. An empty one takes it
+     * away. Needs `chips: true` in the manifest.
+     * @param {string} text @param {{ tone?: Tone, ttl?: number, messageId?: string }=} options
+     */
+    chip: (text, options) => fx({ type: 'chip', text, ...options }),
+    /**
+     * Text for the message being written, in a command that ran on it.
+     * @param {string} text @param {{ replace?: 'selection' | 'message' }=} options
+     */
+    write: (text, options) => fx({ type: 'write', text, ...options }),
+    /** A subject for the message being written. @param {string} text */
+    subject: (text) => fx({ type: 'subject', text }),
     /** @param {Card} card */
     card: (card) => fx({ type: 'card', card }),
     /** Only in a gate app's `onMail`: also run `onReview` once it's delivered. */
@@ -446,7 +460,7 @@ export async function handle(app, event, host, extension = {}) {
       event.type === 'mail.sent' ||
       event.type === 'panel'
         ? event.mail
-        : event.type === 'mail.beforeSend'
+        : event.type === 'mail.beforeSend' || event.type === 'compose'
           ? event.draft
           : event.type === 'command'
             ? event.command

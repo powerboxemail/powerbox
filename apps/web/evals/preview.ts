@@ -146,6 +146,13 @@ const install = async () => {
     await post('app/on-home', { id, widget, shown: true })
   for (const text of ['Order boxes for the January subscriptions', 'Book the van for the Aarhus fair', 'Send Lea the new opening hours'])
     await post('app/command', { id: 'to-do', command: 'add', args: { text } })
+  const draft = { id: crypto.randomUUID(), from: OWNER, to: '', cc: '', bcc: '', subject: '', selection: '', attachments: [], parent: null }
+  for (const [text, written] of [
+    ['Shipping abroad', '<div>Hi {name},</div><div><br></div><div>Yes, we ship all over Europe. Prints go out on Tuesdays and Fridays and take three to five working days. Shipping is €9, and free over €80.</div>'],
+    ['Opening hours', '<div>Hi {name},</div><div><br></div><div>The shop is open Tuesday to Saturday, 10 to 17. You’re welcome to drop by and see the presses.</div>'],
+    ['Riso price list', '<div>Hi {name},</div><div><br></div><div>I’ve attached our price list for riso printing. Tell me the size, the number of copies and how many colours, and I’ll send you an exact quote.</div>'],
+  ])
+    await post('app/command', { id: 'saved-replies', command: 'save', args: { text }, draft: { ...draft, written } })
 }
 const deliver = async (m: Mail) => {
   const query = new URLSearchParams({ from: m.from, to: m.to ?? SHOP })
@@ -185,6 +192,8 @@ if (!process.env.EMPTY) {
   }
   await db.prepare("UPDATE app_storage SET value=json_set(value,'$.reminded',json('true'),'$.sent',?) WHERE app_id='follow-up' AND value LIKE '%VAT rate%'").bind(Date.now() - 6 * DAY).run()
   await db.prepare("UPDATE apps SET badge=1, badge_tone='warning' WHERE id='follow-up'").run()
+  await db.prepare("DELETE FROM message_chips WHERE message_id IN (SELECT id FROM messages WHERE subject LIKE '%VAT rate%')").run()
+  await db.prepare("INSERT INTO message_labels(message_id,label,app_id,created_at) SELECT id,'Follow up','follow-up',? FROM messages WHERE subject LIKE '%VAT rate%'").bind(Date.now()).run()
   // A few earlier purchases, so the chart has months to show.
   const months = [['Nordpapir', 2140], ['Ink Depot', 890.5], ['Nordpapir', 3310], ['Hostwell', 260], ['Ink Depot', 1475]] as const
   for (const [i, [vendor, amount]] of months.entries()) {

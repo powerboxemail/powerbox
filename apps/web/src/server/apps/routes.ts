@@ -7,7 +7,7 @@ import { AiUnavailable, hasAi, outsideModel } from './ai'
 import { config, setConfig, defaults } from './config'
 import { undoActivity } from './effects'
 import { allTemplates, permissionList } from './extensions'
-import { homeCards, panelCards, runCommand, widgetCards } from './dispatch'
+import { composeCards, homeCards, panelCards, runCommand, widgetCards } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
 import { countPast, lastPast, startPast, stopPast } from './past'
 import { arrangeHome, MAX_HOME, PLACES, placesFor, setOnHome, setPlace } from './places'
@@ -45,6 +45,20 @@ const autopilot = z.object({
   minConfidence: z.number().min(0).max(1),
   intents: z.array(z.string().trim().max(60)).max(50),
 })
+// A message being written, as it is on screen; it may not be saved yet.
+const writing = z.object({
+  id: z.string().uuid(),
+  from: z.string().trim().toLowerCase().max(254),
+  to: z.string().max(20_000),
+  cc: z.string().max(20_000),
+  bcc: z.string().max(20_000),
+  subject: z.string().max(500),
+  // As HTML, which keeps where lines end.
+  written: z.string().transform((v) => v.slice(0, 200_000)),
+  selection: z.string().transform((v) => v.slice(0, 200_000)),
+  attachments: z.array(z.string().max(300)).max(100),
+  parent: z.string().max(600).nullable(),
+})
 const settingsInput = z.record(z.string().max(40), z.unknown())
 
 const parse = <T>(text: string, fallback: T) => {
@@ -71,6 +85,7 @@ function summary(row: AppRow, stats?: { events: number; ai_calls: number; applie
     past: !!manifest.past,
     events: manifest.events,
     widgets: manifest.widgets ?? [],
+    chips: !!manifest.chips,
     requested: manifest.permissions,
     granted: parse<Permission[]>(row.granted, []).filter((p) => manifest.permissions.includes(p)),
     addresses: parse<string[]>(row.addresses, ['*']),
@@ -90,6 +105,8 @@ const templateSummary = (t: ReturnType<typeof allTemplates>[number]) => ({
   icon: t.manifest.icon ?? null,
   events: t.manifest.events,
   widgets: t.manifest.widgets ?? [],
+  chips: !!t.manifest.chips,
+  commands: t.manifest.commands ?? [],
   gate: !!t.manifest.gate,
   permissions: t.manifest.permissions,
   network: t.manifest.network ?? [],
@@ -174,6 +191,7 @@ async function removeApp(rt: AppsRuntime, id: string) {
   for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past', 'app_places', 'app_widgets'])
     await db.run(`DELETE FROM ${table} WHERE app_id=?`, id)
   await db.run('DELETE FROM message_notes WHERE app_id=?', id)
+  await db.run('DELETE FROM message_chips WHERE app_id=?', id)
   await db.run('DELETE FROM apps WHERE id=?', id)
 }
 
@@ -603,10 +621,14 @@ export async function appsApi(
         messageId: z.string().max(600).nullable().optional(),
         // From a card's button: small values the app put there itself.
         args: z.record(z.string().max(40), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()])).optional(),
+        draft: writing.optional(),
       }),
     )
-    return Response.json(await runCommand(rt, input.id, input.command, input.messageId ?? null, input.args))
+    return Response.json(await runCommand(rt, input.id, input.command, input.messageId ?? null, input.args, input.draft))
   }
+
+  // Asks with the message in the body, as it may only be on screen.
+  if (path === '/api/app/compose' && !get) return Response.json({ items: await composeCards(rt, (await body(z.object({ draft: writing }))).draft, owner.email) })
 
   if (path === '/api/app/home' && get) return Response.json(await homeCards(rt, appId.parse(url.searchParams.get('id'))))
 
@@ -665,7 +687,7 @@ export async function appsApi(
     const rows = await db.all<AppRow>("SELECT * FROM apps WHERE mode<>'off' ORDER BY name")
     return Response.json({
       items: rows.flatMap((r) =>
-        (codeOf(r).manifest.commands ?? []).filter((c) => c.context !== 'card').map((c) => ({ app: r.id, appName: r.name, addresses: parse<string[]>(r.addresses, ['*']), ...c })),
+        (codeOf(r).manifest.commands ?? []).filter((c) => c.context === 'message' || c.context === 'global').map((c) => ({ app: r.id, appName: r.name, addresses: parse<string[]>(r.addresses, ['*']), ...c })),
       ),
       knowledge: rows
         .filter((r) => parse<string[]>(r.granted, []).includes('knowledge') && codeOf(r).manifest.permissions.includes('knowledge'))

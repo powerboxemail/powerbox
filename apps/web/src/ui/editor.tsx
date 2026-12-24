@@ -431,6 +431,26 @@ const queryState = (command: string) => {
     return false
   }
 }
+/**
+ * Everything typed above the signature and the quoted message. It ends
+ * inside the last line, so replacing it doesn't pull the signature up.
+ */
+export function ownRange(el: HTMLElement) {
+  const range = document.createRange()
+  let end = el.querySelector('[data-signature], .gmail_quote') as Node | null
+  while (end && end.parentNode !== el) end = end.parentNode
+  const last = end ? end.previousSibling : el.lastChild
+  if (!last) {
+    range.setStart(el, 0)
+    range.collapse(true)
+    return range
+  }
+  range.setStart(el, 0)
+  if (last.nodeType === Node.TEXT_NODE || !last.hasChildNodes())
+    range.setEndAfter(last)
+  else range.setEnd(last, last.childNodes.length)
+  return range
+}
 const isEmpty = (el: HTMLElement) =>
   !el.textContent?.trim() && !el.querySelector('img,hr,li,table,pre')
 /** The nearest element around a node that matches, inside the editor. */
@@ -512,6 +532,13 @@ export type EditorHandle = {
   insertText(text: string): void
   /** The text selected in the editor, or ''. */
   selectedText(): string
+  /** What's selected, to replace later with `replaceText`. Null when nothing is. */
+  selection(): Range | null
+  /**
+   * Puts plain text in place of `range`, or of everything the writer typed:
+   * the signature and what's quoted stay. The keyboard can undo it.
+   */
+  replaceText(text: string, range?: Range | null): void
 }
 
 export function RichEditor({
@@ -902,6 +929,27 @@ export function RichEditor({
       return range && ref.current?.contains(range.commonAncestorContainer)
         ? range.toString()
         : ''
+    },
+    selection: () => {
+      const range = saved.current
+      return range &&
+        !range.collapsed &&
+        ref.current?.contains(range.commonAncestorContainer)
+        ? range.cloneRange()
+        : null
+    },
+    replaceText: (text, range) => {
+      const el = ref.current!
+      const lines = text.replace(/\r\n?/g, '\n').split('\n').map(escape)
+      if (range && el.contains(range.commonAncestorContainer)) {
+        saved.current = range
+        insertHtml(lines.join('<br>'))
+        return
+      }
+      const own = ownRange(el)
+      saved.current = own
+      // Whole lines in place of whole lines, as if they were typed.
+      insertHtml(lines.map((line) => `<div>${line || '<br>'}</div>`).join(''))
     },
   }))
 

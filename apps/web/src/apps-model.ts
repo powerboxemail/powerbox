@@ -15,7 +15,21 @@ import type {
   Widget,
 } from '@powerbox/powerapps'
 
-export type { Card, CardAction, CardItem, CardTable, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone, Widget }
+export type {
+  Card,
+  CardAction,
+  CardItem,
+  CardTable,
+  Command,
+  EventName,
+  Icon,
+  Manifest,
+  Mode,
+  Permission,
+  SettingField,
+  Tone,
+  Widget,
+}
 
 export type AppSummary = {
   id: string
@@ -31,6 +45,8 @@ export type AppSummary = {
   past: boolean
   events: EventName[]
   widgets: Widget[]
+  /** It puts short labels on messages in the message list. */
+  chips: boolean
   requested: Permission[]
   granted: Permission[]
   addresses: string[]
@@ -82,6 +98,8 @@ export type TemplateSummary = {
   icon: Icon | null
   events: EventName[]
   widgets: Widget[]
+  chips: boolean
+  commands: Command[]
   gate: boolean
   permissions: Permission[]
   network: string[]
@@ -101,7 +119,12 @@ export type AppsOverview = {
   bindings: { loader: boolean; ai: boolean; vectorize: boolean; queue: boolean }
   /** The chat model's own service, when it isn't Workers AI. */
   outside: { host: string; model: string } | null
-  builds: { id: string; appId: string | null; title: string; updatedAt: number }[]
+  builds: {
+    id: string
+    appId: string | null
+    title: string
+    updatedAt: number
+  }[]
 }
 
 export type Source = {
@@ -116,7 +139,12 @@ export type Source = {
   refreshedAt: number | null
 }
 
-export type Lesson = { id: string; fact: string; origin: 'owner' | 'learned' | 'app'; created_at: number }
+export type Lesson = {
+  id: string
+  fact: string
+  origin: 'owner' | 'learned' | 'app'
+  created_at: number
+}
 
 export type AppDetail = AppSummary & {
   manifest: Manifest
@@ -139,7 +167,8 @@ export type AppDetail = AppSummary & {
   pastRun: PastRun | null
 }
 
-export type OutcomeStatus = 'applied' | 'dry-run' | 'downgraded' | 'blocked' | 'failed' | 'undone'
+export type OutcomeStatus =
+  'applied' | 'dry-run' | 'downgraded' | 'blocked' | 'failed' | 'undone'
 
 export type Activity = {
   id: number
@@ -223,13 +252,46 @@ export type PanelGroup = {
   error: string | null
 }
 
+/** A short label an app puts on a message in the message list. */
+export type AppChip = { app: string; text: string; tone: Tone | null }
+
+/** A message being written, as apps are asked about it. */
+export type Writing = {
+  id: string
+  from: string
+  to: string
+  cc: string
+  bcc: string
+  subject: string
+  /** What the owner typed, and what's selected, as HTML. */
+  written: string
+  selection: string
+  attachments: string[]
+  parent: string | null
+}
+
+/** What an app wrote for the message being written. */
+export type Writes = {
+  text?: string
+  replace?: 'selection' | 'message'
+  subject?: string
+}
+
 type PlacedApp = { id: string; name: string; icon: Icon | null; gate: boolean }
 
 /** A widget on your Home. */
 export type HomeWidget = { app: string; widget: string; size: 'small' | 'wide' }
 
 /** A widget one of your apps offers. */
-export type AppWidget = { app: string; name: string; icon: Icon | null; gate: boolean; id: string; title: string; size: 'small' | 'wide' }
+export type AppWidget = {
+  app: string
+  name: string
+  icon: Icon | null
+  gate: boolean
+  id: string
+  title: string
+  size: 'small' | 'wide'
+}
 
 /** Where you show apps. */
 export type AppPlaces = {
@@ -237,13 +299,27 @@ export type AppPlaces = {
   sidebar: (PlacedApp & { badge: number; tone: Tone | null })[]
   /** Apps with something to show beside messages. */
   side: (PlacedApp & { hidden: boolean })[]
+  /** Apps that label messages in the message list. */
+  inbox: (PlacedApp & { hidden: boolean })[]
+  /** Apps that help while you write, and what they can do. */
+  compose: (PlacedApp & {
+    hidden: boolean
+    addresses: string[]
+    /** It also shows cards there. */
+    cards: boolean
+    commands: Pick<Command, 'id' | 'label' | 'needs'>[]
+  })[]
   /** Everything there is to put on Home or keep floating. */
   widgets: AppWidget[]
   /** What's on your Home, in order. */
   home: HomeWidget[]
 }
 
-export type AppCommand = Command & { app: string; appName: string; addresses: string[] }
+export type AppCommand = Command & {
+  app: string
+  appName: string
+  addresses: string[]
+}
 
 export type Note = {
   id: number
@@ -264,45 +340,117 @@ export const PERMISSION_GROUPS: { id: PermissionGroup; label: string }[] = [
   { id: 'send', label: 'What it can send for you' },
 ]
 
-type PermissionInfo = { label: string; detail: string; risky?: boolean; group?: PermissionGroup }
+type PermissionInfo = {
+  label: string
+  detail: string
+  risky?: boolean
+  group?: PermissionGroup
+}
 
 /** Wording that depends on where powerbox runs; an edition can replace it. */
 export const appsCopy = {
-  runtime: 'Each app runs in its own sandbox on your Cloudflare account and can only do what you allow.',
+  runtime:
+    'Each app runs in its own sandbox on your Cloudflare account and can only do what you allow.',
   ai: 'Run AI models on your Cloudflare account.',
   ...clientEdition.appsCopy,
 }
 
 export const PERMISSION_TEXT: Record<Permission, PermissionInfo> = {
-  'mail.read': { label: 'Read messages', detail: 'The text and links of the mail it handles.', group: 'read' },
-  'mail.search': { label: 'Search your mail', detail: 'Look up other messages to the same addresses.', group: 'read' },
-  knowledge: { label: 'Use what you teach it', detail: 'Search the websites and documents you add.', group: 'read' },
-  'mail.organize': { label: 'Organize mail', detail: 'Label, archive, quarantine, star and mark read.', group: 'act' },
-  'mail.annotate': { label: 'Add notes to messages', detail: 'A banner at the top of a message.', group: 'act' },
-  'mail.post': { label: 'Put messages in your inbox', detail: 'Its own messages, like a digest.', group: 'act' },
-  'drafts.create': { label: 'Write drafts', detail: 'Replies you review and send yourself.', group: 'act' },
+  'mail.read': {
+    label: 'Read messages',
+    detail: 'The text and links of the mail it handles.',
+    group: 'read',
+  },
+  'mail.search': {
+    label: 'Search your mail',
+    detail: 'Look up other messages to the same addresses.',
+    group: 'read',
+  },
+  knowledge: {
+    label: 'Use what you teach it',
+    detail: 'Search the websites and documents you add.',
+    group: 'read',
+  },
+  'mail.organize': {
+    label: 'Organize mail',
+    detail: 'Label, archive, quarantine, star and mark read.',
+    group: 'act',
+  },
+  'mail.annotate': {
+    label: 'Add notes to messages',
+    detail: 'A banner at the top of a message.',
+    group: 'act',
+  },
+  'mail.post': {
+    label: 'Put messages in your inbox',
+    detail: 'Its own messages, like a digest.',
+    group: 'act',
+  },
+  'drafts.create': {
+    label: 'Write drafts',
+    detail: 'Replies you review and send yourself.',
+    group: 'act',
+  },
   ai: { label: 'Use AI', detail: appsCopy.ai, group: 'act' },
-  storage: { label: 'Remember things', detail: 'Its own private storage.', group: 'act' },
-  notify: { label: 'Notify you', detail: 'A powerbox notification.', group: 'act' },
-  'mail.send': { label: 'Send replies', detail: 'Reply to senders on its own, in Autopilot.', risky: true, group: 'send' },
-  'mail.forward': { label: 'Forward mail', detail: 'Only to addresses you approve.', risky: true, group: 'send' },
+  storage: {
+    label: 'Remember things',
+    detail: 'Its own private storage.',
+    group: 'act',
+  },
+  notify: {
+    label: 'Notify you',
+    detail: 'A powerbox notification.',
+    group: 'act',
+  },
+  'mail.send': {
+    label: 'Send replies',
+    detail: 'Reply to senders on its own, in Autopilot.',
+    risky: true,
+    group: 'send',
+  },
+  'mail.forward': {
+    label: 'Forward mail',
+    detail: 'Only to addresses you approve.',
+    risky: true,
+    group: 'send',
+  },
 }
 
 /** How a permission reads, including ones an edition adds. */
 export const permissionText = (p: string): PermissionInfo =>
-  PERMISSION_TEXT[p as Permission] ?? clientEdition.permissions?.[p] ?? { label: p, detail: '' }
+  PERMISSION_TEXT[p as Permission] ??
+  clientEdition.permissions?.[p] ?? { label: p, detail: '' }
 
 export const MODE_TEXT: Record<Mode, { label: string; detail: string }> = {
   off: { label: 'Off', detail: 'Doesn’t run.' },
-  'dry-run': { label: 'Test only', detail: 'Runs and shows what it would do in Activity. Nothing changes.' },
-  draft: { label: 'Drafts', detail: 'Acts on your mail, and writes replies as drafts for you to send.' },
-  autopilot: { label: 'Autopilot', detail: 'Acts on your mail and sends replies on its own, within the safety rules.' },
+  'dry-run': {
+    label: 'Test only',
+    detail: 'Runs and shows what it would do in Activity. Nothing changes.',
+  },
+  draft: {
+    label: 'Drafts',
+    detail: 'Acts on your mail, and writes replies as drafts for you to send.',
+  },
+  autopilot: {
+    label: 'Autopilot',
+    detail:
+      'Acts on your mail and sends replies on its own, within the safety rules.',
+  },
 }
 
 /** Events that run without anyone asking: mail arriving, sending, a schedule. */
-const AUTOMATIC: EventName[] = ['mail.received', 'mail.beforeSend', 'mail.sent', 'schedule']
+const AUTOMATIC: EventName[] = [
+  'mail.received',
+  'mail.beforeSend',
+  'mail.sent',
+  'schedule',
+]
 
-type ModeSubject = { requested?: Permission[]; permissions?: Permission[]; events: EventName[] }
+type ModeSubject = {
+  requested?: Permission[]
+  permissions?: Permission[]
+  events: EventName[]
+}
 
 /**
  * The modes worth offering an app. Drafts and Autopilot differ only for apps
@@ -311,8 +459,10 @@ type ModeSubject = { requested?: Permission[]; permissions?: Permission[]; event
  */
 export function modesFor(app: ModeSubject): Mode[] {
   const asked = app.requested ?? app.permissions ?? []
-  if (!app.events.some((e) => AUTOMATIC.includes(e))) return ['off', 'autopilot']
-  if (asked.includes('mail.send')) return ['off', 'dry-run', 'draft', 'autopilot']
+  if (!app.events.some((e) => AUTOMATIC.includes(e)))
+    return ['off', 'autopilot']
+  if (asked.includes('mail.send'))
+    return ['off', 'dry-run', 'draft', 'autopilot']
   return ['off', 'dry-run', 'autopilot']
 }
 
@@ -332,7 +482,8 @@ export function modeText(mode: Mode, app: ModeSubject) {
 }
 
 /** Where a new app starts: Test only when it acts on its own, else On. */
-export const startMode = (app: ModeSubject): Mode => (modesFor(app).includes('dry-run') ? 'dry-run' : 'autopilot')
+export const startMode = (app: ModeSubject): Mode =>
+  modesFor(app).includes('dry-run') ? 'dry-run' : 'autopilot'
 
 export const EVENT_TEXT: Record<EventName, string> = {
   'mail.received': 'New mail',
@@ -344,7 +495,9 @@ export const EVENT_TEXT: Record<EventName, string> = {
   panel: 'Message panel',
   home: 'App page',
   widget: 'Widget',
+  compose: 'While you write',
 }
 
 /** How an event reads, including ones an edition adds. */
-export const eventText = (e: string) => EVENT_TEXT[e as EventName] ?? clientEdition.events?.[e] ?? e
+export const eventText = (e: string) =>
+  EVENT_TEXT[e as EventName] ?? clientEdition.events?.[e] ?? e

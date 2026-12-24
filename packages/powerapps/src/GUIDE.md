@@ -32,7 +32,7 @@ export default {
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`          | Unique slug: `^[a-z][a-z0-9-]{1,39}$`.                                                                                          |
 | `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `check`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
-| `events`      | Any of `mail.received`, `mail.review`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`, `home`, `widget`. Export the matching handler for each. |
+| `events`      | Any of `mail.received`, `mail.review`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`, `home`, `widget`, `compose`. Export the matching handler for each. |
 | `gate`        | `true` runs `onMail` before the message reaches the inbox. Gate apps get about 4 seconds; keep them fast.                      |
 | `past`        | `true` lets the owner run `onMail` on mail they already have. Set it for apps that sort or record mail. See [Past mail](#past-mail). |
 | `permissions` | What the app may do. powerbox refuses everything else.                                                                         |
@@ -107,7 +107,11 @@ posts, and the app can't use the network.
 }
 ```
 
-`draft` (for `onBeforeSend`): `{ draftId, from, to, cc, bcc, subject, text, attachments, parent }`.
+`draft` (for `onBeforeSend`): `{ draftId, from, to, cc, bcc, subject, text, written, attachments, parent }`. `text` is the whole
+message; `written` is only the owner's own words, without the signature or what's quoted, so check that one. `attachments` are file
+names, and `parent` is the message it answers, or null.
+
+In `onSent`, `mail.draftId` is the draft it was, so an app can remember something while the owner writes and use it once it's sent.
 
 ## `pb`
 
@@ -138,6 +142,8 @@ Effect builders (each returns an effect to put in the result):
 - `pb.post(subject, text, { html?, address? })`
 - `pb.warn(message)`: only in `onBeforeSend`
 - `pb.review()`: only in a gate app's `onMail`: also run `onReview` once the message is delivered
+- `pb.chip(text, { tone?, ttl?, messageId? })`: the app's short label on a message in the message list. `''` takes it away
+- `pb.write(text, { replace?: 'selection' | 'message' })`, `pb.subject(text)`: only in a command run on a message being written
 - `pb.badge(count, tone?)`: the number beside the app's name in the sidebar: how many things need the owner now. `0` takes it away. Not shown in Test only
 - `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], list?, bars?, ask?, table?, actions?, copy?, download?: { name, type, content } })`
 
@@ -241,8 +247,55 @@ export default {
 }
 ```
 
-An app can only offer these places. The owner decides which apps are in the sidebar and beside messages, and which widgets they
-see. What an `onPanel` card shows can float too; it then follows the message that's open.
+### In the message list
+
+With `chips: true` in the manifest, an app can put one short label on a message, in the list of messages. Say the one thing worth
+knowing before opening it, in a few words: `5,125 DKK · due 2026-01-08`, `Waiting for a reply`, a sign-in code. Write dates, not
+“in 3 days”: the label stays as it is until the app changes it. Take it away with `pb.chip('')` once it no longer matters, or give it
+a `ttl` in seconds. Don't repeat a label the app also sets with `pb.label`. When an app drafted a reply, powerbox shows “Draft ready”
+by itself.
+
+```js
+return [pb.after.put('invoice:' + mail.id, item), pb.chip(item.amount + ' · due ' + item.due, { tone: 'warning' })]
+```
+
+### While the owner writes
+
+A command with `context: 'compose'` is listed under **Apps** in the message being written. It gets that message as `command.draft`:
+`{ draftId, from, to, cc, bcc, subject, written, selection, attachments, parent }`. `needs: 'text'` offers it only once something is
+written, `needs: 'new'` the same but not in replies, and `needs: 'reply'` only in replies.
+
+Return `pb.write(text)` to put plain text where the cursor is. With `replace: 'message'` it takes the place of what the owner wrote
+(never their signature or the quoted message), and with `replace: 'selection'` of what they selected. powerbox shows them the new
+text first when it would replace theirs. These need `drafts.create`, and reading the text needs `mail.read`.
+
+```js
+export const manifest = {
+  // ...
+  events: ['command'],
+  permissions: ['mail.read', 'drafts.create', 'ai'],
+  commands: [{ id: 'shorter', label: 'Make it shorter', context: 'compose', needs: 'text' }],
+}
+
+export default {
+  manifest,
+  async onCommand({ id, draft }, pb) {
+    if (!draft) return []
+    const part = draft.selection || draft.written
+    const text = await pb.ai.text({ system: 'Make this half as long. Answer with only the text.', prompt: pb.ai.quote('text', part) })
+    return pb.write(text.trim(), { replace: draft.selection ? 'selection' : 'message' })
+  },
+}
+```
+
+To show something there, like a list to pick from or a checkbox, add the `compose` event and return one card from
+`onCompose(draft, pb)`. Its buttons run `card` commands, which get `command.draft` too. It runs when the owner opens **Apps**, so
+read storage and don't ask a model.
+
+To stop a message with a mistake in it, use `onBeforeSend` and `pb.warn`. The owner can always send it anyway.
+
+An app can only offer these places. The owner decides which apps are in the sidebar, beside messages, in the message list and
+under Apps while they write, and which widgets they see. What an `onPanel` card shows can float too; it then follows the message that's open.
 
 ## Rules powerbox enforces
 

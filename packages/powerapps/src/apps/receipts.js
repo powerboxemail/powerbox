@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Spots receipts and invoices, reads the vendor, amount and dates from the message or its PDF, and keeps a ledger you can export as CSV. Reminds you before an invoice is due and sends a monthly summary.',
   icon: 'receipt',
-  version: '2.2.0',
+  version: '2.3.0',
   events: ['mail.received', 'schedule', 'command', 'panel', 'home', 'widget'],
   schedule: { every: 60 },
   past: true,
@@ -20,6 +20,7 @@ export const manifest = {
     { id: 'paid', label: 'Mark as paid', context: 'card' },
     { id: 'remove', label: 'Remove from the ledger', context: 'card' },
   ],
+  chips: true,
   widgets: [
     { id: 'due', title: 'Money due' },
     { id: 'spent', title: 'Spent per month' },
@@ -242,6 +243,18 @@ function toPay(items, pb) {
 }
 
 /**
+ * What a message says in the list while its invoice is still to pay. What's
+ * paid says nothing: most mail about money is.
+ * @param {Item} item @param {Pb} pb
+ */
+function chip(item, pb) {
+  const { messageId } = item
+  if (item.paid !== false) return pb.chip('', { messageId })
+  const late = !!item.due && item.due < pb.local().date
+  return pb.chip(money(item.amount, item.currency) + (item.due ? (late ? ' · overdue since ' : ' · due ') + item.due : ' · to pay'), { messageId, tone: late ? 'danger' : 'warning' })
+}
+
+/**
  * Adds an item, or updates the one it belongs to.
  * @param {Item} item @param {Pb} pb
  */
@@ -252,7 +265,7 @@ async function record(item, pb) {
   const next = !twin ? item : twin.paid === false && item.paid ? { ...twin, paid: true, due: null } : null
   if (!next) return { effects: [], twin }
   const all = [...items.filter((r) => r.messageId !== next.messageId), next]
-  return { effects: [pb.after.put('r:' + next.messageId, next), toPay(all, pb)], twin }
+  return { effects: [pb.after.put('r:' + next.messageId, next), toPay(all, pb), chip(next, pb)], twin }
 }
 
 export default {
@@ -275,7 +288,7 @@ export default {
     if (now.hour < 8) return []
     const items = await ledger(pb)
     // An invoice can become overdue without any mail.
-    const effects = [toPay(items, pb)]
+    const effects = [toPay(items, pb), ...items.filter((r) => r.paid === false && r.due && r.due < now.date).slice(0, 40).map((r) => chip(r, pb))]
     const ahead = Number(pb.settings.remind ?? 3)
     if (ahead)
       for (const item of items) {
@@ -330,7 +343,7 @@ export default {
       if (!item) return []
       if (command.id === 'paid') await pb.storage.put(key, { ...item, paid: true, due: null })
       else await pb.storage.delete(key)
-      return toPay(await ledger(pb), pb)
+      return [toPay(await ledger(pb), pb), chip({ ...item, paid: true }, pb)]
     }
     if (command.id !== 'export') return []
     const items = await ledger(pb)

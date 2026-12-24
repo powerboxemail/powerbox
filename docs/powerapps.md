@@ -31,20 +31,23 @@ In local development (`npm run dev`), apps run in local Dynamic Workers. Workers
 
 ## Built-in apps
 
-| App                  | What it does                                                                                                                                          |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scam Shield          | Checks new mail before the inbox: failed SPF, DKIM and DMARC, look-alike domains, strangers using a colleague's name, changed bank details, mismatched links, requests for passwords. Quarantines what's risky, explains why, and remembers the senders you trust or block. |
-| Smart Labels         | Sorts mail by labels you describe in your own words, and learns when you correct it.                                                                   |
-| Daily Brief          | Every morning, one message with what needs you, why, and by when.                                                                                      |
-| Business Auto-reply  | Answers customer email from your website, documents and lessons. Writes drafts first; in Autopilot it checks its own facts, replies to what it can answer, and flags the rest. Lists the questions it couldn't answer, so you can teach it. |
-| Follow-up Reminders  | Notices which mail you send expects an answer, and reminds you after a few working days with a follow-up already drafted.                             |
-| Newsletter Digest    | Moves newsletters out of the inbox and posts one daily summary.                                                                                       |
-| VIP Alerts           | Stars mail from chosen senders and alerts you in powerbox, Telegram, Slack, Discord or a webhook.                                                    |
-| Sign-in Codes        | Shows one-time codes at the top of the message.                                                                                                       |
-| Receipts & Invoices  | Reads vendor, amount, dates and number from a message or its PDF into a ledger you can export as CSV. Counts a purchase once, marks amounts to check, and reminds you before an invoice is due. |
-| Alias Guard          | For catch-all domains: warns when an address you gave one website starts getting mail from another.                                                  |
-| To-do                | A short list. Type something in, or add a message to come back to. On Home, or floating while you read.                                                |
-| People               | Shows who you're talking to beside each message: how long you've been in touch and your other conversations with them.                                |
+| App                 | What it does                                                                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scam Shield         | Checks new mail before the inbox: failed SPF, DKIM and DMARC, look-alike domains, strangers using a colleague's name, changed bank details, mismatched links, requests for passwords. Quarantines what's risky, explains why, and remembers the senders you trust or block. |
+| Smart Labels        | Sorts mail by labels you describe in your own words, and learns when you correct it.                                                                                                                                                                                        |
+| Daily Brief         | Every morning, one message with what needs you, why, and by when.                                                                                                                                                                                                           |
+| Business Auto-reply | Answers customer email from your website, documents and lessons. Writes drafts first; in Autopilot it checks its own facts, replies to what it can answer, and flags the rest. Lists the questions it couldn't answer, so you can teach it.                                 |
+| Follow-up Reminders | Notices which mail you send expects an answer, and reminds you after a few working days with a follow-up already drafted.                                                                                                                                                   |
+| Newsletter Digest   | Moves newsletters out of the inbox and posts one daily summary.                                                                                                                                                                                                             |
+| VIP Alerts          | Stars mail from chosen senders and alerts you in powerbox, Telegram, Slack, Discord or a webhook.                                                                                                                                                                           |
+| Sign-in Codes       | Shows one-time codes at the top of the message.                                                                                                                                                                                                                             |
+| Receipts & Invoices | Reads vendor, amount, dates and number from a message or its PDF into a ledger you can export as CSV. Counts a purchase once, marks amounts to check, and reminds you before an invoice is due.                                                                             |
+| Alias Guard         | For catch-all domains: warns when an address you gave one website starts getting mail from another.                                                                                                                                                                         |
+| To-do               | A short list. Type something in, or add a message to come back to. On Home, or floating while you read.                                                                                                                                                                     |
+| Writing Helper      | While you write: fixes spelling, makes a message shorter, warmer or more formal, translates it, writes a reply from your notes, suggests a subject.                                                                                                                         |
+| Saved Replies       | Keeps answers you write again and again, and puts one in your message with a click. `{name}` becomes the other person’s first name, or is left out.                                                                                                                                         |
+| Send Check          | Stops you before you send a message that forgot its attachment, still has a blank to fill in, or goes to a mistyped address.                                                                                                                                                |
+| People              | Shows who you're talking to beside each message: how long you've been in touch and your other conversations with them.                                                                                                                                                      |
 
 ## Installing an app
 
@@ -67,20 +70,22 @@ An app can offer powerbox something to show, but it never puts itself anywhere y
 - **In the sidebar.** An app with a page of its own, like the receipts ledger, gets a place under **Your apps**. A number beside it says how many things need you, like invoices to pay.
 - **Beside messages.** What the app knows about the message you're reading, with buttons to act on it. Warnings come first; apps with nothing to report are folded to one line. On a narrow window it's a strip of icons that opens over the message, and on a phone the same cards are under it. Hide an app from its **⋯** menu, and bring it back with **+**.
 - **On Home.** Some apps have widgets: what needs you today, who owes you a reply, money due, spending per month, your to-do list. **Home** appears at the top of the sidebar once you put something on it; until then, find it with **⌘K**. **Arrange** lets you drag widgets into order, make them wider and take them away. powerbox still opens on your inbox.
+- **In your message list.** Some apps put a short label on a message: an amount and when it’s due, a sign-in code, “Waiting for a reply”, “Draft ready”. An app has one label on a message, and takes it away when it no longer matters.
+- **While you write.** Choose **Apps** next to Send for what your apps can do with the message: fix its spelling, insert a saved reply, remind you if nobody answers. Select a part first to change only that. When an app would replace what you wrote, you see the new text first, and you can undo it. Apps read a message you’re writing only when you use them there, or when you send it.
 - **Floating.** Keep up to three widgets on screen while you read and write. Choose **Keep floating** on a widget, or in the **⋯** menu of an app beside a message. Drag one by its title, or focus the title and use the arrow keys; it snaps to the left or right edge. Fold it to its icon with **–**. An app from beside a message follows the message you open; drop it on the side panel to put it back. On a phone, each floating widget is a button that opens a sheet. Each browser remembers its own.
 
 Everyone in a workspace arranges this for themselves. Change it on the app's page: **Add to sidebar** at the top, or **Where it shows** behind the settings button.
 
 An app's own page shows what it keeps for you. How it's set up is behind the settings button at the top:
 
-| Tab       | What it shows                                                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | Where it shows, mode, usage, **Run on mail you already have**, **Test on recent mail**, and limits such as the confidence Autopilot needs and AI calls per day. |
-| Settings  | The app's own settings, its permissions, its addresses, extra websites it may contact, and approved forwarding addresses.                       |
-| Knowledge | Websites, pages, pasted text, PDF and Word files, and conversations the app can search.                                                           |
-| Memory    | Lessons the app follows, and how much data it keeps.                                                                                              |
+| Tab       | What it shows                                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview  | Where it shows, mode, usage, **Run on mail you already have**, **Test on recent mail**, and limits such as the confidence Autopilot needs and AI calls per day.     |
+| Settings  | The app's own settings, its permissions, its addresses, extra websites it may contact, and approved forwarding addresses.                                           |
+| Knowledge | Websites, pages, pasted text, PDF and Word files, and conversations the app can search.                                                                             |
+| Memory    | Lessons the app follows, and how much data it keeps.                                                                                                                |
 | Activity  | Every effect, with **Undo**; every run with its errors and log lines; and messages that are waiting to be tried again or couldn't be handled, with **Try all now**. |
-| Code      | The source, its version history and **Restore**.                                                                                                  |
+| Code      | The source, its version history and **Restore**.                                                                                                                    |
 
 **Pause all apps** on the Apps page stops every app at once.
 
@@ -152,12 +157,12 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
 
 ## Under the hood
 
-| Part               | Where                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| Contract and types | `packages/powerapps/src/types.ts`                                                           |
-| App runtime        | `packages/powerapps/src/runtime`: loaded next to each app as `main.js` and `core.js`        |
-| Built-in apps      | `packages/powerapps/src/apps`                                                               |
-| Host               | `apps/web/src/server/apps`: dispatch, effects, permissions, knowledge, builder, API          |
+| Part               | Where                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Contract and types | `packages/powerapps/src/types.ts`                                                    |
+| App runtime        | `packages/powerapps/src/runtime`: loaded next to each app as `main.js` and `core.js` |
+| Built-in apps      | `packages/powerapps/src/apps`                                                        |
+| Host               | `apps/web/src/server/apps`: dispatch, effects, permissions, knowledge, builder, API  |
 
 - **Events:**
   - `mail.received` runs at the gate (apps with `gate: true`), then in the background through the `powerbox-apps` queue.
@@ -166,6 +171,7 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
   - `mail.review` is a gate app's second look, after delivery.
   - `schedule` runs from a 5-minute cron trigger.
   - `command` and `panel` run when you open a conversation or use a command, and `home` when you open the app's page.
+- **Labels in the list:** `message_chips` holds one for each app and message. “Draft ready” isn’t stored: it’s there while the draft is.
 - **Places:** `app_places` holds where each person shows an app, and `app_widgets` what's on their Home, in order. Floating widgets are remembered by the browser. Cards beside messages are kept for ten minutes in `app_panel_cache`, and dropped when the app stores something or runs a command.
 - **Work:** `app_work` records each message an app has to handle, so a job the queue delivers twice runs once, and work that has to wait is found again by the cron trigger. `app_past` holds runs on older mail.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.

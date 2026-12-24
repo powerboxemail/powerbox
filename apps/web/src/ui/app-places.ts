@@ -2,7 +2,14 @@ import { useSyncExternalStore } from 'react'
 import type { AppPlaces, HomeWidget } from '../apps-model'
 import { api } from '../mail-api'
 
-const EMPTY: AppPlaces = { sidebar: [], side: [], widgets: [], home: [] }
+const EMPTY: AppPlaces = {
+  sidebar: [],
+  side: [],
+  inbox: [],
+  compose: [],
+  widgets: [],
+  home: [],
+}
 let places: AppPlaces = EMPTY
 let known = false
 /** Changes on their way; an answer from before them is out of date. */
@@ -36,12 +43,12 @@ async function change(path: string, body: object, now?: AppPlaces) {
   }
 }
 
+/** Places an app shows in, besides Home. */
+export type Place = 'sidebar' | 'side' | 'inbox' | 'compose'
+
 /** Shows an app in a place, or takes it out. Only you see the change. */
-export const setPlace = (
-  id: string,
-  place: 'sidebar' | 'side',
-  shown: boolean,
-) => change('app/places', { id, place, shown })
+export const setPlace = (id: string, place: Place, shown: boolean) =>
+  change('app/places', { id, place, shown })
 
 /** Puts a widget at the end of your Home, or takes it away. */
 export const setOnHome = (id: string, widget: string, shown: boolean) =>

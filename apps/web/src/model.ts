@@ -1,4 +1,4 @@
-import type { Note } from './apps-model'
+import type { AppChip, Note } from './apps-model'
 
 /** Conversations per page of a mail list. */
 export const LIST_PAGE_SIZE = 40
@@ -58,6 +58,8 @@ export type Conversation = Mail & {
   people: string[]
   files: number
   labels: string[]
+  /** What apps say about it, one short label each. */
+  chips?: AppChip[]
   muted: boolean
   assignee?: string | null
 }

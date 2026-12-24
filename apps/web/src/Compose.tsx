@@ -48,6 +48,8 @@ import { cancelSchedule, isFlagged, scheduleSend } from './ui/scheduling'
 import { askSchedule, sendLaterChoices, whenLabel } from './ui/mail-actions'
 import clientEdition from '#edition/client'
 import type { ComposeDraft } from './client-edition'
+import { ownPart } from './own-part'
+import { useComposeApps } from './ui/compose-apps'
 import { cleanHtml, RichEditor, type EditorHandle } from './ui/editor'
 import { canPreview, openPreview, type PreviewFile } from './ui/file-preview'
 import { contactsChanged, useContacts } from './ui/contacts'
@@ -428,6 +430,30 @@ function ComposeWindow({
     setSubject: (value) =>
       set('subject', value.replace(/[\r\n]/g, ' ').slice(0, 500)),
   }
+
+  // The same draft for your own apps, as it's on screen.
+  const apps = useComposeApps({
+    on: session.apps && !draft?.scheduled,
+    id,
+    ...fields,
+    parent: tools.parent,
+    reply: !!draft?.parent,
+    attachments: attachments
+      .filter((a) => !inline.current.has(a.id))
+      .map((a) => a.name),
+    written: () => ownPart(html.current),
+    hasText: () => hasContent(ownPart(html.current)),
+    editor,
+    setSubject: tools.setSubject,
+    undo: () => {
+      const before = { html: html.current, subject: fieldsRef.current.subject }
+      return () => {
+        html.current = before.html
+        setEditorKey((k) => k + 1)
+        set('subject', before.subject)
+      }
+    },
+  })
 
   const files = attachments.filter(
     (a) => !html.current.includes('/api/upload?id=' + a.id),
@@ -1013,6 +1039,7 @@ function ComposeWindow({
             </div>
           )}
           <div className="composeActions">
+            {apps.panel}
             <div ref={setToolbarHost} className="toolbarHost" />
             <footer className="composeFoot">
               <div className="sendSplit" role="group" aria-label="Send">
@@ -1085,6 +1112,7 @@ function ComposeWindow({
                   }}
                 />
               </label>
+              {apps.button}
               {clientEdition.ComposeTools && (
                 <clientEdition.ComposeTools draft={tools} />
               )}

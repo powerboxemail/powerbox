@@ -33,6 +33,7 @@ export const EVENTS = [
   'panel',
   'home',
   'widget',
+  'compose',
 ] as const
 export type EventName = (typeof EVENTS)[number]
 
@@ -47,6 +48,7 @@ export const HANDLERS: Record<EventName, string> = {
   panel: 'onPanel',
   home: 'onHome',
   widget: 'onWidget',
+  compose: 'onCompose',
 }
 
 export const MODES = ['off', 'dry-run', 'draft', 'autopilot'] as const
@@ -113,10 +115,17 @@ export type Command = {
   id: string
   label: string
   /**
-   * `message` commands run on an open conversation; `global` ones anywhere.
-   * `card` ones aren't in any menu: only buttons on the app's cards run them.
+   * `message` commands run on an open conversation; `global` ones anywhere;
+   * `compose` ones on a message being written. `card` ones aren't in any
+   * menu: only buttons on the app's cards run them.
    */
-  context: 'message' | 'global' | 'card'
+  context: 'message' | 'global' | 'compose' | 'card'
+  /**
+   * For `compose` commands: what there must be to work with. `text`: the
+   * owner wrote something. `new`: they did, in a message that isn't a reply.
+   * `reply`: it answers a message. The command isn't offered otherwise.
+   */
+  needs?: 'text' | 'new' | 'reply'
 }
 
 /** Something small an app can show on Home or floating over the mail. */
@@ -156,6 +165,8 @@ export type Manifest = {
   commands?: Command[]
   /** What the owner can put on Home, or keep floating on screen. */
   widgets?: Widget[]
+  /** The app puts short labels on messages in the message list (`pb.chip`). */
+  chips?: boolean
   settings?: SettingField[]
   /**
    * What the app adds to powerbox's own screens, in editions that support
@@ -213,6 +224,8 @@ export type MailEvent = {
   labels: string[]
   receivedAt: number
   outgoing: boolean
+  /** In `onSent`: the draft it was, as `onCompose` and commands saw it. */
+  draftId?: string
   /** Set while the app runs on mail from before it was installed. */
   past?: boolean
 }
@@ -224,10 +237,19 @@ export type OutgoingDraft = {
   cc: string[]
   bcc: string[]
   subject: string
+  /** The whole message, with its signature and what it quotes. */
   text: string
+  /** Only the owner's own words: no signature, nothing quoted. */
+  written: string
   attachments: string[]
   /** The message being replied to, if any. */
   parent: MailEvent | null
+}
+
+/** A message being written, as it is on screen. */
+export type WritingDraft = Omit<OutgoingDraft, 'text'> & {
+  /** What the owner selected in it, or ''. */
+  selection: string
 }
 
 export type AppContext = {
@@ -258,10 +280,11 @@ export type AppEvent = EventBase &
     | { type: 'mail.sent'; mail: MailEvent }
     | { type: 'mail.beforeSend'; draft: OutgoingDraft }
     | { type: 'schedule' }
-    | { type: 'command'; command: { id: string; mail: MailEvent | null; args: CommandArgs } }
+    | { type: 'command'; command: { id: string; mail: MailEvent | null; args: CommandArgs; draft?: WritingDraft | null } }
     | { type: 'panel'; mail: MailEvent }
     | { type: 'home' }
     | { type: 'widget'; widget: { id: string } }
+    | { type: 'compose'; draft: WritingDraft }
     | { type: 'inspect' }
     /** An event the edition's runtime extension handles (see RuntimeExtension). */
     | { type: 'edition'; name: string; input: unknown }
@@ -321,6 +344,20 @@ export type Effect =
    * are still to pay. 0 takes it away.
    */
   | { type: 'badge'; count: number; tone?: Tone }
+  /**
+   * The app's label on a message in the message list, a few words like
+   * “5,125 DKK · due 2026-01-08”. One per app and message: a new one takes its
+   * place, and an empty one takes it away. `ttl` is in seconds.
+   */
+  | { type: 'chip'; text: string; tone?: Tone; ttl?: number; messageId?: string }
+  /**
+   * Text for the message being written, from a command that ran on it. It
+   * goes in where the cursor is. With `replace`, it takes the place of what's
+   * selected or of the owner's own words, once they've seen it.
+   */
+  | { type: 'write'; text: string; replace?: 'selection' | 'message' }
+  /** A subject for the message being written. */
+  | { type: 'subject'; text: string }
   | { type: 'card'; card: Card }
   /** Runs `onReview` on this message once it's delivered, without the gate's time limit. */
   | { type: 'review' }

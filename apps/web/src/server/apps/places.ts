@@ -3,7 +3,7 @@ import type { AppPlaces, HomeWidget } from '../../apps-model'
 import { Problem } from '../access'
 import { appRow, codeOf, type AppRow } from './store'
 
-export const PLACES = ['sidebar', 'side'] as const
+export const PLACES = ['sidebar', 'side', 'inbox', 'compose'] as const
 export type Place = (typeof PLACES)[number]
 
 type Row = { app_id: string; place: Place; shown: number; position: number }
@@ -23,6 +23,9 @@ export async function placesFor(db: Store, email: string): Promise<AppPlaces> {
     return {
       events: manifest.events,
       widgets: manifest.widgets ?? [],
+      chips: !!manifest.chips,
+      commands: (manifest.commands ?? []).filter((c) => c.context === 'compose'),
+      addresses: JSON.parse(row.addresses) as string[],
       place: {
         id: row.id,
         name: row.template ? manifest.name : row.name,
@@ -33,7 +36,14 @@ export async function placesFor(db: Store, email: string): Promise<AppPlaces> {
       },
     }
   })
-  const hidden = new Set(rows.filter((r) => r.place === 'side' && !r.shown).map((r) => r.app_id))
+  // An app shows in these places until someone hides it there.
+  const shownIn = (place: Place, { place: p }: (typeof known)[number]) => ({
+    id: p.id,
+    name: p.name,
+    icon: p.icon,
+    gate: p.gate,
+    hidden: rows.some((r) => r.place === place && !r.shown && r.app_id === p.id),
+  })
   const widgets = known.flatMap(({ place, widgets }) =>
     widgets.map((w) => ({ app: place.id, name: place.name, icon: place.icon, gate: place.gate, id: w.id, title: w.title, size: w.size ?? ('small' as const) })),
   )
@@ -44,15 +54,22 @@ export async function placesFor(db: Store, email: string): Promise<AppPlaces> {
     sidebar: rows
       .filter((r) => r.place === 'sidebar' && r.shown)
       .flatMap((r) => known.filter((a) => a.place.id === r.app_id && a.events.includes('home')).map((a) => a.place)),
-    side: known
-      .filter((a) => a.events.includes('panel'))
-      .map(({ place }) => ({ id: place.id, name: place.name, icon: place.icon, gate: place.gate, hidden: hidden.has(place.id) })),
+    side: known.filter((a) => a.events.includes('panel')).map((a) => shownIn('side', a)),
+    inbox: known.filter((a) => a.chips).map((a) => shownIn('inbox', a)),
+    compose: known
+      .filter((a) => a.events.includes('compose') || a.commands.length)
+      .map((a) => ({
+        ...shownIn('compose', a),
+        addresses: a.addresses,
+        cards: a.events.includes('compose'),
+        commands: a.commands.map((c) => ({ id: c.id, label: c.label, needs: c.needs })),
+      })),
   }
 }
 
-/** Apps someone doesn't want beside their messages. */
-export async function hiddenBeside(db: Store, email: string) {
-  return new Set((await rowsOf(db, email)).filter((r) => r.place === 'side' && !r.shown).map((r) => r.app_id))
+/** Apps someone doesn't want in a place. */
+export async function hiddenIn(db: Store, email: string, place: Place) {
+  return new Set((await rowsOf(db, email)).filter((r) => r.place === place && !r.shown).map((r) => r.app_id))
 }
 
 /** Shows an app in a place, or takes it out, for one person. */

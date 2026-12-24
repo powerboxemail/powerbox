@@ -52,7 +52,7 @@ import type {
 import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
-import { LabelChips } from '../ui/app-cards'
+import { AppChips, LabelChips } from '../ui/app-cards'
 import { DomainIcon } from '../ui/domain-icon'
 import { ScopeMenu } from '../ui/scope'
 import {
@@ -1184,7 +1184,6 @@ function MailList() {
                             </span>
                           </span>
                         )}
-                        <LabelChips labels={m.labels ?? []} />
                       </span>
                       <span className="snippet">
                         {m.hit_body?.includes('\u0002') ? (
@@ -1192,6 +1191,13 @@ function MailList() {
                         ) : (
                           m.body.replace(/\s+/g, ' ').trim()
                         )}
+                      </span>
+                      {/* On their own line, so the subject keeps its room. */}
+                      <span className="rowChips">
+                        {session.apps && !!m.chips?.length && (
+                          <AppChips chips={m.chips} />
+                        )}
+                        <LabelChips labels={m.labels ?? []} />
                       </span>
                     </span>
                     <span className="rowMeta">

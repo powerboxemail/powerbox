@@ -393,10 +393,16 @@ async function dispatch(
     if (!warnings.length) return null
     return Response.json(
       {
-        error:
-          warnings.length === 1
-            ? `${warnings[0].name}: ${warnings[0].message}`
-            : 'Your apps flagged this message.',
+        // Each app once, with everything it has to say.
+        error: [...new Set(warnings.map((w) => w.name))]
+          .map(
+            (name) =>
+              `${name}: ${warnings
+                .filter((w) => w.name === name)
+                .map((w) => w.message)
+                .join('\n')}`,
+          )
+          .join('\n'),
         warnings,
       },
       { status: 409 },

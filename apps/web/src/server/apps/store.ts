@@ -116,7 +116,8 @@ export const manifestSchema = z
         z.object({
           id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
           label: z.string().min(1).max(80),
-          context: z.enum(['message', 'global', 'card']),
+          context: z.enum(['message', 'global', 'compose', 'card']),
+          needs: z.enum(['text', 'reply', 'new']).optional(),
         }),
       )
       .max(20)
@@ -131,6 +132,7 @@ export const manifestSchema = z
       )
       .max(8)
       .optional(),
+    chips: z.boolean().optional(),
     settings: z.array(field).max(40).optional(),
     contributes: z.unknown().optional(),
   })

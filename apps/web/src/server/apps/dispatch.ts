@@ -1,8 +1,11 @@
-import type { Card, CommandArgs, EventName, MailEvent, OutgoingDraft } from '@powerbox/powerapps'
+import type { Card, CommandArgs, EventName, MailEvent, OutgoingDraft, WritingDraft } from '@powerbox/powerapps'
 import { Problem } from '../access'
 import { purgeMessages } from '../actions'
 import { getDraft, recipients, type DraftRecord } from '../drafts'
 import { htmlToText } from '../html'
+import { announce } from '../live'
+import { ownPart } from '../../own-part'
+import type { Writing } from '../../apps-model'
 import { countAiCall } from '../limits'
 import { chat, hasAi } from './ai'
 import { config, countUsage } from './config'
@@ -11,7 +14,7 @@ import { loadMailEvents } from './events'
 import { indexSource } from './knowledge'
 import { resumePast, stepPast } from './past'
 import { GATE_MS, invoke, type AppsRuntime, type Job } from './runner'
-import { hiddenBeside } from './places'
+import { hiddenIn } from './places'
 import { claim, dueWork, finish, pruneWork } from './work'
 import { appRow, enabledApps, has, inScope, specOf, type AppSpec } from './store'
 
@@ -101,6 +104,7 @@ async function runEach(
   build: (spec: AppSpec) => Promise<Record<string, unknown> | null>,
   timezone: string,
 ) {
+  let changed = false
   await Promise.all(
     // One app's failure must not make the job retry, which would run every
     // app again and repeat their replies and notifications.
@@ -115,12 +119,16 @@ async function runEach(
         // reply may be missing, but it's never sent twice.
         if (work) await finish(rt, spec, work, result)
         const mail = (event.mail as MailEvent | undefined) ?? null
-        if (result.effects.length) await applyEffects(rt, spec, { type, mail }, result.effects)
+        if (!result.effects.length) return
+        const { outcomes } = await applyEffects(rt, spec, { type, mail }, result.effects)
+        changed ||= outcomes.some((o) => o.status === 'applied' || o.status === 'downgraded')
       } catch {
         console.error('powerbox app run failed', spec.id, type)
       }
     }),
   )
+  // Labels and drafts show up in open tabs now, instead of on their next refresh.
+  if (changed) await announce(rt.env, 'change')
 }
 
 /** Background work, from the queue or after a response. */
@@ -143,6 +151,8 @@ export async function runJob(rt: AppsRuntime, job: Job) {
       )
       await runEach(rt, targets, job.type, job.messageId, async (spec) => {
         const mail = await mailFor(rt, spec, job.messageId)
+        // A second try doesn't know the draft any more (see work.ts).
+        if (mail && job.type === 'mail.sent' && job.draftId !== job.messageId) mail.draftId = job.draftId
         return mail ? { mail } : null
       }, settings.timezone)
       if (job.type === 'mail.sent' && !job.appId)
@@ -282,6 +292,7 @@ async function outgoingFor(
   const found = draft.parent ? await mailFor(rt, spec, draft.parent) : null
   const parent = found && inScope(spec.addresses, found.address) ? found : null
   const list = strict ? recipients : typedRecipients
+  const reads = has(spec, 'mail.read')
   return {
     draftId,
     from: draft.from,
@@ -289,7 +300,8 @@ async function outgoingFor(
     cc: list(draft.cc),
     bcc: list(draft.bcc),
     subject: draft.subject,
-    text: has(spec, 'mail.read') ? htmlToText(draft.html).slice(0, 20_000) : '',
+    text: reads ? htmlToText(draft.html).slice(0, 20_000) : '',
+    written: reads ? htmlToText(ownPart(draft.html)).slice(0, 20_000) : '',
     attachments: draft.attachments.map((a) => a.name),
     parent: parent ? forApp(spec, parent) : null,
   }
@@ -298,6 +310,24 @@ async function outgoingFor(
 /** One of `owner`'s drafts as `spec` sees it, while it's still being written. */
 export async function appDraft(rt: AppsRuntime, spec: AppSpec, owner: string, draftId: string) {
   return outgoingFor(rt, spec, await getDraft(rt.db, owner, draftId), draftId, false)
+}
+
+/** What `spec` sees of a message on screen: its text only with `mail.read`. */
+async function writingFor(rt: AppsRuntime, spec: AppSpec, w: Writing): Promise<WritingDraft> {
+  const found = w.parent ? await mailFor(rt, spec, w.parent) : null
+  const reads = has(spec, 'mail.read')
+  return {
+    draftId: w.id,
+    from: w.from,
+    to: typedRecipients(w.to),
+    cc: typedRecipients(w.cc),
+    bcc: typedRecipients(w.bcc),
+    subject: w.subject,
+    written: reads ? htmlToText(ownPart(w.written)).slice(0, 20_000) : '',
+    selection: reads ? htmlToText(w.selection).slice(0, 20_000) : '',
+    attachments: w.attachments,
+    parent: found && inScope(spec.addresses, found.address) ? found : null,
+  }
 }
 
 /** Runs beforeSend apps on a draft. Returns warnings that should stop the send. */
@@ -346,6 +376,7 @@ export async function runCommand(
   commandId: string,
   messageId: string | null,
   args: CommandArgs = {},
+  writing: Writing | null = null,
 ) {
   const spec = await specOf(rt.env, await appRow(rt.db, appId))
   if (spec.mode === 'off') throw new Problem(409, `${spec.name} is off. Turn it on to use its commands.`)
@@ -356,12 +387,15 @@ export async function runCommand(
     mail = await mailFor(rt, spec, messageId)
     if (!mail || !inScope(spec.addresses, mail.address)) throw new Problem(403, `${spec.name} can’t act on this address.`)
   } else if (command.context === 'message') throw new Problem(400, 'Open a conversation to run this command.')
+  if (writing && !inScope(spec.addresses, writing.from)) throw new Problem(403, `${spec.name} isn’t set up for ${writing.from || 'this address'}.`)
+  if (!writing && command.context === 'compose') throw new Problem(400, 'Run this from a message you’re writing.')
+  const draft = writing && (await writingFor(rt, spec, writing))
   const { timezone } = await config(rt.db)
-  const result = await invoke(rt, spec, { type: 'command', command: { id: commandId, mail, args } }, { messageId, timezone })
-  const applied = await applyEffects(rt, spec, { type: 'command', mail }, result.effects)
+  const result = await invoke(rt, spec, { type: 'command', command: { id: commandId, mail, args, draft } }, { messageId, timezone })
+  const applied = await applyEffects(rt, spec, { type: 'command', mail, writing: !!draft }, result.effects)
   // Commands may also write to storage as they run.
   await rt.db.run('DELETE FROM app_panel_cache WHERE app_id=?', spec.id)
-  return { cards: applied.cards, outcomes: applied.outcomes.map(summarize), error: result.error ?? null }
+  return { cards: applied.cards, outcomes: applied.outcomes.map(summarize), writes: applied.writes, error: result.error ?? null }
 }
 
 export const summarize = (o: Outcome) => ({ type: o.effect.type, status: o.status, detail: o.detail })
@@ -398,6 +432,25 @@ export async function widgetCards(rt: AppsRuntime, appId: string, widget: string
   return { cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
 }
 
+/**
+ * What apps show while someone writes. They only see the message once its
+ * Apps menu is opened, not while it's typed.
+ */
+export async function composeCards(rt: AppsRuntime, writing: Writing, email: string) {
+  const [{ apps, settings }, hidden] = await Promise.all([appsFor(rt, 'compose', writing.from.toLowerCase()), hiddenIn(rt.db, email, 'compose')])
+  const items = await Promise.all(
+    apps
+      .filter((spec) => !hidden.has(spec.id))
+      .map(async (spec): Promise<PanelItem> => {
+        const draft = await writingFor(rt, spec, writing)
+        const result = await invoke(rt, spec, { type: 'compose', draft }, { timezone: settings.timezone, quiet: true })
+        const { cards } = await applyEffects(rt, spec, { type: 'compose' }, result.effects, { record: false, dryRun: true })
+        return { ...about(spec), cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
+      }),
+  )
+  return items.filter((i) => i.cards.length || i.error)
+}
+
 /** What the app shows on its own page. */
 export async function homeCards(rt: AppsRuntime, appId: string) {
   const spec = await specOf(rt.env, await appRow(rt.db, appId))
@@ -424,7 +477,7 @@ export async function panelCards(rt: AppsRuntime, messageId: string, email?: str
   if (!row) throw new Problem(404, 'Message unavailable.')
   const [{ apps, settings }, hidden] = await Promise.all([
     appsFor(rt, 'panel', row.address),
-    email ? hiddenBeside(rt.db, email) : new Set<string>(),
+    email ? hiddenIn(rt.db, email, 'side') : new Set<string>(),
   ])
   const out: PanelItem[] = []
   await Promise.all(

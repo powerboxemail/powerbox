@@ -10,7 +10,7 @@ export const manifest = {
   description:
     'A short list of what you have to do. Type something in, or add a message you need to come back to. Keep it on your Home, or floating while you read.',
   icon: 'check',
-  version: '1.0.0',
+  version: '1.1.0',
   events: ['command', 'panel', 'home', 'widget'],
   permissions: ['storage'],
   commands: [
@@ -20,11 +20,15 @@ export const manifest = {
     { id: 'remove', label: 'Remove', context: 'card' },
     { id: 'clear', label: 'Clear what’s done', context: 'card' },
   ],
+  chips: true,
   widgets: [{ id: 'list', title: 'To-do' }],
 }
 
 /** @typedef {{ text: string, at: number, done?: number | null, messageId?: string, from?: string }} Task */
 /** @typedef {Task & { id: string }} Listed */
+
+/** What a message says in the list while it's here. */
+const CHIP = 'To do'
 
 /** What's done stays in sight this long, in case it was ticked by mistake. */
 const DONE_FOR = 14 * 86_400_000
@@ -74,16 +78,20 @@ export default {
       if (before.some((t) => t.messageId === mail.id && !t.done)) return pb.card({ title: 'It’s already on your list' })
       if (open(before) >= MOST) return pb.card({ title: `The list is full at ${MOST}`, body: 'Finish something first.', tone: 'warning' })
       await put({ text: topic(mail.subject).slice(0, 300), at: pb.now, messageId: mail.id, from: (mail.outgoing ? mail.to[0] : mail.from.name || mail.from.address)?.slice(0, 120) }, pb)
-      return [pb.badge(open(before) + 1), pb.card({ title: 'Added to your to-do list', tone: 'success' })]
+      return [pb.badge(open(before) + 1), pb.chip(CHIP), pb.card({ title: 'Added to your to-do list', tone: 'success' })]
     } else if (id === 'clear') {
       for (const t of before) if (t.done) await pb.storage.delete('t:' + t.id)
     } else {
       const task = before.find((t) => t.id === args.id)
       if (!task) return []
       const { id: key, ...rest } = task
+      if (id !== 'remove' && id !== 'check') return []
       if (id === 'remove') await pb.storage.delete('t:' + key)
       if (id === 'check')
         await pb.storage.put('t:' + key, { ...rest, done: args.done ? pb.now : null }, args.done ? { ttl: DONE_FOR / 1000 } : undefined)
+      const after = await tasks(pb)
+      const left = after.some((t) => t.messageId === task.messageId && !t.done)
+      return [pb.badge(open(after)), ...(task.messageId ? [pb.chip(left ? CHIP : '', { messageId: task.messageId })] : [])]
     }
     return pb.badge(open(await tasks(pb)))
   },

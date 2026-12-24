@@ -2492,6 +2492,12 @@ select:focus {
   width: min(380px, calc(100vw - 2rem));
   height: var(--toast-front-height);
 }
+/* Beside a message being written, not over its Send button. */
+@media (min-width: 761px) {
+  .app:has(.dock .composeWindow) [data-slot='toast-region'] {
+    left: max(210px, min(50%, calc(100vw - 560px - 2.25rem - 190px)));
+  }
+}
 [data-slot='toast-region'][data-expanded] {
   height: calc(var(--toast-stack-height) + (var(--toast-count) - 1) * 10px);
 }
@@ -3805,9 +3811,12 @@ select:focus {
   [data-slot='toast-region'] {
     bottom: calc(var(--tabbar) + 0.75rem);
   }
-  .app[data-reading] [data-slot='toast-region'],
-  .app[data-composing] [data-slot='toast-region'] {
+  .app[data-reading] [data-slot='toast-region'] {
     bottom: calc(1rem + var(--safe-b));
+  }
+  /* Above the toolbar and Send. */
+  .app[data-composing] [data-slot='toast-region'] {
+    bottom: calc(7.25rem + var(--safe-b));
   }
   .loginForm {
     justify-content: flex-start;
@@ -4618,11 +4627,6 @@ kbd,
   gap: 0.3rem;
   min-width: 0;
 }
-.subjectLine .labelChips {
-  flex-wrap: nowrap;
-  overflow: hidden;
-  flex-shrink: 1;
-}
 .readerSubject + .labelChips {
   margin: -0.25rem 0 0.75rem;
 }
@@ -4788,6 +4792,9 @@ kbd,
 }
 [data-slot='menu-item'] .menuText {
   white-space: normal;
+}
+.sendError p {
+  white-space: pre-line;
 }
 .sendError {
   display: flex;
@@ -7925,4 +7932,148 @@ kbd,
   .float[data-ready] {
     transition: none;
   }
+}
+
+/* Under a message in the list: what apps say about it, then its labels. */
+.rowChips {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  margin-top: 0.3rem;
+  overflow: hidden;
+}
+.rowChips:empty {
+  display: none;
+}
+.rowChips .appTag {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.rowChips .labelChips {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+/* Apps while you write: what they can do, and what they suggest. */
+.composeApps {
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: min(460px, var(--available-height, 70vh));
+}
+.composeApps[data-presentation='sheet'] {
+  width: 100%;
+  max-width: none;
+  max-height: 80dvh;
+}
+.composeApps section {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.35rem 0.55rem 0.5rem;
+}
+.composeApps section + section {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+.composeApps h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 30px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.composeApps ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.composeApps .hint {
+  padding: 0.2rem 0.15rem;
+  font-size: 0.84rem;
+}
+.composeApps > div > .hint {
+  padding: 0.6rem 0.7rem;
+  border-top: 1px solid var(--border);
+}
+.composeAppCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.composeAppCard .appListMain small {
+  -webkit-line-clamp: 1;
+}
+/* A setting's detail is read whole; a saved text only needs a glimpse. */
+.composeAppCard li:has(> [data-slot='checkbox']) small {
+  -webkit-line-clamp: none;
+}
+.composeTool {
+  justify-content: flex-start;
+  width: calc(100% + 0.7rem);
+  min-height: 38px;
+  margin-inline: -0.35rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: start;
+}
+.composeTool:hover:not(:disabled) {
+  background: var(--hover);
+}
+.composeSuggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.75rem 1rem 0.85rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.composeSuggestion[hidden] {
+  display: none;
+}
+.suggestionHead {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 32px;
+  font-size: 0.88rem;
+}
+.suggestionHead .button,
+.suggestionHead button {
+  margin-inline-start: auto;
+}
+.suggestionText {
+  max-height: min(34vh, 260px);
+  overflow-y: auto;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.93rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.suggestionText small {
+  display: block;
+  color: var(--text-3);
+}
+.suggestionText:focus-visible {
+  outline: 2px solid var(--a);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.suggestionActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.dock[data-narrow][data-keyboard] .suggestionText {
+  max-height: 22vh;
 }

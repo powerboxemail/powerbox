@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Card, Effect, EventName, MailEvent, Permission } from '@powerbox/powerapps'
+import type { Card, Effect, EventName, MailEvent, Permission, Tone } from '@powerbox/powerapps'
 import { Problem } from '../access'
 import { accountForAddress, transportFor } from '../accounts'
 import { deleteDraft, getDraft, newDraft, recipients, saveDraft, sendStoredDraft } from '../drafts'
@@ -101,6 +101,10 @@ export const effectSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('warn'), message: text(500).min(1) }),
   z.object({ type: z.literal('badge'), count: z.number().int().min(0).max(100_000), tone: tone.optional() }),
+  z.object({ type: z.literal('chip'), text: text(60).trim(), tone: tone.optional(), ttl: z.number().positive().optional(), messageId: id }),
+  z.object({ type: z.literal('write'), text: text(60_000).trim().min(1), replace: z.enum(['selection', 'message']).optional() }),
+  // A subject is one line.
+  z.object({ type: z.literal('subject'), text: text(300).transform((v) => v.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1)) }),
   z.object({ type: z.literal('card'), card }),
   z.object({ type: z.literal('review') }),
   z.object({ type: z.literal('store'), key: text(200).min(1), value: z.unknown(), ttl: z.number().positive().optional() }),
@@ -111,7 +115,7 @@ export const effectSchema = z.discriminatedUnion('type', [
  * What an app may do about mail from before it was installed. Nothing that
  * reaches a person: old mail shouldn't set off replies or alerts.
  */
-const PAST = ['label', 'unlabel', 'annotate', 'unannotate', 'star', 'read', 'move', 'store', 'forget', 'badge']
+const PAST = ['label', 'unlabel', 'annotate', 'unannotate', 'star', 'read', 'move', 'store', 'forget', 'badge', 'chip']
 
 const PERMISSION: Partial<Record<Effect['type'], Permission>> = {
   label: 'mail.organize',
@@ -126,6 +130,8 @@ const PERMISSION: Partial<Record<Effect['type'], Permission>> = {
   forward: 'mail.forward',
   notify: 'notify',
   post: 'mail.post',
+  write: 'drafts.create',
+  subject: 'drafts.create',
 }
 
 /** How long an app must wait before replying to the same sender again. */
@@ -133,11 +139,14 @@ export const REPLY_COOLDOWN_MS = 4 * 3600_000
 export const MAX_REPLIES_PER_DAY = 50
 const MOVABLE = ['inbox', 'archive', 'quarantine']
 
+type Chip = { text: string; tone: Tone | null; expires_at: number | null }
+
 export type Undo =
   | { op: 'unlabel' | 'label'; messageId: string; label: string }
   | { op: 'move'; messageId: string; folder: string }
   | { op: 'star' | 'read'; messageId: string; value: boolean }
   | { op: 'note'; id: number }
+  | { op: 'chip'; messageId: string; app: string; previous: Chip | null }
   | { op: 'draft'; draftId: string }
   | { op: 'notification'; id: number }
   | { op: 'message'; messageId: string }
@@ -152,7 +161,10 @@ export type Outcome = {
   recorded?: number
 }
 
-export type Applied = { outcomes: Outcome[]; cards: Card[]; warnings: string[] }
+/** What an app wrote for the message on screen. The browser puts it in. */
+export type Writes = { text?: string; replace?: 'selection' | 'message'; subject?: string }
+
+export type Applied = { outcomes: Outcome[]; cards: Card[]; warnings: string[]; writes: Writes | null }
 
 type Target = {
   id: string
@@ -304,7 +316,7 @@ async function createReplyDraft(rt: AppsRuntime, spec: AppSpec, target: Target, 
 export async function applyEffects(
   rt: AppsRuntime,
   spec: AppSpec,
-  event: { type: EventName; mail?: MailEvent | null },
+  event: { type: EventName; mail?: MailEvent | null; writing?: boolean },
   effects: unknown[],
   options: { record?: boolean; dryRun?: boolean; initialFolder?: string; past?: boolean } = {},
 ): Promise<Applied> {
@@ -313,6 +325,7 @@ export async function applyEffects(
   const outcomes: Outcome[] = []
   const cards: Card[] = []
   const warnings: string[] = []
+  const writes: Writes = {}
   const written = new Set<string>()
   // Storage changes wait for the effects just before them (see pb.after). A
   // run can hold several such groups, and one that fails doesn't hold back
@@ -365,7 +378,7 @@ export async function applyEffects(
       storing = false
     }
     if (effect.type === 'card') {
-      if (['command', 'panel', 'home', 'widget'].includes(event.type) || spec.preview) cards.push(effect.card)
+      if (['command', 'panel', 'home', 'widget', 'compose'].includes(event.type) || spec.preview) cards.push(effect.card)
       continue
     }
     if (effect.type === 'warn') {
@@ -380,6 +393,23 @@ export async function applyEffects(
       outcomes.push({ effect, status: 'blocked', detail: `Needs the ${permission} permission.`, messageId: null })
       continue
     }
+    if (effect.type === 'write' || effect.type === 'subject') {
+      if (event.writing && !dryRun) Object.assign(writes, effect.type === 'write' ? { text: effect.text, replace: effect.replace } : { subject: effect.text })
+      outcomes.push({
+        // The message is the owner's own; the log doesn't keep what it says.
+        effect: { type: effect.type } as Effect,
+        status: !event.writing ? 'blocked' : dryRun ? 'dry-run' : 'applied',
+        detail: !event.writing
+          ? 'This only works in a command run on a message you’re writing.'
+          : `${dryRun ? 'Would write' : 'Wrote'} ${effect.type === 'write' ? 'text' : 'a subject'} for a message you were writing.`,
+        messageId: null,
+      })
+      continue
+    }
+    if (effect.type === 'chip' && !spec.manifest.chips) {
+      outcomes.push({ effect, status: 'blocked', detail: 'Add chips: true to the manifest to put labels in the message list.', messageId: null })
+      continue
+    }
     if (effect.type === 'reply' || effect.type === 'draft' || effect.type === 'forward') {
       const key = effect.type + ':' + (effect.messageId ?? event.mail?.id ?? '')
       if (written.has(key)) {
@@ -389,7 +419,8 @@ export async function applyEffects(
       written.add(key)
     }
     try {
-      outcomes.push(await applyOne(rt, spec, event, effect, dryRun, options.initialFolder))
+      const outcome = await applyOne(rt, spec, event, effect, dryRun, options.initialFolder)
+      if (outcome) outcomes.push(outcome)
     } catch (error) {
       outcomes.push({
         effect,
@@ -417,7 +448,7 @@ export async function applyEffects(
           o.detail.slice(0, 500),
           o.undo ? JSON.stringify(o.undo) : null,
         )
-  return { outcomes, cards, warnings }
+  return { outcomes, cards, warnings, writes: writes.text || writes.subject ? writes : null }
 }
 
 /** The effect as stored in the activity log: long text trimmed. */
@@ -432,10 +463,10 @@ async function applyOne(
   rt: AppsRuntime,
   spec: AppSpec,
   event: { type: EventName; mail?: MailEvent | null },
-  effect: Exclude<Effect, { type: 'card' | 'warn' | 'review' | 'store' | 'forget' | 'badge' }>,
+  effect: Exclude<Effect, { type: 'card' | 'warn' | 'review' | 'store' | 'forget' | 'badge' | 'write' | 'subject' }>,
   dryRun: boolean,
   initialFolder?: string,
-): Promise<Outcome> {
+): Promise<Outcome | null> {
   const { db } = rt
   const done = (detail: string, messageId: string | null, undo?: Undo): Outcome =>
     dryRun ? { effect, status: 'dry-run', detail: 'Would ' + detail, messageId } : { effect, status: 'applied', detail: capital(detail), messageId, undo }
@@ -557,6 +588,23 @@ async function applyOne(
       if (dryRun) return done('remove its notes', messageId)
       await db.run('DELETE FROM message_notes WHERE message_id=? AND app_id=?', messageId, spec.id)
       return done('remove its notes', messageId)
+    }
+    case 'chip': {
+      const now = Date.now()
+      const [previous] = await db.all<Chip>(
+        'SELECT text,tone,expires_at FROM message_chips WHERE message_id=? AND app_id=? AND (expires_at IS NULL OR expires_at>?)',
+        messageId,
+        spec.id,
+        now,
+      )
+      const said = effect.text ? `label it “${effect.text}” in the message list` : 'take its label off in the message list'
+      const undo: Undo = { op: 'chip', messageId, app: spec.id, previous: previous ?? null }
+      // Apps say it again on every run; only a change is worth logging.
+      const same = effect.text ? previous?.text === effect.text && previous.tone === (effect.tone ?? null) : !previous
+      if (dryRun) return same ? null : done(said, messageId)
+      if (same && !effect.ttl) return null
+      await putChip(rt, messageId, spec.id, effect.text ? { text: effect.text, tone: effect.tone ?? null, expires_at: effect.ttl ? now + effect.ttl * 1000 : null } : null)
+      return same ? null : done(said, messageId, undo)
     }
     case 'notify': {
       if (dryRun) return done(`notify “${effect.title}”`, messageId)
@@ -691,6 +739,20 @@ async function applyOne(
   }
 }
 
+async function putChip(rt: AppsRuntime, messageId: string, app: string, chip: Chip | null) {
+  if (!chip) return void (await rt.db.run('DELETE FROM message_chips WHERE message_id=? AND app_id=?', messageId, app))
+  await rt.db.run(
+    `INSERT INTO message_chips(message_id,app_id,text,tone,created_at,expires_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(message_id,app_id) DO UPDATE SET text=excluded.text, tone=excluded.tone, created_at=excluded.created_at, expires_at=excluded.expires_at`,
+    messageId,
+    app,
+    chip.text,
+    chip.tone,
+    Date.now(),
+    chip.expires_at,
+  )
+}
+
 async function forwardDraft(rt: AppsRuntime, target: Target, effect: { to: string; note?: string }) {
   const ownerEmail = owner(rt)
   const content = await loadContent(rt.env, await messageRow(rt.db, target.id))
@@ -778,6 +840,9 @@ async function reverse(rt: AppsRuntime, undo: Undo) {
       break
     case 'read':
       await db.run('UPDATE messages SET unread=? WHERE id=?', undo.value ? 0 : 1, undo.messageId)
+      break
+    case 'chip':
+      await putChip(rt, undo.messageId, undo.app, undo.previous)
       break
     case 'note':
       await db.run('DELETE FROM message_notes WHERE id=?', undo.id)

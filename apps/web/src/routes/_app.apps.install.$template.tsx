@@ -8,7 +8,7 @@ import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, ReplayResults,
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
 import { setOnHome, setPlace } from '../ui/app-places'
-import { placesOf, WherePicker, type Where } from '../ui/app-where'
+import { canPlace, placesOf, WherePicker, type Where } from '../ui/app-where'
 
 export const Route = createFileRoute('/_app/apps/install/$template')({
   // Only admins change the workspace's setup; the server refuses others too.
@@ -34,7 +34,7 @@ function InstallPage() {
   const [mode, setMode] = useState<Mode>(() => startMode(template))
   // When it runs; where it shows has its own section.
   const runs = template.events
-    .filter((e) => !['command', 'panel', 'home', 'widget', 'mail.review'].includes(e))
+    .filter((e) => !['command', 'panel', 'home', 'widget', 'compose', 'mail.review'].includes(e))
     .map((e) => EVENT_TEXT[e])
     .join(' · ')
   const can = placesOf(template)
@@ -61,7 +61,8 @@ function InstallPage() {
       // Installed either way; where it shows can be changed on its page.
       await Promise.all([
         where.sidebar && setPlace(app.id, 'sidebar', true),
-        can.side && !where.side && setPlace(app.id, 'side', false),
+        // The others show unless you say otherwise.
+        ...(['side', 'inbox', 'compose'] as const).filter((p) => can[p] && !where[p]).map((p) => setPlace(app.id, p, false)),
         ...can.home.filter((w) => where.home.includes(w)).map((w) => setOnHome(app.id, w, true)),
       ]).catch(() => {})
       toast(`${app.name} installed`, { type: 'success' })
@@ -120,7 +121,7 @@ function InstallPage() {
             {tried && <ReplayResults items={tried} plain />}
           </section>
         )}
-        {(can.sidebar || can.side || can.home.length > 0) && (
+        {canPlace(can) && (
           <section className="card">
             <h2>
               <LayoutPanelLeft size={18} /> Where to show it

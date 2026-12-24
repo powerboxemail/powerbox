@@ -7,14 +7,19 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog'
 import { useState } from 'react'
-import type { Card, CardAction, Outcome } from '../apps-model'
+import type { Card, CardAction, Outcome, Writes, Writing } from '../apps-model'
 import { api } from '../mail-api'
 import { CardView, OutcomeList, readable } from './app-cards'
 import { refreshPlaces } from './app-places'
 import { appChanged } from './app-widgets'
 import { toast } from './toast'
 
-type Result = { cards: Card[]; outcomes: Outcome[]; error: string | null }
+type Result = {
+  cards: Card[]
+  outcomes: Outcome[]
+  writes: Writes | null
+  error: string | null
+}
 
 /** Whether a card says so little that a toast is enough. */
 const brief = (c: Card) =>
@@ -40,7 +45,16 @@ export function useAppRun() {
     app: string,
     title: string,
     command: string,
-    options: { args?: CardAction['args']; messageId?: string } = {},
+    {
+      onWrites,
+      ...options
+    }: {
+      args?: CardAction['args']
+      messageId?: string
+      /** The message being written, for a command that works on it. */
+      draft?: Writing
+      onWrites?: (writes: Writes) => void
+    } = {},
   ) => {
     try {
       const r = await api<Result>('app/command', {
@@ -60,13 +74,15 @@ export function useAppRun() {
         })
       else if (card) setResult({ title, ...r })
       // A button in a card shows what it did by changing the card.
-      else if (!options.args)
+      else if (!options.args && !r.writes)
         toast(r.outcomes.length ? 'Done' : 'Nothing to do', { type: 'success' })
+      if (r.writes && !failed) onWrites?.(r.writes)
       void refreshPlaces()
       // Before the button is ready again, so what it changed has changed.
       await appChanged(app)
       // Labels, notes and drafts show elsewhere on the screen.
-      if (r.outcomes.length) void router.invalidate()
+      if (r.outcomes.some((o) => !['write', 'subject'].includes(o.type)))
+        void router.invalidate()
       return !failed
     } catch (e) {
       toast((e as Error).message, { type: 'error' })

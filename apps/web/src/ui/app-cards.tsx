@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useId, useState } from 'react'
 import type {
+  AppChip,
   AppHome,
   Card,
   CardAction,
@@ -31,6 +32,7 @@ import type {
   Outcome,
   Tone,
 } from '../apps-model'
+import { usePlaces, usePlacesKnown } from './app-places'
 import { toast } from './toast'
 
 const TONE_ICON: Record<Tone, typeof Info> = {
@@ -579,6 +581,30 @@ export function NoteBanner({
       )}
     </div>
   )
+}
+
+/** More than this on one message is noise. */
+const MOST_CHIPS = 3
+
+/** What apps say about a message, in the list. Apps you hid there say nothing. */
+export function AppChips({ chips }: { chips: AppChip[] }) {
+  const { inbox } = usePlaces()
+  const known = usePlacesKnown()
+  const shown = chips.flatMap((c) => {
+    const app = inbox.find((a) => a.id === c.app)
+    return known && (!app || app.hidden) ? [] : [{ ...c, name: app?.name }]
+  })
+  if (!shown.length) return null
+  return shown.slice(0, MOST_CHIPS).map((c) => (
+    <span
+      key={c.app}
+      className="appTag"
+      data-tone={c.tone ?? undefined}
+      title={c.name && 'From ' + c.name}
+    >
+      {readable(c.text)}
+    </span>
+  ))
 }
 
 export function LabelChips({

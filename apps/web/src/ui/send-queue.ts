@@ -98,7 +98,9 @@ async function deliver(id: string) {
       Array.isArray(e.data.warnings)
     failures.set(id, { message, flagged })
     restoreDraft(item.placement)
-    toast(flagged ? message : 'Not sent. ' + message, { type: 'error' })
+    // What the apps said is in the message, which just opened again.
+    if (flagged) toast('Not sent yet. Your apps want you to check something.')
+    else toast('Not sent. ' + message, { type: 'error' })
   }
 }
 
