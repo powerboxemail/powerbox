@@ -2,6 +2,7 @@ import clientEdition from '#edition/client'
 import type {
   Card,
   CardAction,
+  CardItem,
   CardTable,
   Command,
   EventName,
@@ -11,9 +12,10 @@ import type {
   Permission,
   SettingField,
   Tone,
+  Widget,
 } from '@powerbox/powerapps'
 
-export type { Card, CardAction, CardTable, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone }
+export type { Card, CardAction, CardItem, CardTable, Command, EventName, Icon, Manifest, Mode, Permission, SettingField, Tone, Widget }
 
 export type AppSummary = {
   id: string
@@ -28,6 +30,7 @@ export type AppSummary = {
   /** It can run on mail you already have. */
   past: boolean
   events: EventName[]
+  widgets: Widget[]
   requested: Permission[]
   granted: Permission[]
   addresses: string[]
@@ -78,6 +81,7 @@ export type TemplateSummary = {
   description: string
   icon: Icon | null
   events: EventName[]
+  widgets: Widget[]
   gate: boolean
   permissions: Permission[]
   network: string[]
@@ -221,12 +225,22 @@ export type PanelGroup = {
 
 type PlacedApp = { id: string; name: string; icon: Icon | null; gate: boolean }
 
+/** A widget on your Home. */
+export type HomeWidget = { app: string; widget: string; size: 'small' | 'wide' }
+
+/** A widget one of your apps offers. */
+export type AppWidget = { app: string; name: string; icon: Icon | null; gate: boolean; id: string; title: string; size: 'small' | 'wide' }
+
 /** Where you show apps. */
 export type AppPlaces = {
   /** In your sidebar, with the number each one shows. */
   sidebar: (PlacedApp & { badge: number; tone: Tone | null })[]
   /** Apps with something to show beside messages. */
   side: (PlacedApp & { hidden: boolean })[]
+  /** Everything there is to put on Home or keep floating. */
+  widgets: AppWidget[]
+  /** What's on your Home, in order. */
+  home: HomeWidget[]
 }
 
 export type AppCommand = Command & { app: string; appName: string; addresses: string[] }
@@ -329,6 +343,7 @@ export const EVENT_TEXT: Record<EventName, string> = {
   command: 'Commands',
   panel: 'Message panel',
   home: 'App page',
+  widget: 'Widget',
 }
 
 /** How an event reads, including ones an edition adds. */

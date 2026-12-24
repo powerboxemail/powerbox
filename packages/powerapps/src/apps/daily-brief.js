@@ -9,11 +9,12 @@ export const manifest = {
   description:
     'Starts your day with one short message: who’s waiting for you and why, what has a deadline, and what’s just good to know. It leaves out newsletters and everything you’ve already answered.',
   icon: 'calendar',
-  version: '1.0.0',
-  events: ['schedule', 'command', 'home'],
+  version: '1.1.0',
+  events: ['schedule', 'command', 'home', 'widget'],
   schedule: { every: 15 },
   permissions: ['mail.read', 'mail.search', 'mail.post', 'ai', 'storage'],
   commands: [{ id: 'now', label: 'Write today’s brief now', context: 'global' }],
+  widgets: [{ id: 'today', title: 'Needs you today', size: 'wide' }],
   settings: [
     { key: 'hour', label: 'Send it at', type: 'hour', default: 7 },
     { key: 'weekends', label: 'Also on weekends', type: 'boolean', default: false },
@@ -180,6 +181,31 @@ export default {
     const brief = await write(pb)
     const effects = brief ? deliver(brief, pb) : []
     return [...effects, pb.card({ title: effects.length ? 'Today’s brief is in your inbox' : 'Nothing is waiting for you', body: brief?.headline, tone: 'success' })]
+  },
+
+  /** @param {{ id: string }} _widget @param {Pb} pb */
+  async onWidget(_widget, pb) {
+    const brief = /** @type {Brief | null} */ (await pb.storage.get('brief'))
+    const actions = [{ label: brief ? 'Write a new one' : 'Write it now', command: 'now' }]
+    if (!brief) return pb.card({ title: 'Needs you today', body: 'Your first brief comes in the morning.', actions })
+    const { date } = pb.local()
+    return pb.card({
+      title: 'Needs you today',
+      body: brief.date === date ? undefined : `From ${brief.date}.`,
+      list: {
+        items: brief.needsYou.map((l) => {
+          const when = l.due ? by(l.due, date) : ''
+          return {
+            title: l.from,
+            detail: l.why,
+            tag: l.due ? { label: when[0].toUpperCase() + when.slice(1), tone: when === 'overdue' ? /** @type {const} */ ('danger') : when === 'by today' || when === 'by tomorrow' ? /** @type {const} */ ('warning') : undefined } : undefined,
+            messageId: l.messageId,
+          }
+        }),
+        empty: 'Nothing needs you.',
+      },
+      actions,
+    })
   },
 
   /** @param {Pb} pb */

@@ -7,10 +7,10 @@ import { AiUnavailable, hasAi, outsideModel } from './ai'
 import { config, setConfig, defaults } from './config'
 import { undoActivity } from './effects'
 import { allTemplates, permissionList } from './extensions'
-import { homeCards, panelCards, runCommand } from './dispatch'
+import { homeCards, panelCards, runCommand, widgetCards } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
 import { countPast, lastPast, startPast, stopPast } from './past'
-import { PLACES, placesFor, setPlace } from './places'
+import { arrangeHome, MAX_HOME, PLACES, placesFor, setOnHome, setPlace } from './places'
 import { NEEDS_PAID, type AppsRuntime } from './runner'
 import {
   appRow,
@@ -25,6 +25,7 @@ import { pendingWork, retryWork } from './work'
 
 const ok = () => Response.json({ ok: true })
 const appId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/)
+const widgetId = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/)
 const addressScope = z
   .array(
     z
@@ -69,6 +70,7 @@ function summary(row: AppRow, stats?: { events: number; ai_calls: number; applie
     gate: !!manifest.gate,
     past: !!manifest.past,
     events: manifest.events,
+    widgets: manifest.widgets ?? [],
     requested: manifest.permissions,
     granted: parse<Permission[]>(row.granted, []).filter((p) => manifest.permissions.includes(p)),
     addresses: parse<string[]>(row.addresses, ['*']),
@@ -87,6 +89,7 @@ const templateSummary = (t: ReturnType<typeof allTemplates>[number]) => ({
   description: t.manifest.description,
   icon: t.manifest.icon ?? null,
   events: t.manifest.events,
+  widgets: t.manifest.widgets ?? [],
   gate: !!t.manifest.gate,
   permissions: t.manifest.permissions,
   network: t.manifest.network ?? [],
@@ -168,7 +171,7 @@ async function saveVersion(rt: AppsRuntime, row: { id: string; version: number }
 async function removeApp(rt: AppsRuntime, id: string) {
   const { db, env } = rt
   for (const s of await db.all<SourceRow>('SELECT * FROM app_sources WHERE app_id=?', id)) await removeSource(env, db, s)
-  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past', 'app_places'])
+  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past', 'app_places', 'app_widgets'])
     await db.run(`DELETE FROM ${table} WHERE app_id=?`, id)
   await db.run('DELETE FROM message_notes WHERE app_id=?', id)
   await db.run('DELETE FROM apps WHERE id=?', id)
@@ -607,6 +610,9 @@ export async function appsApi(
 
   if (path === '/api/app/home' && get) return Response.json(await homeCards(rt, appId.parse(url.searchParams.get('id'))))
 
+  if (path === '/api/app/widget' && get)
+    return Response.json(await widgetCards(rt, appId.parse(url.searchParams.get('id')), widgetId.parse(url.searchParams.get('widget'))))
+
   if (path === '/api/app/past' && get) {
     const id = appId.parse(url.searchParams.get('id'))
     const days = z.coerce.number().int().min(1).max(3650).parse(url.searchParams.get('days'))
@@ -640,6 +646,18 @@ export async function appsApi(
   if (path === '/api/app/places' && !get) {
     const input = await body(z.object({ id: appId, place: z.enum(PLACES), shown: z.boolean() }))
     await setPlace(db, owner.email, input.id, input.place, input.shown)
+    return Response.json(await placesFor(db, owner.email))
+  }
+
+  if (path === '/api/app/on-home' && !get) {
+    const input = await body(z.object({ id: appId, widget: widgetId, shown: z.boolean() }))
+    await setOnHome(db, owner.email, input.id, input.widget, input.shown)
+    return Response.json(await placesFor(db, owner.email))
+  }
+
+  if (path === '/api/app/arrange' && !get) {
+    const { items } = await body(z.object({ items: z.array(z.object({ app: appId, widget: widgetId, size: z.enum(['small', 'wide']) })).max(MAX_HOME) }))
+    await arrangeHome(db, owner.email, items)
     return Response.json(await placesFor(db, owner.email))
   }
 

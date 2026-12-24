@@ -31,14 +31,15 @@ export default {
 | Field         | Meaning                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`          | Unique slug: `^[a-z][a-z0-9-]{1,39}$`.                                                                                          |
-| `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
-| `events`      | Any of `mail.received`, `mail.review`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`, `home`. Export the matching handler for each. |
+| `icon`        | Shown beside the app's name. One of `archive`, `at-sign`, `bell`, `bot`, `briefcase`, `calendar`, `chart`, `check`, `clock`, `code`, `eye`, `file`, `filter`, `flag`, `globe`, `heart`, `inbox`, `key`, `link`, `lock`, `message`, `newspaper`, `receipt`, `reply`, `search`, `send`, `shield`, `sparkles`, `star`, `tag`, `users`, `wallet`, `zap`. Pick the one that fits what the app does. |
+| `events`      | Any of `mail.received`, `mail.review`, `mail.beforeSend`, `mail.sent`, `schedule`, `command`, `panel`, `home`, `widget`. Export the matching handler for each. |
 | `gate`        | `true` runs `onMail` before the message reaches the inbox. Gate apps get about 4 seconds; keep them fast.                      |
 | `past`        | `true` lets the owner run `onMail` on mail they already have. Set it for apps that sort or record mail. See [Past mail](#past-mail). |
 | `permissions` | What the app may do. powerbox refuses everything else.                                                                         |
 | `network`     | Hostnames the app may `pb.fetch`, like `api.example.com` or `*.example.com`. Every other request fails.                         |
 | `schedule`    | `{ every: minutes }` (5 or more) for `onSchedule`.                                                                              |
 | `commands`    | `{ id, label, context: 'message' | 'global' | 'card' }`. Message commands appear on each open message and act on that message. Global ones are on the app's page. `card` commands are only run by a button on one of the app's own cards. |
+| `widgets`     | `[{ id, title, size?: 'small' \| 'wide' }]`, up to 8: small views for Home or floating on screen. Needs the `widget` event. See [Widgets](#widgets). |
 | `settings`    | Form fields the owner fills in: `{ key, label, type, description?, default?, options?, required? }`.                             |
 
 Setting types: `text`, `textarea`, `number`, `boolean`, `select` (with `options: [{ value, label }]`), `list` (array of strings),
@@ -75,6 +76,7 @@ Message metadata (sender, subject, addresses, signals, attachment names) is alwa
 | `command`         | `onCommand(command, pb)`    | effects and `pb.card(...)` results; `command.mail` may be null, `command.args` holds a card button's `args` |
 | `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown beside the message someone is reading; under it on a phone |
 | `home`            | `onHome(pb)`                | `pb.card(...)`: the app's own page, with what it keeps. Its owner can put the page in the sidebar |
+| `widget`          | `onWidget(widget, pb)`      | `pb.card(...)` for the widget with `widget.id`           |
 
 A handler returns one effect, an array of effects, or nothing. Thrown errors are logged and the app's effects are dropped.
 
@@ -137,7 +139,7 @@ Effect builders (each returns an effect to put in the result):
 - `pb.warn(message)`: only in `onBeforeSend`
 - `pb.review()`: only in a gate app's `onMail`: also run `onReview` once the message is delivered
 - `pb.badge(count, tone?)`: the number beside the app's name in the sidebar: how many things need the owner now. `0` takes it away. Not shown in Test only
-- `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], table?, actions?, copy?, download?: { name, type, content } })`
+- `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], list?, bars?, ask?, table?, actions?, copy?, download?: { name, type, content } })`
 
 Cards can hold a table and buttons, which is what an app's page is made of:
 
@@ -159,7 +161,31 @@ pb.card({
 ```
 
 Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The cards are drawn again after it runs.
-`onHome` and `onPanel` should be quick: read storage, don't ask a model.
+
+Where there's little room, use a `list` instead of a table. `bars` is a small chart, and `ask` is one line to type in:
+
+```js
+pb.card({
+  title: 'To-do',
+  // Runs the command with what was typed as args.text.
+  ask: { label: 'Add something to do', command: 'add', button: 'Add', placeholder: 'Add something…' },
+  list: {
+    items: tasks.map((t) => ({
+      title: t.text,
+      detail: 'From Jonas', // optional, one line
+      tag: { label: 'Overdue', tone: 'danger' }, // optional, a word or two
+      messageId: t.messageId, // optional, links the line to its message
+      check: { done: t.done, command: 'check', args: { id: t.id, done: !t.done } }, // optional checkbox
+      actions: [{ label: 'Later', command: 'later', args: { id: t.id } }], // optional, one is best
+    })),
+    empty: 'Nothing to do.',
+  },
+  // One measure, oldest first, never negative. `text` is how the value reads.
+  bars: [{ label: 'Nov', value: 1200, text: '1,200 DKK' }, { label: 'Dec', value: 940, text: '940 DKK' }],
+})
+```
+
+`onHome`, `onPanel` and `onWidget` should be quick: read storage, don't ask a model.
 
 ### Beside a message
 
@@ -182,7 +208,41 @@ async onPanel(mail, pb) {
 }
 ```
 
-An app can only offer these places. The owner decides which apps are in the sidebar and beside messages.
+### Widgets
+
+A widget is one small answer to one question, like what's due or who owes a reply. The owner can put it on Home, or keep it
+floating over their mail while they work. It's about 260 pixels wide when floating, so return one card with a `list` of the most
+urgent lines, a couple of `stats`, or `bars`. The first five lines show; the rest are behind **Show all**. Give the card the same
+title as the widget, and always say something when there's nothing to show (`empty`).
+
+```js
+export const manifest = {
+  // ...
+  events: ['widget', 'command'],
+  widgets: [{ id: 'due', title: 'Money due' }],
+}
+
+export default {
+  manifest,
+  async onWidget(widget, pb) {
+    const due = await pb.storage.list('invoice:')
+    return pb.card({
+      title: 'Money due',
+      list: {
+        items: due.map(({ key, value }) => ({
+          title: value.vendor,
+          detail: value.amount,
+          actions: [{ label: 'Paid', command: 'paid', args: { key } }],
+        })),
+        empty: 'Nothing to pay.',
+      },
+    })
+  },
+}
+```
+
+An app can only offer these places. The owner decides which apps are in the sidebar and beside messages, and which widgets they
+see. What an `onPanel` card shows can float too; it then follows the message that's open.
 
 ## Rules powerbox enforces
 

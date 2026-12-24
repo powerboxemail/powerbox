@@ -29,6 +29,22 @@ const table = z.object({
   empty: text(300).optional(),
 })
 
+const list = z.object({
+  items: z
+    .array(
+      z.object({
+        title: text(300),
+        detail: text(500).optional(),
+        tag: z.object({ label: text(40), tone: tone.optional() }).optional(),
+        messageId: id,
+        check: z.object({ done: z.boolean(), command: text(40), args: args.optional() }).optional(),
+        actions: z.array(action).max(3).optional(),
+      }),
+    )
+    .max(200),
+  empty: text(300).optional(),
+})
+
 const card = z.object({
   title: text(200),
   body: text(4000).optional(),
@@ -37,7 +53,10 @@ const card = z.object({
   fields: z.array(z.object({ label: text(120), value: text(1000) })).max(50).optional(),
   copy: text(200).optional(),
   stats: z.array(z.object({ label: text(60), value: text(60), hint: text(120).optional() })).max(6).optional(),
+  list: list.optional(),
+  bars: z.array(z.object({ label: text(40), value: z.number().finite().min(0), text: text(60).optional() })).max(24).optional(),
   table: table.optional(),
+  ask: z.object({ label: text(80).min(1), command: text(40), button: text(30).optional(), placeholder: text(120).optional(), args: args.optional() }).optional(),
   actions: z.array(action).max(6).optional(),
   download: z.object({ name: text(120), type: text(100), content: text(2_000_000) }).optional(),
 })
@@ -346,7 +365,7 @@ export async function applyEffects(
       storing = false
     }
     if (effect.type === 'card') {
-      if (['command', 'panel', 'home'].includes(event.type) || spec.preview) cards.push(effect.card)
+      if (['command', 'panel', 'home', 'widget'].includes(event.type) || spec.preview) cards.push(effect.card)
       continue
     }
     if (effect.type === 'warn') {

@@ -31,12 +31,15 @@ import { AppIcon } from './app-icon'
 import { isQuiet, toneOf, useAppPanel } from './app-panel'
 import { setPlace, usePlaces } from './app-places'
 import { useAppRun } from './app-run'
+import { float, MESSAGE, setBeside, useFloats } from './float-store'
 import { AppSay, GroupCards } from './message-apps'
 import { toast } from './toast'
 
 /** Wide enough to dock at all, and to start out docked. */
 const FITS = 720
 const ROOMY = 880
+/** The strip of icons (`.appRail`). */
+const RAIL = 48
 const PHONE = '(max-width: 760px)'
 const KEY = 'powerbox.apps.beside'
 
@@ -115,6 +118,7 @@ export function AppSide({
   const { groups, failed, reload } = useAppPanel(message, version)
   const { run, dialog } = useAppRun()
   const { side: apps } = usePlaces()
+  const floats = useFloats()
   const navigate = useNavigate()
   const fits = width >= FITS
   const docked = fits && (choice ? choice === '1' : width >= ROOMY)
@@ -149,9 +153,21 @@ export function AppSide({
     }
   }, [floating, within])
 
+  // Floating widgets follow this message, and keep clear of the panel.
+  useLayoutEffect(() => {
+    setBeside({
+      message: width ? message : null,
+      // Open over the message, it covers the strip it came from.
+      width: floating ? RAIL : (side.current?.offsetWidth ?? 0),
+    })
+  })
+  useEffect(() => () => setBeside({ message: null, width: 0 }), [])
+
   if (!width) return null
   const hiddenIds = new Set(apps.filter((a) => a.hidden).map((a) => a.id))
   // Hiding one takes it away at once, before the panel is asked again.
+  // One that floats isn't here as well.
+  for (const f of floats) if (f.widget === MESSAGE) hiddenIds.add(f.app)
   const shown = (groups?.filter((g) => !hiddenIds.has(g.app)) ?? []).map(
     (g) => ({
       ...g,
@@ -307,6 +323,7 @@ export function AppSide({
                         to: '/apps/$app',
                         params: { app: g.app },
                       })
+                    else if (value === 'float') float(g.app, MESSAGE)
                     else void placeOrSay(g.app, false)
                   }}
                 >
@@ -320,6 +337,9 @@ export function AppSide({
                   <MenuContent className="menu" align="end">
                     <MenuItem value="open">
                       <span className="menuText">Open {g.name}</span>
+                    </MenuItem>
+                    <MenuItem value="float">
+                      <span className="menuText">Keep floating</span>
                     </MenuItem>
                     <MenuItem value="hide">
                       <span className="menuText">Hide beside messages</span>

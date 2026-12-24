@@ -9,8 +9,8 @@ export const manifest = {
   description:
     'Spots receipts and invoices, reads the vendor, amount and dates from the message or its PDF, and keeps a ledger you can export as CSV. Reminds you before an invoice is due and sends a monthly summary.',
   icon: 'receipt',
-  version: '2.1.0',
-  events: ['mail.received', 'schedule', 'command', 'panel', 'home'],
+  version: '2.2.0',
+  events: ['mail.received', 'schedule', 'command', 'panel', 'home', 'widget'],
   schedule: { every: 60 },
   past: true,
   permissions: ['mail.read', 'mail.organize', 'mail.post', 'ai', 'storage', 'notify'],
@@ -19,6 +19,10 @@ export const manifest = {
     { id: 'add', label: 'Add this message to the receipts ledger', context: 'message' },
     { id: 'paid', label: 'Mark as paid', context: 'card' },
     { id: 'remove', label: 'Remove from the ledger', context: 'card' },
+  ],
+  widgets: [
+    { id: 'due', title: 'Money due' },
+    { id: 'spent', title: 'Spent per month' },
   ],
   settings: [
     {
@@ -179,6 +183,30 @@ export function totals(items) {
   return Object.entries(sums)
     .map(([c, n]) => money(n, c))
     .join(' + ')
+}
+
+/**
+ * The last six months in the currency most was spent in: amounts in
+ * different currencies can't share a chart.
+ * @param {Item[]} items @param {Pb} pb @returns {import('../types').Card}
+ */
+export function perMonth(items, pb) {
+  const [y, m] = pb.local().month.split('-').map(Number)
+  const months = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(y, m - 6 + i, 1)).toISOString().slice(0, 7))
+  const recent = items.filter((r) => months.includes(r.date.slice(0, 7)))
+  /** @type {Record<string, number>} */
+  const used = {}
+  for (const r of recent) used[r.currency] = (used[r.currency] ?? 0) + 1
+  const currency = Object.keys(used).sort((a, b) => used[b] - used[a])[0]
+  if (currency === undefined) return { title: 'Spent per month', body: 'Nothing in the last six months.' }
+  const sums = months.map((month) => Math.round(recent.filter((r) => r.currency === currency && r.date.startsWith(month)).reduce((n, r) => n + r.amount, 0) * 100) / 100)
+  const others = Object.keys(used).filter((c) => c !== currency && c)
+  return {
+    title: 'Spent per month',
+    stats: [{ label: 'This month', value: money(sums[5], currency), hint: others.length ? `Not counting ${others.slice(0, 3).join(', ')}` : undefined }],
+    // More came back than was spent: nothing to draw below zero.
+    bars: months.map((month, i) => ({ label: new Date(month + '-15').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }), value: Math.max(0, sums[i]), text: money(sums[i], currency) })),
+  }
 }
 
 /** @param {number} n @param {string} c */
@@ -351,6 +379,27 @@ export default {
       },
       actions: [{ label: 'Export as CSV', command: 'export' }],
     })]
+  },
+
+  /** @param {{ id: string }} widget @param {Pb} pb */
+  async onWidget(widget, pb) {
+    const items = await ledger(pb)
+    if (widget.id === 'spent') return pb.card(perMonth(items, pb))
+    const { date } = pb.local()
+    const owed = items.filter((r) => r.paid === false).sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'))
+    return pb.card({
+      title: 'Money due',
+      list: {
+        items: owed.slice(0, 20).map((r) => ({
+          title: r.vendor,
+          detail: money(r.amount, r.currency) + (r.due ? ' · by ' + r.due : ''),
+          tag: r.due && r.due < date ? { label: 'Overdue', tone: /** @type {const} */ ('danger') } : undefined,
+          messageId: r.messageId,
+          actions: [{ label: 'Paid', command: 'paid', args: { id: r.messageId } }],
+        })),
+        empty: 'Nothing to pay.',
+      },
+    })
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */

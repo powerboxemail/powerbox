@@ -21,6 +21,7 @@ const HANDLERS = {
   command: 'onCommand',
   panel: 'onPanel',
   home: 'onHome',
+  widget: 'onWidget',
 }
 const MAX_LOGS = 50
 const MAX_EFFECTS = 100
@@ -449,7 +450,9 @@ export async function handle(app, event, host, extension = {}) {
           ? event.draft
           : event.type === 'command'
             ? event.command
-            : undefined
+            : event.type === 'widget'
+              ? event.widget
+              : undefined
     const out =
       event.type === 'schedule' || event.type === 'home'
         ? await handler.call(module, pb)

@@ -121,6 +121,16 @@ export const manifestSchema = z
       )
       .max(20)
       .optional(),
+    widgets: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+          title: z.string().trim().min(1).max(40),
+          size: z.enum(['small', 'wide']).optional(),
+        }),
+      )
+      .max(8)
+      .optional(),
     settings: z.array(field).max(40).optional(),
     contributes: z.unknown().optional(),
   })
@@ -137,6 +147,10 @@ export const manifestSchema = z
       ctx.addIssue({ code: 'custom', message: 'Add schedule.every for the schedule event.' })
     if (m.events.includes('command') && !m.commands?.length)
       ctx.addIssue({ code: 'custom', message: 'Add commands for the command event.' })
+    if (m.events.includes('widget') !== !!m.widgets?.length)
+      ctx.addIssue({ code: 'custom', message: 'List the widget event together with the app’s widgets.' })
+    if (new Set(m.widgets?.map((w) => w.id)).size !== (m.widgets?.length ?? 0))
+      ctx.addIssue({ code: 'custom', message: 'Two widgets have the same id.' })
     const keys = new Set<string>()
     for (const f of m.settings ?? []) {
       if (keys.has(f.key)) ctx.addIssue({ code: 'custom', message: `Setting ${f.key} appears twice.` })

@@ -374,7 +374,7 @@ type Links = Record<string, { threadId: string; folder: string }>
  */
 async function linksOf(rt: AppsRuntime, spec: AppSpec, cards: Card[]) {
   const links: Links = {}
-  const ids = [...new Set(cards.flatMap((c) => c.table?.rows.flatMap((r) => (r.messageId ? [r.messageId] : [])) ?? []))]
+  const ids = [...new Set(cards.flatMap((c) => [...(c.table?.rows ?? []), ...(c.list?.items ?? [])].flatMap((r) => (r.messageId ? [r.messageId] : []))))]
   for (let i = 0; i < ids.length; i += 80) {
     const batch = ids.slice(i, i + 80)
     for (const m of await rt.db.all<{ id: string; thread_id: string; folder: string; address: string }>(
@@ -384,6 +384,18 @@ async function linksOf(rt: AppsRuntime, spec: AppSpec, cards: Card[]) {
       if (inScope(spec.addresses, m.address)) links[m.id] = { threadId: m.thread_id, folder: m.folder }
   }
   return links
+}
+
+/** What one of the app's widgets shows, on Home or floating. */
+export async function widgetCards(rt: AppsRuntime, appId: string, widget: string) {
+  const spec = await specOf(rt.env, await appRow(rt.db, appId))
+  if (!spec.manifest.widgets?.some((w) => w.id === widget)) throw new Problem(404, `${spec.name} doesn’t have this widget any more.`)
+  if (spec.mode === 'off') throw new Problem(409, `${spec.name} is off.`)
+  if (!rt.env.LOADER) return { cards: [] as Card[], links: {}, error: null }
+  const { timezone } = await config(rt.db)
+  const result = await invoke(rt, spec, { type: 'widget', widget: { id: widget } }, { timezone, quiet: true })
+  const { cards } = await applyEffects(rt, spec, { type: 'widget' }, result.effects, { record: false, dryRun: true })
+  return { cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
 }
 
 /** What the app shows on its own page. */

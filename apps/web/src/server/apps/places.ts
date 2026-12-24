@@ -1,5 +1,6 @@
 import type { Store } from '@powerbox/storage'
-import type { AppPlaces } from '../../apps-model'
+import type { AppPlaces, HomeWidget } from '../../apps-model'
+import { Problem } from '../access'
 import { appRow, codeOf, type AppRow } from './store'
 
 export const PLACES = ['sidebar', 'side'] as const
@@ -12,11 +13,16 @@ const rowsOf = (db: Store, email: string) =>
 
 /** Where one person shows the apps that are on. */
 export async function placesFor(db: Store, email: string): Promise<AppPlaces> {
-  const [apps, rows] = await Promise.all([db.all<AppRow>("SELECT * FROM apps WHERE mode<>'off' ORDER BY name, id"), rowsOf(db, email)])
+  const [apps, rows, home] = await Promise.all([
+    db.all<AppRow>("SELECT * FROM apps WHERE mode<>'off' ORDER BY name, id"),
+    rowsOf(db, email),
+    db.all<HomeWidget>('SELECT app_id app,widget,size FROM app_widgets WHERE email=? ORDER BY position', email.toLowerCase()),
+  ])
   const known = apps.map((row) => {
     const { manifest } = codeOf(row)
     return {
       events: manifest.events,
+      widgets: manifest.widgets ?? [],
       place: {
         id: row.id,
         name: row.template ? manifest.name : row.name,
@@ -28,7 +34,13 @@ export async function placesFor(db: Store, email: string): Promise<AppPlaces> {
     }
   })
   const hidden = new Set(rows.filter((r) => r.place === 'side' && !r.shown).map((r) => r.app_id))
+  const widgets = known.flatMap(({ place, widgets }) =>
+    widgets.map((w) => ({ app: place.id, name: place.name, icon: place.icon, gate: place.gate, id: w.id, title: w.title, size: w.size ?? ('small' as const) })),
+  )
   return {
+    widgets,
+    // An app that's off, or dropped a widget, leaves no gap; back on, it's where it was.
+    home: home.filter((h) => widgets.some((w) => w.app === h.app && w.id === h.widget)),
     sidebar: rows
       .filter((r) => r.place === 'sidebar' && r.shown)
       .flatMap((r) => known.filter((a) => a.place.id === r.app_id && a.events.includes('home')).map((a) => a.place)),
@@ -55,5 +67,39 @@ export async function setPlace(db: Store, email: string, app: string, place: Pla
     app,
     place,
     shown ? 1 : 0,
+  )
+}
+
+/** The most widgets on one Home. */
+export const MAX_HOME = 24
+
+/** Adds one widget at the end of someone's Home, or takes it away. */
+export async function setOnHome(db: Store, email: string, app: string, widget: string, shown: boolean) {
+  const who = email.toLowerCase()
+  if (!shown) return void (await db.run('DELETE FROM app_widgets WHERE email=? AND app_id=? AND widget=?', who, app, widget))
+  const found = codeOf(await appRow(db, app)).manifest.widgets?.find((w) => w.id === widget)
+  if (!found) throw new Problem(404, 'This app doesn’t have that widget.')
+  const [{ n }] = await db.all<{ n: number }>('SELECT count(*) n FROM app_widgets WHERE email=?', who)
+  if (n >= MAX_HOME) throw new Problem(409, `Home holds up to ${MAX_HOME} widgets. Take one away first.`)
+  await db.run(
+    `INSERT INTO app_widgets(email,app_id,widget,size,position)
+    VALUES (?1,?2,?3,?4,(SELECT coalesce(max(position),0)+1 FROM app_widgets WHERE email=?1)) ON CONFLICT DO NOTHING`,
+    who,
+    app,
+    widget,
+    found.size ?? 'small',
+  )
+}
+
+/**
+ * The order and size of what's on someone's Home. It only arranges what is
+ * there: another tab may have added or removed one meanwhile.
+ */
+export async function arrangeHome(db: Store, email: string, items: HomeWidget[]) {
+  await db.run(
+    `UPDATE app_widgets SET size=j.value->>'size', position=j.key+1 FROM json_each(?2) j
+    WHERE email=?1 AND app_id=j.value->>'app' AND widget=j.value->>'widget'`,
+    email.toLowerCase(),
+    JSON.stringify(items),
   )
 }

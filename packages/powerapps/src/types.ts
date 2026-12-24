@@ -32,6 +32,7 @@ export const EVENTS = [
   'command',
   'panel',
   'home',
+  'widget',
 ] as const
 export type EventName = (typeof EVENTS)[number]
 
@@ -45,6 +46,7 @@ export const HANDLERS: Record<EventName, string> = {
   command: 'onCommand',
   panel: 'onPanel',
   home: 'onHome',
+  widget: 'onWidget',
 }
 
 export const MODES = ['off', 'dry-run', 'draft', 'autopilot'] as const
@@ -59,6 +61,7 @@ export const ICONS = [
   'briefcase',
   'calendar',
   'chart',
+  'check',
   'clock',
   'code',
   'eye',
@@ -116,6 +119,15 @@ export type Command = {
   context: 'message' | 'global' | 'card'
 }
 
+/** Something small an app can show on Home or floating over the mail. */
+export type Widget = {
+  id: string
+  /** Shown above it, like “Money due”. The app's name isn't needed. */
+  title: string
+  /** `wide` ones start across two columns. People can change it. */
+  size?: 'small' | 'wide'
+}
+
 export type Manifest = {
   /** Lowercase slug, unique per powerbox. */
   id: string
@@ -142,6 +154,8 @@ export type Manifest = {
    */
   past?: boolean
   commands?: Command[]
+  /** What the owner can put on Home, or keep floating on screen. */
+  widgets?: Widget[]
   settings?: SettingField[]
   /**
    * What the app adds to powerbox's own screens, in editions that support
@@ -247,6 +261,7 @@ export type AppEvent = EventBase &
     | { type: 'command'; command: { id: string; mail: MailEvent | null; args: CommandArgs } }
     | { type: 'panel'; mail: MailEvent }
     | { type: 'home' }
+    | { type: 'widget'; widget: { id: string } }
     | { type: 'inspect' }
     /** An event the edition's runtime extension handles (see RuntimeExtension). */
     | { type: 'edition'; name: string; input: unknown }
@@ -339,6 +354,19 @@ export type CardTable = {
   empty?: string
 }
 
+/** One line of a card's list: who or what, a detail, and what to do about it. */
+export type CardItem = {
+  title: string
+  detail?: string
+  /** A short status at the end of the line, like “Overdue”. */
+  tag?: { label: string; tone?: Tone }
+  /** Opens this message when the line is chosen. */
+  messageId?: string
+  /** A checkbox before the line. Ticking or unticking it runs the command. */
+  check?: { done: boolean; command: string; args?: CommandArgs }
+  actions?: CardAction[]
+}
+
 export type Card = {
   title: string
   body?: string
@@ -353,7 +381,13 @@ export type Card = {
   copy?: string
   /** Big numbers, side by side. */
   stats?: { label: string; value: string; hint?: string }[]
+  /** Lines to act on. Reads better than a table where there's little room. */
+  list?: { items: CardItem[]; empty?: string }
+  /** A small bar chart of one measure, oldest first. `text` is how a value reads. */
+  bars?: { label: string; value: number; text?: string }[]
   table?: CardTable
+  /** One line to type in. Its command gets what was typed as `args.text`. */
+  ask?: { label: string; command: string; button?: string; placeholder?: string; args?: CommandArgs }
   actions?: CardAction[]
   /** A file the owner can save, such as a CSV export. */
   download?: { name: string; type: string; content: string }

@@ -7120,6 +7120,11 @@ kbd,
   border-inline-start: 1px solid var(--border);
   background: var(--bg);
 }
+/* A floating widget over it: letting go puts it back. */
+.appSide[data-drop] {
+  outline: 2px dashed var(--a);
+  outline-offset: -6px;
+}
 .appSide[data-over] {
   position: absolute;
   z-index: 5;
@@ -7282,36 +7287,36 @@ kbd,
   white-space: nowrap;
 }
 /* A table is a short list here: the main cell, with the rest under it. */
-.appSide .appTable {
+:is(.appSide, .floatBody) .appTable {
   overflow: visible;
   border: 0;
   border-radius: 0;
 }
-.appSide .appTable :is(table, tbody, tr) {
+:is(.appSide, .floatBody) .appTable :is(table, tbody, tr) {
   display: block;
 }
-.appSide .appTable thead {
+:is(.appSide, .floatBody) .appTable thead {
   display: block;
 }
-.appSide .appTable thead tr {
+:is(.appSide, .floatBody) .appTable thead tr {
   padding: 0;
   border: 0;
 }
-.appSide .appTable th {
+:is(.appSide, .floatBody) .appTable th {
   display: none;
 }
-.appSide .appTable th:first-child {
+:is(.appSide, .floatBody) .appTable th:first-child {
   display: block;
   padding: 0;
 }
-.appSide .appTable tr {
+:is(.appSide, .floatBody) .appTable tr {
   padding: 0.4rem 0;
 }
-.appSide .appTable tbody tr + tr {
+:is(.appSide, .floatBody) .appTable tbody tr + tr {
   border-top: 1px solid var(--border);
 }
-.appSide .appTable td,
-.appSide .appTable td[data-align='end'] {
+:is(.appSide, .floatBody) .appTable td,
+:is(.appSide, .floatBody) .appTable td[data-align='end'] {
   display: block;
   min-width: 0;
   padding: 0;
@@ -7321,17 +7326,17 @@ kbd,
   text-align: start;
   white-space: normal;
 }
-.appSide .appTable td[data-main] {
+:is(.appSide, .floatBody) .appTable td[data-main] {
   overflow: hidden;
   color: var(--text);
   font-size: 0.85rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.appSide .appTable .appTableActions {
+:is(.appSide, .floatBody) .appTable .appTableActions {
   width: auto;
 }
-.appSide .appTableActions > div {
+:is(.appSide, .floatBody) .appTableActions > div {
   justify-content: flex-start;
   margin-inline-start: -0.5rem;
 }
@@ -7411,5 +7416,513 @@ kbd,
 @media (prefers-reduced-motion: reduce) {
   .appSide[data-over] {
     animation: none;
+  }
+}
+
+/* Lines, charts and an input in an app's card ------------------------------ */
+.appLines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.appLines li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.5rem 0;
+}
+.appLines li + li {
+  border-top: 1px solid var(--border);
+}
+.appLines [data-slot='checkbox'] {
+  flex-shrink: 0;
+}
+.appListMain {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+}
+.appListTitle,
+.appListMain small {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.appListTitle {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+/* What you wrote yourself is read whole. */
+.appLines li:has(> [data-slot='checkbox']) .appListTitle {
+  font-weight: 450;
+  -webkit-line-clamp: none;
+}
+.appListTitle .link {
+  color: inherit;
+  text-decoration: none;
+}
+.appListTitle .link:hover {
+  text-decoration: underline;
+}
+.appListMain small {
+  color: var(--text-3);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.appListMain small .appTag {
+  margin-inline-end: 0.4rem;
+}
+.appLines li[data-done] .appListTitle {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.appLines li > .button,
+.appLines li > button:not([data-slot='checkbox']) {
+  flex-shrink: 0;
+}
+.appTag {
+  --c: var(--text-2);
+  flex-shrink: 0;
+  padding: 0.12rem 0.5rem;
+  border-radius: 7px;
+  color: var(--c);
+  background: color-mix(in oklab, var(--c) 11%, transparent);
+  font-size: 0.75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.appTag[data-tone='warning'] {
+  --c: light-dark(#8a4e00, #f5b84a);
+}
+.appTag[data-tone='danger'] {
+  --c: var(--danger);
+}
+.appTag[data-tone='success'] {
+  --c: light-dark(#0f6b3a, #5dd39e);
+}
+.appBars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.appBars li {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.35rem;
+  justify-items: center;
+}
+.appBarTrack {
+  display: flex;
+  align-items: flex-end;
+  width: min(100%, 30px);
+  height: 84px;
+}
+.appBarTrack > span {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in oklab, var(--a) 38%, var(--surface));
+}
+.appBars li[data-now] .appBarTrack > span {
+  background: var(--a);
+}
+.appBars li:hover .appBarTrack > span {
+  background: color-mix(in oklab, var(--a) 70%, var(--surface));
+}
+.appBarTrack > span[data-zero] {
+  background: var(--border);
+}
+.appBarLabel {
+  color: var(--text-3);
+  font-size: 0.76rem;
+}
+/* The amount shows over the bar it belongs to. */
+.appBarValue {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% - 0.6rem);
+  left: 50%;
+  padding: 0.15rem 0.45rem;
+  border-radius: 7px;
+  color: var(--surface);
+  background: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 0.12s;
+}
+.appBars li:first-child .appBarValue {
+  left: 0;
+  transform: none;
+}
+.appBars li:last-child .appBarValue {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+.appBars li:hover .appBarValue {
+  opacity: 1;
+}
+.appAsk {
+  display: flex;
+  gap: 0.5rem;
+}
+.appAsk input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+}
+.appAsk button {
+  min-height: 38px;
+}
+
+/* Home --------------------------------------------------------------------- */
+.homeTitle {
+  flex: 1;
+  min-width: 0;
+}
+.homeBody {
+  container: home / inline-size;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem calc(2rem + var(--safe-b));
+}
+.homeHint {
+  padding: 0 0.25rem 0.85rem;
+}
+.homeGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+@container home (min-width: 620px) {
+  .homeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .widget[data-size='wide'] {
+    grid-column: span 2;
+  }
+}
+@container home (min-width: 1020px) {
+  .homeGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container home (max-width: 619.9px) {
+  /* Everything is one column wide. */
+  .widgetSize {
+    display: none;
+  }
+}
+.widget {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.9rem 1.1rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.homeGrid[data-editing] .widget {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--text-3) 60%, var(--border));
+}
+.homeGrid[data-editing] .widgetBody {
+  opacity: 0.6;
+}
+.homeGrid .widget[data-grabbed] {
+  position: relative;
+  z-index: 2;
+  border-style: solid;
+  border-color: var(--a);
+  box-shadow: var(--shadow-lg);
+}
+.homeGrid .widget[data-dragging] {
+  translate: var(--drag-x, 0) var(--drag-y, 0);
+  pointer-events: none;
+}
+.widgetHead {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 36px;
+  margin-inline-end: -0.45rem;
+}
+.widgetHead h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.widgetHead h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+.widgetHead h2 a:hover {
+  text-decoration: underline;
+}
+.widgetHead > .ghost {
+  color: var(--text-3);
+}
+.widgetGrip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  margin-inline: -0.5rem -0.3rem;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-3);
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.widgetGrip:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.widgetGrip:active {
+  cursor: grabbing;
+}
+.widgetBody,
+.widgetCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.6rem;
+}
+.widgetBody {
+  flex: 1;
+  padding-top: 0.45rem;
+}
+.widgetCard h3 {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.widgetCard .appStats {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+.tray {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.tray li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.65rem 0;
+}
+.tray li + li {
+  border-top: 1px solid var(--border);
+}
+.homeEmpty {
+  max-width: 620px;
+  margin: 0 auto;
+}
+.homeEmptyMore {
+  display: grid;
+  justify-content: center;
+}
+.whereTools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Floating widgets --------------------------------------------------------- */
+.float {
+  position: fixed;
+  top: 0;
+  left: 0;
+  /* Under a message being written, over everything else on the page. */
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  max-height: min(380px, var(--room));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  visibility: hidden;
+}
+.float[data-ready] {
+  visibility: visible;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.float[data-dragging] {
+  z-index: 31;
+  transition: none;
+  cursor: grabbing;
+}
+.float[data-min] {
+  width: auto;
+  border-radius: 14px;
+}
+.floatHead {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.4rem 0.45rem 0.25rem 0.55rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.float[data-dragging] .floatHead {
+  cursor: grabbing;
+}
+.floatGrip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  min-height: 36px;
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text);
+  background: none;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: inherit;
+  touch-action: none;
+}
+.floatGrip > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.floatHead > .ghost {
+  color: var(--text-3);
+}
+.floatBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.7rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.15rem 0.9rem 0.9rem;
+}
+.floatBody .appCard {
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.floatBody .appCardHead {
+  overflow-wrap: anywhere;
+}
+.floatBody .appCard[data-tone='info'] .appCardHead svg {
+  display: none;
+}
+.floatBody .appCardFields div {
+  grid-template-columns: 5.4rem minmax(0, 1fr);
+  gap: 0.6rem;
+  font-size: 0.83rem;
+}
+.floatBody .appBarTrack {
+  height: 60px;
+}
+.floatBubble {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  touch-action: none;
+}
+.floatBubble .appIcon {
+  width: 36px;
+  height: 36px;
+}
+.floatBubbles {
+  position: fixed;
+  z-index: 21;
+  right: calc(1rem + 6px);
+  bottom: calc(var(--tabbar) + 5.4rem);
+  display: grid;
+  gap: 0.6rem;
+}
+.app[data-settings] .floatBubbles {
+  bottom: calc(var(--tabbar) + 1rem);
+}
+.floatBubbles .floatBubble {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+/* The drawer places and slides the sheet, and fades what's behind it. */
+.floatBackdrop {
+  background: rgb(10 8 24 / 0.45);
+}
+.floatSheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 80dvh;
+  padding: 0.5rem 0.5rem calc(0.75rem + var(--safe-b));
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.floatSheetGrip {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 0.35rem;
+  border-radius: 4px;
+  background: var(--border);
+}
+.floatSheet .floatHead {
+  gap: 0.55rem;
+  cursor: default;
+}
+.floatSheet h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.05rem;
+}
+@media (max-width: 760px) {
+  .homeAdd span,
+  .homeHint .notPhone {
+    display: none;
+  }
+  .homeBody {
+    padding: 0.5rem 0.75rem calc(6rem + var(--safe-b));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .float[data-ready] {
+    transition: none;
   }
 }

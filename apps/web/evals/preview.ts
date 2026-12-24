@@ -136,6 +136,16 @@ const install = async () => {
   await post('app/source', { id: 'business-autoreply', kind: 'text', title: 'Shop handbook', text: KNOWLEDGE })
   // As someone who has settled in would have it.
   for (const id of ['daily-brief', 'follow-up', 'receipts']) await post('app/places', { id, place: 'sidebar', shown: true })
+  for (const [id, widget] of [
+    ['daily-brief', 'today'],
+    ['to-do', 'list'],
+    ['follow-up', 'waiting'],
+    ['receipts', 'due'],
+    ['receipts', 'spent'],
+  ])
+    await post('app/on-home', { id, widget, shown: true })
+  for (const text of ['Order boxes for the January subscriptions', 'Book the van for the Aarhus fair', 'Send Lea the new opening hours'])
+    await post('app/command', { id: 'to-do', command: 'add', args: { text } })
 }
 const deliver = async (m: Mail) => {
   const query = new URLSearchParams({ from: m.from, to: m.to ?? SHOP })
@@ -175,8 +185,19 @@ if (!process.env.EMPTY) {
   }
   await db.prepare("UPDATE app_storage SET value=json_set(value,'$.reminded',json('true'),'$.sent',?) WHERE app_id='follow-up' AND value LIKE '%VAT rate%'").bind(Date.now() - 6 * DAY).run()
   await db.prepare("UPDATE apps SET badge=1, badge_tone='warning' WHERE id='follow-up'").run()
+  // A few earlier purchases, so the chart has months to show.
+  const months = [['Nordpapir', 2140], ['Ink Depot', 890.5], ['Nordpapir', 3310], ['Hostwell', 260], ['Ink Depot', 1475]] as const
+  for (const [i, [vendor, amount]] of months.entries()) {
+    const date = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 5 + i, 12)).toISOString().slice(0, 10)
+    const item = { kind: 'receipt', vendor, amount, currency: 'EUR', date, description: 'Studio supplies', paid: true, messageId: 'earlier-' + i }
+    await db.prepare("INSERT INTO app_storage(app_id,key,value,updated_at) VALUES ('receipts',?,?,?)").bind('r:earlier-' + i, JSON.stringify(item), Date.now()).run()
+  }
   // The ledger covers the older mail too.
   await post('app/past', { id: 'receipts', days: 3650 })
 }
 if (!process.env.FEW) for (const m of mail.filter((m) => !old.includes(m))) await deliver(m)
+if (!process.env.EMPTY && !process.env.FEW) {
+  // The brief is written from today's mail, once the apps are through it.
+  await post('app/command', { id: 'daily-brief', command: 'now' }).catch((e) => console.log('no brief:', String(e).slice(0, 200)))
+}
 console.log('all mail delivered')

@@ -7,8 +7,8 @@ import { EVENT_TEXT, modesFor, startMode, type AppDetail, type AppsOverview, typ
 import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, ReplayResults, SettingsForm } from '../ui/apps'
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
-import { setPlace } from '../ui/app-places'
-import { placesOf, WherePicker } from '../ui/app-where'
+import { setOnHome, setPlace } from '../ui/app-places'
+import { placesOf, WherePicker, type Where } from '../ui/app-where'
 
 export const Route = createFileRoute('/_app/apps/install/$template')({
   // Only admins change the workspace's setup; the server refuses others too.
@@ -34,11 +34,12 @@ function InstallPage() {
   const [mode, setMode] = useState<Mode>(() => startMode(template))
   // When it runs; where it shows has its own section.
   const runs = template.events
-    .filter((e) => !['command', 'panel', 'home', 'mail.review'].includes(e))
+    .filter((e) => !['command', 'panel', 'home', 'widget', 'mail.review'].includes(e))
     .map((e) => EVENT_TEXT[e])
     .join(' · ')
-  const can = placesOf(template.events)
-  const [where, setWhere] = useState(can)
+  const can = placesOf(template)
+  // Home is yours to fill, so nothing starts there.
+  const [where, setWhere] = useState<Where>({ ...can, home: [] })
   const [tried, setTried] = useState<ReplayItem[] | null>(null)
   const [trying, setTrying] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -61,6 +62,7 @@ function InstallPage() {
       await Promise.all([
         where.sidebar && setPlace(app.id, 'sidebar', true),
         can.side && !where.side && setPlace(app.id, 'side', false),
+        ...can.home.filter((w) => where.home.includes(w)).map((w) => setOnHome(app.id, w, true)),
       ]).catch(() => {})
       toast(`${app.name} installed`, { type: 'success' })
       await navigate({ to: '/apps/$app', params: { app: app.id } })
@@ -118,12 +120,17 @@ function InstallPage() {
             {tried && <ReplayResults items={tried} plain />}
           </section>
         )}
-        {(can.sidebar || can.side) && (
+        {(can.sidebar || can.side || can.home.length > 0) && (
           <section className="card">
             <h2>
               <LayoutPanelLeft size={18} /> Where to show it
             </h2>
-            <WherePicker events={template.events} value={where} onChange={(place, shown) => setWhere({ ...where, [place]: shown })} />
+            <WherePicker
+              app={template}
+              value={where}
+              onPlace={(place, shown) => setWhere({ ...where, [place]: shown })}
+              onHome={(widget, shown) => setWhere({ ...where, home: shown ? [...where.home, widget] : where.home.filter((w) => w !== widget) })}
+            />
           </section>
         )}
         <section className="card">

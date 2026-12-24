@@ -46,6 +46,7 @@ const WALL_MS: Record<EventName | 'inspect' | 'edition', number> = {
   command: 45_000,
   panel: 8_000,
   home: 10_000,
+  widget: 8_000,
   inspect: 5_000,
   // Someone is waiting on screen for these.
   edition: 10_000,

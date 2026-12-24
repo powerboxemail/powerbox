@@ -43,6 +43,7 @@ In local development (`npm run dev`), apps run in local Dynamic Workers. Workers
 | Sign-in Codes        | Shows one-time codes at the top of the message.                                                                                                       |
 | Receipts & Invoices  | Reads vendor, amount, dates and number from a message or its PDF into a ledger you can export as CSV. Counts a purchase once, marks amounts to check, and reminds you before an invoice is due. |
 | Alias Guard          | For catch-all domains: warns when an address you gave one website starts getting mail from another.                                                  |
+| To-do                | A short list. Type something in, or add a message to come back to. On Home, or floating while you read.                                                |
 | People               | Shows who you're talking to beside each message: how long you've been in touch and your other conversations with them.                                |
 
 ## Installing an app
@@ -65,6 +66,8 @@ An app can offer powerbox something to show, but it never puts itself anywhere y
 
 - **In the sidebar.** An app with a page of its own, like the receipts ledger, gets a place under **Your apps**. A number beside it says how many things need you, like invoices to pay.
 - **Beside messages.** What the app knows about the message you're reading, with buttons to act on it. Warnings come first; apps with nothing to report are folded to one line. On a narrow window it's a strip of icons that opens over the message, and on a phone the same cards are under it. Hide an app from its **⋯** menu, and bring it back with **+**.
+- **On Home.** Some apps have widgets: what needs you today, who owes you a reply, money due, spending per month, your to-do list. **Home** appears at the top of the sidebar once you put something on it; until then, find it with **⌘K**. **Arrange** lets you drag widgets into order, make them wider and take them away. powerbox still opens on your inbox.
+- **Floating.** Keep up to three widgets on screen while you read and write. Choose **Keep floating** on a widget, or in the **⋯** menu of an app beside a message. Drag one by its title, or focus the title and use the arrow keys; it snaps to the left or right edge. Fold it to its icon with **–**. An app from beside a message follows the message you open; drop it on the side panel to put it back. On a phone, each floating widget is a button that opens a sheet. Each browser remembers its own.
 
 Everyone in a workspace arranges this for themselves. Change it on the app's page: **Add to sidebar** at the top, or **Where it shows** behind the settings button.
 
@@ -163,7 +166,7 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
   - `mail.review` is a gate app's second look, after delivery.
   - `schedule` runs from a 5-minute cron trigger.
   - `command` and `panel` run when you open a conversation or use a command, and `home` when you open the app's page.
-- **Places:** `app_places` holds where each person shows an app. Cards beside messages are kept for ten minutes in `app_panel_cache`, and dropped when the app stores something or runs a command.
+- **Places:** `app_places` holds where each person shows an app, and `app_widgets` what's on their Home, in order. Floating widgets are remembered by the browser. Cards beside messages are kept for ten minutes in `app_panel_cache`, and dropped when the app stores something or runs a command.
 - **Work:** `app_work` records each message an app has to handle, so a job the queue delivers twice runs once, and work that has to wait is found again by the cron trigger. `app_past` holds runs on older mail.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
 - **Knowledge:** chunks are stored in D1 with a full-text index, plus vectors in Vectorize. A search merges keyword and vector results.

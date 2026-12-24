@@ -8,7 +8,7 @@ import {
   ProgressTrack,
 } from '@ui-sdk/react/progress'
 import { Archive, Play, RefreshCcw, Square } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   eventText,
   type AppDetail,
@@ -20,6 +20,7 @@ import { api } from '../mail-api'
 import { CardParts, readable } from './app-cards'
 import { refreshPlaces } from './app-places'
 import { useAppRun } from './app-run'
+import { onAppChanged } from './app-widgets'
 import { StringSelect } from './apps'
 import { ago } from './data'
 import { toast } from './toast'
@@ -45,10 +46,15 @@ export function AppHomeCards({ app }: { app: AppDetail }) {
   }, [shows, load, app.mode, app.settings, app.granted, app.pastRun?.state])
   const global = app.commands.filter((c) => c.context === 'global')
   const { run: start, dialog } = useAppRun()
+  const running = useRef(false)
   const run = async (title: string, command: string, args?: CardAction['args']) => {
+    running.current = true
     await start(app.id, title, command, { args })
+    running.current = false
     if (shows) await load()
   }
+  // One of its widgets is floating over this page, say.
+  useEffect(() => onAppChanged((id) => void (id === app.id && shows && !running.current && load())), [app.id, shows, load])
   const inCards = new Set(home?.cards.flatMap((c) => c.actions?.map((a) => a.command) ?? []))
   const rest = global.filter((c) => !inCards.has(c.id))
   if (app.mode === 'off' || (!shows && !global.length)) return null

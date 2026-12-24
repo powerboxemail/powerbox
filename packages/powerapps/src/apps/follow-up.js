@@ -9,8 +9,8 @@ export const manifest = {
   description:
     'Watches the mail you send and reminds you when nobody has replied after a few working days, with a short follow-up already drafted. It can tell which messages expect an answer, or track only the ones you pick.',
   icon: 'clock',
-  version: '2.1.0',
-  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel', 'home'],
+  version: '2.2.0',
+  events: ['mail.sent', 'mail.received', 'schedule', 'command', 'panel', 'home', 'widget'],
   schedule: { every: 60 },
   permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'drafts.create', 'ai', 'storage', 'notify'],
   commands: [
@@ -19,6 +19,7 @@ export const manifest = {
     { id: 'stop', label: 'Stop waiting', context: 'card' },
     { id: 'later', label: 'Remind me later', context: 'card' },
   ],
+  widgets: [{ id: 'waiting', title: 'Waiting for a reply' }],
   settings: [
     { key: 'days', label: 'Remind me after (working days)', type: 'number', default: 3 },
     {
@@ -256,6 +257,27 @@ export default {
         empty: 'Nobody owes you a reply.',
       },
     })]
+  },
+
+  /** @param {{ id: string }} _widget @param {Pb} pb */
+  async onWidget(_widget, pb) {
+    const items = (await pb.storage.list('wait:', 1000)).map((i) => /** @type {Waiting} */ (i.value)).sort((a, b) => Number(!!b.reminded) - Number(!!a.reminded) || a.due - b.due)
+    return pb.card({
+      title: 'Waiting for a reply',
+      list: {
+        items: items.slice(0, 20).map((i) => {
+          const days = Math.max(0, Math.round((pb.now - i.sent) / DAY))
+          return {
+            title: i.subject.slice(0, 200) || '(No subject)',
+            detail: `${days ? `${days} day${days === 1 ? '' : 's'}` : 'Today'} · ${i.to.slice(0, 200)}`,
+            tag: i.reminded ? { label: 'Overdue', tone: /** @type {const} */ ('warning') } : undefined,
+            messageId: i.messageId,
+            actions: i.reminded ? [{ label: 'Later', command: 'later', args: { thread: i.threadId } }] : undefined,
+          }
+        }),
+        empty: 'Nobody owes you a reply.',
+      },
+    })
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */

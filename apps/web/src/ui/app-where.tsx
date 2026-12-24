@@ -1,15 +1,23 @@
+import { Button } from '@ui-sdk/react/button'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
-import type { EventName } from '../apps-model'
-import { setPlace, usePlaces } from './app-places'
+import { PictureInPicture2 } from 'lucide-react'
+import type { EventName, Widget } from '../apps-model'
+import { setOnHome, setPlace, usePlaces } from './app-places'
+import { float } from './float-store'
 import { toast } from './toast'
 
-export type Where = { sidebar: boolean; side: boolean }
+/** Where an app shows: two places, and which of its widgets are on Home. */
+export type Where = { sidebar: boolean; side: boolean; home: string[] }
+
+/** What an app has for each place. */
+type Offers = { events: EventName[]; widgets?: Widget[] }
 
 /** Which places an app has something for. */
-export const placesOf = (events: EventName[]): Where => ({
+export const placesOf = ({ events, widgets }: Offers): Where => ({
   sidebar: events.includes('home'),
   side: events.includes('panel'),
+  home: widgets?.map((w) => w.id) ?? [],
 })
 
 const TEXT = {
@@ -25,31 +33,68 @@ const TEXT = {
 
 /** Switches for where an app shows. */
 export function WherePicker({
-  events,
+  app,
   value,
-  onChange,
+  onPlace,
+  onHome,
+  onFloat,
 }: {
-  events: EventName[]
+  app: Offers
   value: Where
-  onChange: (place: keyof Where, shown: boolean) => void
+  onPlace: (place: 'sidebar' | 'side', shown: boolean) => void
+  onHome: (widget: string, shown: boolean) => void
+  /** Offers to keep a widget floating. */
+  onFloat?: (widget: string) => void
 }) {
-  const can = placesOf(events)
-  return (['sidebar', 'side'] as const)
-    .filter((place) => can[place])
-    .map((place) => (
-      <Field key={place} className="whereRow">
-        <div>
-          <FieldLabel>{TEXT[place].label}</FieldLabel>
-          <FieldDescription>{TEXT[place].detail}</FieldDescription>
-        </div>
-        <Switch
-          checked={value[place]}
-          onCheckedChange={(on) => onChange(place, on)}
-        >
-          <SwitchThumb />
-        </Switch>
-      </Field>
-    ))
+  const can = placesOf(app)
+  return (
+    <>
+      {(['sidebar', 'side'] as const)
+        .filter((place) => can[place])
+        .map((place) => (
+          <Field key={place} className="whereRow">
+            <div>
+              <FieldLabel>{TEXT[place].label}</FieldLabel>
+              <FieldDescription>{TEXT[place].detail}</FieldDescription>
+            </div>
+            <Switch
+              checked={value[place]}
+              onCheckedChange={(on) => onPlace(place, on)}
+            >
+              <SwitchThumb />
+            </Switch>
+          </Field>
+        ))}
+      {app.widgets?.map((w) => (
+        <Field key={w.id} className="whereRow">
+          <div>
+            <FieldLabel>“{w.title}” on Home</FieldLabel>
+            <FieldDescription>
+              A widget on your Home page, where you can arrange it.
+            </FieldDescription>
+          </div>
+          <span className="whereTools">
+            {onFloat && (
+              <Button
+                className="ghost icon small"
+                aria-label={`Keep ${w.title} floating`}
+                title="Keep floating"
+                onClick={() => onFloat(w.id)}
+              >
+                <PictureInPicture2 size={17} />
+              </Button>
+            )}
+            <Switch
+              checked={value.home.includes(w.id)}
+              onCheckedChange={(on) => onHome(w.id, on)}
+            >
+              <SwitchThumb />
+            </Switch>
+          </span>
+        </Field>
+      ))}
+    </>
+  )
 }
 
 /** Where an installed app shows. Everyone chooses for themselves. */
@@ -57,12 +102,13 @@ export function WhereItShows({
   app,
   team,
 }: {
-  app: { id: string; events: EventName[] }
+  app: Offers & { id: string }
   team: boolean
 }) {
-  const { sidebar, side } = usePlaces()
-  const can = placesOf(app.events)
-  if (!can.sidebar && !can.side) return null
+  const { sidebar, side, home } = usePlaces()
+  const can = placesOf(app)
+  if (!can.sidebar && !can.side && !can.home.length) return null
+  const say = (e: Error) => toast(e.message, { type: 'error' })
   return (
     <section className="card">
       <div>
@@ -72,16 +118,19 @@ export function WhereItShows({
         )}
       </div>
       <WherePicker
-        events={app.events}
+        app={app}
         value={{
           sidebar: sidebar.some((a) => a.id === app.id),
           side: !side.some((a) => a.id === app.id && a.hidden),
+          home: home.filter((h) => h.app === app.id).map((h) => h.widget),
         }}
-        onChange={(place, shown) =>
-          void setPlace(app.id, place, shown).catch((e: Error) =>
-            toast(e.message, { type: 'error' }),
-          )
+        onPlace={(place, shown) =>
+          void setPlace(app.id, place, shown).catch(say)
         }
+        onHome={(widget, shown) =>
+          void setOnHome(app.id, widget, shown).catch(say)
+        }
+        onFloat={(widget) => float(app.id, widget)}
       />
     </section>
   )

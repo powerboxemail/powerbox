@@ -11,6 +11,7 @@ import type { Card, CardAction, Outcome } from '../apps-model'
 import { api } from '../mail-api'
 import { CardView, OutcomeList, readable } from './app-cards'
 import { refreshPlaces } from './app-places'
+import { appChanged } from './app-widgets'
 import { toast } from './toast'
 
 type Result = { cards: Card[]; outcomes: Outcome[]; error: string | null }
@@ -62,6 +63,8 @@ export function useAppRun() {
       else if (!options.args)
         toast(r.outcomes.length ? 'Done' : 'Nothing to do', { type: 'success' })
       void refreshPlaces()
+      // Before the button is ready again, so what it changed has changed.
+      await appChanged(app)
       // Labels, notes and drafts show elsewhere on the screen.
       if (r.outcomes.length) void router.invalidate()
       return !failed

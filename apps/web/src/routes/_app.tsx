@@ -11,6 +11,7 @@ import {
 import { Button } from '@ui-sdk/react/button'
 import {
   Blocks,
+  House,
   Inbox as Inboxes,
   PanelLeftClose,
   PanelLeftOpen,
@@ -33,6 +34,8 @@ import { DomainIcon } from '../ui/domain-icon'
 import { folders, groupByDomain, loadSession } from '../ui/data'
 import { AppIcon } from '../ui/app-icon'
 import { refreshPlaces, usePlaces } from '../ui/app-places'
+import { refreshWidgets } from '../ui/app-widgets'
+import { Floats } from '../ui/app-floats'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
@@ -209,11 +212,14 @@ function useGlobalShortcuts(startCompose: () => void, scope?: string) {
 function Splash() {
   // From the router, so the server's page and the browser's say the same.
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const what = path.startsWith('/settings')
-    ? 'settings'
-    : path.startsWith('/apps')
-      ? 'your apps'
-      : 'your inbox'
+  const what =
+    path === '/home'
+      ? 'Home'
+      : path.startsWith('/settings')
+        ? 'settings'
+        : path.startsWith('/apps')
+          ? 'your apps'
+          : 'your inbox'
   return (
     <main className="splash" aria-busy="true">
       <LogoMark size={44} />
@@ -230,7 +236,9 @@ function useCountSync(apps: boolean) {
       if (Date.now() - last < 1500) return
       last = Date.now()
       api<Counts>('counts').then(setCounts, () => {})
-      if (apps) void refreshPlaces()
+      if (!apps) return
+      void refreshPlaces()
+      refreshWidgets()
     }
     fetchCounts()
     return router.subscribe('onResolved', fetchCounts)
@@ -358,9 +366,11 @@ function Shell() {
     (sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar') +
     ` (${[sidebarKey].flat().join(' then ')})`
   const counts = useCounts()
-  const { sidebar: pinned } = usePlaces()
+  const { sidebar: pinned, home } = usePlaces()
   const conversation = useOpenConversation()
   const path = useRouterState({ select: (s) => s.location.pathname })
+  // Home is there once someone put something on it.
+  const hasHome = session.apps && (home.length > 0 || path === '/home')
   const scope = useRouterState({
     select: (s) => (s.location.search as { in?: string }).in,
   })
@@ -432,6 +442,12 @@ function Shell() {
         {/* Only the middle scrolls; the logo, Compose and the account stay in place. */}
         <div className="sidebarScroll">
           <nav aria-label="Folders" className="folderNav">
+            {hasHome && (
+              <Link to="/home" className="navItem" title="Home">
+                <House size={19} />
+                <span>Home</span>
+              </Link>
+            )}
             {folders.map(({ key, name, Icon }) => (
               <Link
                 key={key}
@@ -585,6 +601,14 @@ function Shell() {
         <Outlet />
       </div>
       <nav aria-label="Mailboxes" className="tabbar">
+        {hasHome && (
+          <Link to="/home" className="tab">
+            <span className="tabIcon">
+              <House size={21} />
+            </span>
+            <span>Home</span>
+          </Link>
+        )}
         {folders
           .filter(
             (f) =>
@@ -633,6 +657,7 @@ function Shell() {
       <Button className="fab" aria-label="Compose" onClick={startCompose}>
         <Pencil size={22} />
       </Button>
+      {session.apps && !composing && <Floats reading={reading} />}
       <ComposeDock session={session} />
       {clientEdition.Overlay && (
         <clientEdition.Overlay conversation={conversation} />

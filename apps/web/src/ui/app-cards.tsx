@@ -8,8 +8,11 @@ import {
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
 import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Input } from '@ui-sdk/react/input'
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Copy,
   Download,
@@ -17,11 +20,12 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type {
   AppHome,
   Card,
   CardAction,
+  CardItem,
   CardTable,
   Note,
   Outcome,
@@ -205,18 +209,7 @@ function TableView({
                       data-main={c === open || undefined}
                     >
                       {link && c === open && r.cells[c.key] ? (
-                        <Link
-                          to="/mail/$folder/$thread"
-                          params={{
-                            folder: FOLDERS.includes(link.folder)
-                              ? link.folder
-                              : 'inbox',
-                            thread: link.threadId,
-                          }}
-                          className="link"
-                        >
-                          {r.cells[c.key]}
-                        </Link>
+                        <MessageLink link={link}>{r.cells[c.key]}</MessageLink>
                       ) : (
                         readable(r.cells[c.key] ?? '')
                       )}
@@ -254,13 +247,222 @@ function TableView({
   )
 }
 
+function MessageLink({
+  link,
+  children,
+}: {
+  link: AppHome['links'][string]
+  children: string
+}) {
+  return (
+    <Link
+      to="/mail/$folder/$thread"
+      params={{
+        folder: FOLDERS.includes(link.folder) ? link.folder : 'inbox',
+        thread: link.threadId,
+      }}
+      className="link"
+    >
+      {children}
+    </Link>
+  )
+}
+
+function ListItem({
+  item,
+  links,
+  onRun,
+}: {
+  item: CardItem
+  links?: AppHome['links']
+  onRun?: RunAction
+}) {
+  const id = useId()
+  const link = item.messageId ? links?.[item.messageId] : undefined
+  const { check } = item
+  // Ticked at once; what the app answers settles it.
+  const [ticking, setTicking] = useState<boolean | null>(null)
+  const done = ticking ?? check?.done
+  // The end of the line is the button's; the tag then starts the detail.
+  const acts = !!onRun && !!item.actions?.length
+  const tag = item.tag && (
+    <span className="appTag" data-tone={item.tag.tone}>
+      {readable(item.tag.label)}
+    </span>
+  )
+  return (
+    <li data-done={done || undefined}>
+      {check && (
+        <Checkbox
+          checked={done}
+          disabled={!onRun || ticking !== null}
+          aria-labelledby={id}
+          onCheckedChange={(on) => {
+            setTicking(on === true)
+            void onRun?.({
+              label: item.title,
+              command: check.command,
+              args: check.args,
+            }).finally(() => setTicking(null))
+          }}
+        >
+          <CheckboxIndicator aria-hidden="true">
+            <Check size={13} strokeWidth={3} />
+          </CheckboxIndicator>
+        </Checkbox>
+      )}
+      <div className="appListMain">
+        <span className="appListTitle" id={id}>
+          {link ? (
+            <MessageLink link={link}>{item.title}</MessageLink>
+          ) : (
+            readable(item.title)
+          )}
+        </span>
+        {(item.detail || (tag && acts)) && (
+          <small>
+            {acts && tag}
+            {readable(item.detail ?? '')}
+          </small>
+        )}
+      </div>
+      {!acts && tag}
+      {onRun &&
+        item.actions?.map((a) => (
+          <ActionButton
+            key={a.label}
+            action={a}
+            about={item.title}
+            onRun={onRun}
+          />
+        ))}
+    </li>
+  )
+}
+
+function ListView({
+  list,
+  label,
+  most,
+  links,
+  onRun,
+}: {
+  list: NonNullable<Card['list']>
+  label: string
+  /** How many lines show before “Show all”. */
+  most: number
+  links?: AppHome['links']
+  onRun?: RunAction
+}) {
+  const [all, setAll] = useState(false)
+  if (!list.items.length)
+    return list.empty ? <p className="hint">{list.empty}</p> : null
+  const items = all ? list.items : list.items.slice(0, most)
+  return (
+    <>
+      <ul className="appLines" aria-label={label}>
+        {items.map((item, i) => (
+          <ListItem
+            // Its own id when it has one, so ticking a line doesn't tick its neighbor.
+            key={JSON.stringify(item.check?.args?.id ?? item.messageId ?? i)}
+            item={item}
+            links={links}
+            onRun={onRun}
+          />
+        ))}
+      </ul>
+      {list.items.length > items.length && (
+        <div>
+          <Button className="ghost small" onClick={() => setAll(true)}>
+            Show all {list.items.length}
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** One measure over time. The newest bar is the one that's still growing. */
+function Bars({
+  bars,
+  label,
+}: {
+  bars: NonNullable<Card['bars']>
+  label: string
+}) {
+  const most = Math.max(...bars.map((b) => b.value), 0)
+  if (!bars.length) return null
+  return (
+    <ul className="appBars" aria-label={label}>
+      {bars.map((b, i) => (
+        <li key={b.label + i} data-now={i === bars.length - 1 || undefined}>
+          <span className="appBarValue">
+            {b.text ?? b.value.toLocaleString()}
+          </span>
+          <span className="appBarTrack" aria-hidden="true">
+            <span
+              style={{ height: most ? `${(b.value / most) * 100}%` : 0 }}
+              data-zero={!b.value || undefined}
+            />
+          </span>
+          <span className="appBarLabel">{b.label}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Ask({
+  ask,
+  onRun,
+}: {
+  ask: NonNullable<Card['ask']>
+  onRun: RunAction
+}) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      className="appAsk"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const typed = text.trim()
+        if (!typed || busy) return
+        setBusy(true)
+        // Free for the next one right away.
+        setText('')
+        await onRun({
+          label: ask.label,
+          command: ask.command,
+          args: { ...ask.args, text: typed },
+        }).finally(() => setBusy(false))
+      }}
+    >
+      <Input
+        aria-label={ask.label}
+        placeholder={ask.placeholder}
+        value={text}
+        onValueChange={setText}
+        maxLength={1000}
+        autoComplete="off"
+      />
+      <Button type="submit" className="small" disabled={!text.trim() || busy}>
+        {ask.button ?? 'Add'}
+      </Button>
+    </form>
+  )
+}
+
 /** Everything in a card below its title, in a message or on an app's page. */
 export function CardParts({
   card,
   links,
+  most = 20,
   onRun,
 }: {
   card: Card
+  /** How many lines of a list show at first. */
+  most?: number
   links?: AppHome['links']
   onRun?: RunAction
 }) {
@@ -288,6 +490,17 @@ export function CardParts({
           ))}
         </dl>
       )}
+      {!!card.bars?.length && <Bars bars={card.bars} label={card.title} />}
+      {card.list && (
+        <ListView
+          list={card.list}
+          label={card.title}
+          most={most}
+          links={links}
+          onRun={onRun}
+        />
+      )}
+      {card.ask && onRun && <Ask ask={card.ask} onRun={onRun} />}
       {card.table && (
         <TableView
           table={card.table}
