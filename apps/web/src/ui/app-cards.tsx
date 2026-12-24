@@ -191,12 +191,19 @@ function TableView({
               // The longest cell reads best as the link to the message.
               const open =
                 table.columns.find((c) =>
-                  ['subject', 'question', 'description', 'latest'].includes(c.key),
+                  ['subject', 'question', 'description', 'latest'].includes(
+                    c.key,
+                  ),
                 ) ?? first
               return (
                 <tr key={(r.messageId ?? '') + i}>
                   {table.columns.map((c) => (
-                    <td key={c.key} data-align={c.align} data-label={c.label} data-main={c === open || undefined}>
+                    <td
+                      key={c.key}
+                      data-align={c.align}
+                      data-label={c.label}
+                      data-main={c === open || undefined}
+                    >
                       {link && c === open && r.cells[c.key] ? (
                         <Link
                           to="/mail/$folder/$thread"
@@ -307,7 +314,15 @@ export function CardParts({
   )
 }
 
-export function CardView({ card, onRun }: { card: Card; onRun?: RunAction }) {
+export function CardView({
+  card,
+  links,
+  onRun,
+}: {
+  card: Card
+  links?: AppHome['links']
+  onRun?: RunAction
+}) {
   const Icon = TONE_ICON[card.tone ?? 'info']
   return (
     <div className="appCard" data-tone={card.tone ?? 'info'}>
@@ -315,7 +330,7 @@ export function CardView({ card, onRun }: { card: Card; onRun?: RunAction }) {
         <Icon size={16} aria-hidden="true" />
         <b>{readable(card.title)}</b>
       </div>
-      <CardParts card={card} onRun={onRun} />
+      <CardParts card={card} links={links} onRun={onRun} />
     </div>
   )
 }
@@ -390,22 +405,31 @@ export const STATUS_TEXT: Record<Outcome['status'], string> = {
   undone: 'Undone',
 }
 
-export function OutcomeList({ outcomes }: { outcomes: Outcome[] }) {
+/** `plain` is for trying an app: each line already says “Would …”. */
+export function OutcomeList({
+  outcomes,
+  plain,
+}: {
+  outcomes: Outcome[]
+  plain?: boolean
+}) {
   if (!outcomes.length) return <p className="hint">No changes.</p>
   return (
     <ul className="outcomes">
       {outcomes.map((o, i) => (
         <li key={i} data-status={o.status}>
-          <span
-            className="status"
-            data-state={
-              o.status === 'blocked' || o.status === 'failed'
-                ? 'action'
-                : 'ready'
-            }
-          >
-            {STATUS_TEXT[o.status]}
-          </span>
+          {!(plain && o.status === 'dry-run') && (
+            <span
+              className="status"
+              data-state={
+                o.status === 'blocked' || o.status === 'failed'
+                  ? 'action'
+                  : 'ready'
+              }
+            >
+              {STATUS_TEXT[o.status]}
+            </span>
+          )}
           <span>{o.detail}</span>
         </li>
       ))}

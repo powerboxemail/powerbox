@@ -10,6 +10,7 @@ import {
   type Mode,
   type Permission,
   type SettingField,
+  type Tone,
 } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
 import { open, seal } from '../vault'
@@ -36,6 +37,8 @@ export type AppRow = {
   last_error: string | null
   last_error_at: number | null
   failures: number
+  badge: number
+  badge_tone: Tone | null
   created_at: number
   updated_at: number
 }

@@ -33,6 +33,7 @@ const card = z.object({
   title: text(200),
   body: text(4000).optional(),
   tone: tone.optional(),
+  quiet: z.boolean().optional(),
   fields: z.array(z.object({ label: text(120), value: text(1000) })).max(50).optional(),
   copy: text(200).optional(),
   stats: z.array(z.object({ label: text(60), value: text(60), hint: text(120).optional() })).max(6).optional(),
@@ -80,6 +81,7 @@ export const effectSchema = z.discriminatedUnion('type', [
     address: z.email().max(254).toLowerCase().optional(),
   }),
   z.object({ type: z.literal('warn'), message: text(500).min(1) }),
+  z.object({ type: z.literal('badge'), count: z.number().int().min(0).max(100_000), tone: tone.optional() }),
   z.object({ type: z.literal('card'), card }),
   z.object({ type: z.literal('review') }),
   z.object({ type: z.literal('store'), key: text(200).min(1), value: z.unknown(), ttl: z.number().positive().optional() }),
@@ -90,7 +92,7 @@ export const effectSchema = z.discriminatedUnion('type', [
  * What an app may do about mail from before it was installed. Nothing that
  * reaches a person: old mail shouldn't set off replies or alerts.
  */
-const PAST = ['label', 'unlabel', 'annotate', 'unannotate', 'star', 'read', 'move', 'store', 'forget']
+const PAST = ['label', 'unlabel', 'annotate', 'unannotate', 'star', 'read', 'move', 'store', 'forget', 'badge']
 
 const PERMISSION: Partial<Record<Effect['type'], Permission>> = {
   label: 'mail.organize',
@@ -298,6 +300,7 @@ export async function applyEffects(
   // the rest. An effect you don't allow isn't a failure.
   let group = 0
   let storing = false
+  let remembered = false
   for (const raw of effects.slice(0, 100)) {
     const parsed = effectSchema.safeParse(raw)
     if (!parsed.success) {
@@ -316,10 +319,17 @@ export async function applyEffects(
         await rt.enqueue({ type: 'mail.review', messageId: event.mail.id, appId: spec.id })
       continue
     }
+    if (effect.type === 'badge') {
+      // Drawing the app's page changes nothing else, but it may correct the count.
+      if (!spec.preview && spec.mode !== 'dry-run')
+        await rt.db.run('UPDATE apps SET badge=?, badge_tone=? WHERE id=?', effect.count, effect.tone ?? null, spec.id)
+      continue
+    }
     if (effect.type === 'store' || effect.type === 'forget') {
       if (dryRun || !has(spec, 'storage')) continue
       storing = true
       if (outcomes.slice(group).some((o) => o.status === 'failed')) continue
+      remembered = true
       try {
         if (effect.type === 'store') await putValue(rt.db, spec.id, effect.key, effect.value, effect.ttl)
         else await rt.db.run('DELETE FROM app_storage WHERE app_id=? AND key=?', spec.id, effect.key)
@@ -370,6 +380,8 @@ export async function applyEffects(
       })
     }
   }
+  // What it shows beside messages comes from what it keeps.
+  if (remembered) await rt.db.run('DELETE FROM app_panel_cache WHERE app_id=?', spec.id)
   if (record)
     for (const o of outcomes)
       if (o.recorded)
@@ -401,7 +413,7 @@ async function applyOne(
   rt: AppsRuntime,
   spec: AppSpec,
   event: { type: EventName; mail?: MailEvent | null },
-  effect: Exclude<Effect, { type: 'card' | 'warn' | 'review' | 'store' | 'forget' }>,
+  effect: Exclude<Effect, { type: 'card' | 'warn' | 'review' | 'store' | 'forget' | 'badge' }>,
   dryRun: boolean,
   initialFolder?: string,
 ): Promise<Outcome> {

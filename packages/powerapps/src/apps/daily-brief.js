@@ -154,6 +154,7 @@ function deliver(b, pb) {
       },
     ),
     pb.after.put('brief', b),
+    pb.badge(count),
     pb.after.put('sent-day', b.date),
   ]
 }
@@ -193,6 +194,8 @@ export default {
     ]
     const rows = (/** @type {Line[]} */ list) => list.map((l) => ({ cells: { from: l.from, why: l.why, due: l.due ?? '' }, messageId: l.messageId }))
     return [
+      // You’re reading it now.
+      pb.badge(0),
       pb.card({ title: `Needs you, ${brief.date}`, body: brief.headline, tone: brief.needsYou.length ? 'warning' : 'success', table: { columns, rows: rows(brief.needsYou), empty: 'Nothing.' }, actions }),
       ...(brief.toKnow.length ? [pb.card({ title: 'Good to know', table: { columns, rows: rows(brief.toKnow) } })] : []),
     ]

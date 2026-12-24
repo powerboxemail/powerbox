@@ -431,6 +431,7 @@ export default {
       return pb.card({
         title: known === 'safe' ? 'You trust this sender' : 'You blocked this sender',
         tone: known === 'safe' ? 'success' : 'danger',
+        quiet: known === 'safe',
       })
     const { score, reasons } = assess(mail, pb.settings)
     // The AI review ran on arrival; its label says what came of it.
@@ -442,6 +443,7 @@ export default {
     return pb.card({
       title: scam ? 'This looks like a scam' : flagged ? 'Be careful with this message' : 'No warning signs found',
       tone: scam ? 'danger' : flagged ? 'warning' : 'success',
+      quiet: !scam && !flagged,
       body: (flagged || scam) ? reasons.join('\n') || undefined : undefined,
       fields: [
         {

@@ -134,17 +134,49 @@ const install = async () => {
   const { templates } = (await (await mf.dispatchFetch(B + '/api/apps', { headers: { cookie } })).json()) as { templates: { id: string; permissions: string[] }[] }
   for (const t of templates) await post('app/install', { template: t.id, mode: 'autopilot', granted: t.permissions, settings: settings[t.id] ?? {} })
   await post('app/source', { id: 'business-autoreply', kind: 'text', title: 'Shop handbook', text: KNOWLEDGE })
+  // As someone who has settled in would have it.
+  for (const id of ['daily-brief', 'follow-up', 'receipts']) await post('app/places', { id, place: 'sidebar', shown: true })
 }
 const deliver = async (m: Mail) => {
   const query = new URLSearchParams({ from: m.from, to: m.to ?? SHOP })
   const res = await mf.dispatchFetch(B + '/cdn-cgi/local/email?' + query, { method: 'POST', body: mime(m, Date.now()) })
   if (!res.ok) throw new Error(m.id + ': ' + (await res.text()))
 }
+// Earlier mail with a few people, so People has something to say.
+const HISTORY = [
+  { from: 'jonas@fjordcoffee.example', name: 'Jonas Berg', subject: 'A label for our winter roast', text: 'Hi Maya,\n\nMira at Northloop sent me your way. Attached is the brief for our winter roast label.\n\nJonas', days: 97 },
+  { from: 'jonas@fjordcoffee.example', name: 'Jonas Berg', subject: 'Paper samples arrived', text: 'The samples are here and the team likes the uncoated one best.\n\nJonas', days: 61 },
+  { from: 'jonas@fjordcoffee.example', name: 'Jonas Berg', subject: 'Signed quote', text: 'The quote is signed. Looking forward to the first proofs.\n\nJonas', days: 24 },
+  { from: 'mira@northloop.example', name: 'Mira Chen', subject: 'Photos from the opening', text: 'Here are the photos I promised. You look great in all of them.\n\nMira', days: 40 },
+]
 const mail = [...MAIL, ...HARD].filter((m) => !m.sent)
 // Some mail is older than the apps, for “Run on mail you already have”.
 const old = mail.filter((m) => ['paper-inv', 'cloud', 'refund-in', 'jonas', 'specimen', 'dinner', 'german'].includes(m.id))
+for (const [i, h] of HISTORY.entries()) await deliver({ ...h, id: 'history-' + i, to: OWNER, expect: {} })
 for (const m of old) await deliver(m)
-if (!process.env.EMPTY) await install()
+const db = await mf.getD1Database('DB', 'powerbox')
+const DAY = 86_400_000
+for (const h of HISTORY) await db.prepare('UPDATE messages SET created_at=?, unread=0 WHERE subject=?').bind(Date.now() - h.days * DAY, h.subject).run()
+// Two questions Maya sent that nobody has answered; the first is overdue.
+const ask = async (to: string, subject: string, text: string) => {
+  const { data: draft } = await post<{ id: string; version: number }>('draft/new', { from: OWNER, to, subject })
+  await post('draft', { ...draft, from: OWNER, to, cc: '', bcc: '', subject, html: `<p>${text}</p>` })
+  await post('send', { id: draft.id, force: true })
+}
 console.log(`${B}/__signin`)
+if (!process.env.EMPTY) {
+  await install()
+  await ask('ingrid@holmaccounting.example', 'Which VAT rate for the workshop tickets?', 'Hi Ingrid, which VAT rate applies to the workshop tickets we sell in January? I need it to finish the invoices.')
+  await ask('jonas@fjordcoffee.example', 'Proof for the 1 kg bags', 'Hi Jonas, here is the proof for the 1 kg bags. Can you approve it, or tell me what to change?')
+  for (let i = 0; i < 60; i++) {
+    const { results } = await db.prepare("SELECT key FROM app_storage WHERE app_id='follow-up' AND key LIKE 'wait:%'").all()
+    if (results.length > 1) break
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  await db.prepare("UPDATE app_storage SET value=json_set(value,'$.reminded',json('true'),'$.sent',?) WHERE app_id='follow-up' AND value LIKE '%VAT rate%'").bind(Date.now() - 6 * DAY).run()
+  await db.prepare("UPDATE apps SET badge=1, badge_tone='warning' WHERE id='follow-up'").run()
+  // The ledger covers the older mail too.
+  await post('app/past', { id: 'receipts', days: 3650 })
+}
 if (!process.env.FEW) for (const m of mail.filter((m) => !old.includes(m))) await deliver(m)
 console.log('all mail delivered')

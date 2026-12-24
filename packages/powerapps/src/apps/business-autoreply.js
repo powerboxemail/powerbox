@@ -334,6 +334,7 @@ export default {
     if (!topic && !hits.length)
       return pb.card({
         title: 'No matching knowledge',
+        quiet: true,
         body: pb.settings.about
           ? 'Replies to this use your business description. Add your website or documents under Knowledge for fuller answers.'
           : 'Add your website or documents under Knowledge so replies can answer this.',
@@ -342,6 +343,7 @@ export default {
     return pb.card({
       title: topic ? `Mentions “${topic}”` : 'Related to what you’ve taught it',
       tone: topic ? 'warning' : 'info',
+      quiet: !topic,
       fields: hits.map((h) => ({ label: h.source, value: h.text.slice(0, 160) + (h.text.length > 160 ? '…' : '') })),
     })
   },

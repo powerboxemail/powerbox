@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Spots receipts and invoices, reads the vendor, amount and dates from the message or its PDF, and keeps a ledger you can export as CSV. Reminds you before an invoice is due and sends a monthly summary.',
   icon: 'receipt',
-  version: '2.0.0',
+  version: '2.1.0',
   events: ['mail.received', 'schedule', 'command', 'panel', 'home'],
   schedule: { every: 60 },
   past: true,
@@ -204,15 +204,27 @@ export const csv = (items) =>
     .join('\n') + '\n'
 
 /**
+ * How many invoices are still to pay, for the sidebar.
+ * @param {Item[]} items @param {Pb} pb
+ */
+function toPay(items, pb) {
+  const owed = items.filter((r) => r.paid === false)
+  const { date } = pb.local()
+  return pb.badge(owed.length, owed.some((r) => r.due && r.due < date) ? 'danger' : undefined)
+}
+
+/**
  * Adds an item, or updates the one it belongs to.
  * @param {Item} item @param {Pb} pb
  */
 async function record(item, pb) {
-  const twin = sameAs(item, await ledger(pb))
-  if (!twin) return { effects: [pb.after.put('r:' + item.messageId, item)], twin: null }
+  const items = await ledger(pb)
+  const twin = sameAs(item, items)
   // The receipt for an invoice settles it; nothing is counted twice.
-  const settled = twin.paid === false && item.paid
-  return { effects: settled ? [pb.after.put('r:' + twin.messageId, { ...twin, paid: true, due: null })] : [], twin }
+  const next = !twin ? item : twin.paid === false && item.paid ? { ...twin, paid: true, due: null } : null
+  if (!next) return { effects: [], twin }
+  const all = [...items.filter((r) => r.messageId !== next.messageId), next]
+  return { effects: [pb.after.put('r:' + next.messageId, next), toPay(all, pb)], twin }
 }
 
 export default {
@@ -233,8 +245,9 @@ export default {
   async onSchedule(pb) {
     const now = pb.local()
     if (now.hour < 8) return []
-    const effects = []
     const items = await ledger(pb)
+    // An invoice can become overdue without any mail.
+    const effects = [toPay(items, pb)]
     const ahead = Number(pb.settings.remind ?? 3)
     if (ahead)
       for (const item of items) {
@@ -289,7 +302,7 @@ export default {
       if (!item) return []
       if (command.id === 'paid') await pb.storage.put(key, { ...item, paid: true, due: null })
       else await pb.storage.delete(key)
-      return []
+      return toPay(await ledger(pb), pb)
     }
     if (command.id !== 'export') return []
     const items = await ledger(pb)
@@ -306,7 +319,7 @@ export default {
     const { month, date: today } = pb.local()
     const now = items.filter((r) => r.date.startsWith(month))
     const owed = items.filter((r) => r.paid === false)
-    return pb.card({
+    return [toPay(items, pb), pb.card({
       title: 'Ledger',
       stats: [
         { label: 'This month', value: totals(now) || '0.00', hint: `${now.length} ${now.length === 1 ? 'entry' : 'entries'}` },
@@ -336,17 +349,18 @@ export default {
         })),
         empty: 'Receipts and invoices appear here as they arrive.',
       },
-      actions: items.length ? [{ label: 'Export as CSV', command: 'export' }] : undefined,
-    })
+      actions: [{ label: 'Export as CSV', command: 'export' }],
+    })]
   },
 
   /** @param {MailEvent} mail @param {Pb} pb */
   async onPanel(mail, pb) {
     const item = /** @type {Item | null} */ (await pb.storage.get('r:' + mail.id))
     if (!item) return []
+    const late = item.paid === false && !!item.due && item.due < pb.local().date
     return pb.card({
-      title: money(item.amount, item.currency) + (item.paid === false ? ' to pay' : ''),
-      tone: item.check ? 'warning' : 'info',
+      title: money(item.amount, item.currency) + (item.paid === false ? (late ? ' overdue' : ' to pay') : item.kind === 'refund' ? ' refunded' : ' paid'),
+      tone: late ? 'danger' : item.check ? 'warning' : item.paid === false ? 'info' : 'success',
       body: item.check ? item.check + ', so check it.' : undefined,
       fields: [
         { label: 'Vendor', value: item.vendor },
@@ -354,6 +368,7 @@ export default {
         ...(item.due ? [{ label: 'Due', value: item.due }] : []),
         ...(item.number ? [{ label: 'Number', value: item.number }] : []),
       ],
+      actions: item.paid === false ? [{ label: 'Mark as paid', command: 'paid', args: { id: mail.id } }] : undefined,
     })
   },
 }

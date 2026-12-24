@@ -301,6 +301,11 @@ export type Effect =
       address?: string
     }
   | { type: 'warn'; message: string }
+  /**
+   * The number beside the app's name in the sidebar, like how many invoices
+   * are still to pay. 0 takes it away.
+   */
+  | { type: 'badge'; count: number; tone?: Tone }
   | { type: 'card'; card: Card }
   /** Runs `onReview` on this message once it's delivered, without the gate's time limit. */
   | { type: 'review' }
@@ -338,6 +343,11 @@ export type Card = {
   title: string
   body?: string
   tone?: Tone
+  /**
+   * Nothing here needs attention. Beside a message, powerbox folds the card
+   * to one line below the others.
+   */
+  quiet?: boolean
   fields?: { label: string; value: string }[]
   /** Text worth copying, like a code: the card gets a Copy button. */
   copy?: string

@@ -1,12 +1,5 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import {
   Progress,
@@ -20,18 +13,16 @@ import {
   eventText,
   type AppDetail,
   type AppHome,
-  type Card,
   type CardAction,
-  type Outcome,
   type PendingWork,
 } from '../apps-model'
 import { api } from '../mail-api'
-import { CardParts, CardView, OutcomeList, readable } from './app-cards'
+import { CardParts, readable } from './app-cards'
+import { refreshPlaces } from './app-places'
+import { useAppRun } from './app-run'
 import { StringSelect } from './apps'
 import { ago } from './data'
 import { toast } from './toast'
-
-type Result = { cards: Card[]; outcomes: Outcome[]; error: string | null }
 
 /**
  * An app's own page: what it keeps, and buttons that run its commands. It
@@ -39,13 +30,13 @@ type Result = { cards: Card[]; outcomes: Outcome[]; error: string | null }
  */
 export function AppHomeCards({ app }: { app: AppDetail }) {
   const [home, setHome] = useState<AppHome | null>(null)
-  const [result, setResult] = useState<(Result & { title: string }) | null>(null)
   const shows = app.events.includes('home') && app.mode !== 'off'
   const load = useCallback(
     () =>
-      api<AppHome>('app/home?' + new URLSearchParams({ id: app.id })).then(setHome, (e) =>
-        setHome({ cards: [], links: {}, error: (e as Error).message }),
-      ),
+      api<AppHome>('app/home?' + new URLSearchParams({ id: app.id }))
+        .then(setHome, (e) => setHome({ cards: [], links: {}, error: (e as Error).message }))
+        // Drawing the page can change the number in the sidebar.
+        .then(refreshPlaces),
     [app.id],
   )
   useEffect(() => {
@@ -53,20 +44,10 @@ export function AppHomeCards({ app }: { app: AppDetail }) {
     // New settings or permissions can change what it shows.
   }, [shows, load, app.mode, app.settings, app.granted, app.pastRun?.state])
   const global = app.commands.filter((c) => c.context === 'global')
+  const { run: start, dialog } = useAppRun()
   const run = async (title: string, command: string, args?: CardAction['args']) => {
-    try {
-      const r = await api<Result>('app/command', { id: app.id, command, args })
-      const failed = r.error ?? r.outcomes.find((o) => o.status === 'failed' || o.status === 'blocked')?.detail
-      const [card] = r.cards
-      if (failed) toast(failed, { type: 'error' })
-      // A plain “done” is a toast; anything to read or save is a dialog.
-      else if (r.cards.length === 1 && !card.table && !card.fields && !card.download && !card.body) toast(card.title, { type: 'success' })
-      else if (r.cards.length) setResult({ title, ...r })
-      else if (!args) toast(r.outcomes.length ? 'Done' : 'Nothing to do', { type: 'success' })
-      if (shows) await load()
-    } catch (e) {
-      toast((e as Error).message, { type: 'error' })
-    }
+    await start(app.id, title, command, { args })
+    if (shows) await load()
   }
   const inCards = new Set(home?.cards.flatMap((c) => c.actions?.map((a) => a.command) ?? []))
   const rest = global.filter((c) => !inCards.has(c.id))
@@ -96,9 +77,6 @@ export function AppHomeCards({ app }: { app: AppDetail }) {
           <CardParts card={card} links={home.links} onRun={(a) => run(a.label, a.command, a.args)} />
         </section>
       ))}
-      {shows && home && app.mode === 'dry-run' && (
-        <p className="hint appHomeNote">In Test only it saves nothing, so this stays empty until you turn it on.</p>
-      )}
       {rest.length > 0 && (!shows || home) && (
         <section className="card">
           <h2>Commands</h2>
@@ -107,24 +85,9 @@ export function AppHomeCards({ app }: { app: AppDetail }) {
               <Command key={c.id} label={c.label} onRun={() => run(c.label, c.id)} />
             ))}
           </div>
-          {app.commands.some((c) => c.context === 'message') && (
-            <p className="hint">Commands for one message are on each message, under the apps button.</p>
-          )}
         </section>
       )}
-      <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
-        <DialogBackdrop className="backdrop" />
-        <DialogContent className="dialog">
-          <DialogTitle>{result?.title}</DialogTitle>
-          {result?.cards.map((c, i) => (
-            <CardView key={i} card={c} />
-          ))}
-          {!!result?.outcomes.length && <OutcomeList outcomes={result.outcomes} />}
-          <div className="dialogActions">
-            <DialogClose className="primary">Done</DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {dialog}
     </>
   )
 }

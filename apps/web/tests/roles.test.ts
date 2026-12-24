@@ -35,6 +35,8 @@ test('everyone in a workspace can read, sort, write and send mail, and use apps'
     ['GET', '/api/apps'],
     ['POST', '/api/app/command'],
     ['POST', '/api/app/undo'],
+    ['GET', '/api/app/places'],
+    ['POST', '/api/app/places'],
   ])
     assert.doesNotThrow(() => checkRole(member, request(method, path)), method + ' ' + path)
 })

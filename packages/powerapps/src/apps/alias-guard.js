@@ -132,6 +132,7 @@ export default {
     return pb.card({
       title: 'Alias of ' + known.owner,
       tone: known.allowed.includes(domainOf(mail.from.address)) ? 'success' : 'warning',
+      quiet: known.allowed.includes(domainOf(mail.from.address)),
       fields: [
         { label: 'Messages', value: String(known.count) },
         { label: 'First seen', value: new Date(known.first).toDateString() },

@@ -10,6 +10,7 @@ import { allTemplates, permissionList } from './extensions'
 import { homeCards, panelCards, runCommand } from './dispatch'
 import { checkUrl, knowledgeKey, MAX_FILE_BYTES, removeSource, type SourceRow } from './knowledge'
 import { countPast, lastPast, startPast, stopPast } from './past'
+import { PLACES, placesFor, setPlace } from './places'
 import { NEEDS_PAID, type AppsRuntime } from './runner'
 import {
   appRow,
@@ -167,7 +168,7 @@ async function saveVersion(rt: AppsRuntime, row: { id: string; version: number }
 async function removeApp(rt: AppsRuntime, id: string) {
   const { db, env } = rt
   for (const s of await db.all<SourceRow>('SELECT * FROM app_sources WHERE app_id=?', id)) await removeSource(env, db, s)
-  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past'])
+  for (const table of ['app_storage', 'app_memory', 'app_versions', 'app_activity', 'app_runs', 'app_usage', 'app_drafts', 'app_panel_cache', 'app_notifications', 'app_work', 'app_past', 'app_places'])
     await db.run(`DELETE FROM ${table} WHERE app_id=?`, id)
   await db.run('DELETE FROM message_notes WHERE app_id=?', id)
   await db.run('DELETE FROM apps WHERE id=?', id)
@@ -556,6 +557,9 @@ export async function appsApi(
       z.object({
         id: appId.optional(),
         code: z.string().max(MAX_CODE).optional(),
+        /** A built-in app that isn't installed yet, with the setup being chosen. */
+        template: appId.optional(),
+        granted: permissions.optional(),
         settings: settingsInput.optional(),
         addresses: addressScope.optional(),
         limit: z.number().int().min(1).max(50).default(15),
@@ -580,6 +584,10 @@ export async function appsApi(
       // Show what the app would do in its own mode; Off and Dry run show Autopilot.
       const mode = installed.mode === 'draft' ? ('draft' as const) : ('autopilot' as const)
       spec = { ...installed, preview: true, mode, network: [] }
+    } else if (input.template) {
+      const t = template(input.template)
+      if (!t) throw new Problem(404, 'Unknown built-in app.')
+      spec = await previewSpec(rt, { code: t.code, manifest: t.manifest, settings: input.settings, addresses: input.addresses, granted: input.granted })
     } else throw new Problem(400, 'Choose an app or provide code to test.')
     return Response.json({ items: await replay(rt, spec, input.limit) })
   }
@@ -624,7 +632,16 @@ export async function appsApi(
     return Response.json({ queued: await retryWork(rt, id) })
   }
 
-  if (path === '/api/app/panel' && get) return Response.json({ items: await panelCards(rt, url.searchParams.get('message') || '') })
+  if (path === '/api/app/panel' && get) return Response.json({ items: await panelCards(rt, url.searchParams.get('message') || '', owner.email) })
+
+  // Each person arranges their own screens, so this isn't for admins only.
+  if (path === '/api/app/places' && get) return Response.json(await placesFor(db, owner.email))
+
+  if (path === '/api/app/places' && !get) {
+    const input = await body(z.object({ id: appId, place: z.enum(PLACES), shown: z.boolean() }))
+    await setPlace(db, owner.email, input.id, input.place, input.shown)
+    return Response.json(await placesFor(db, owner.email))
+  }
 
   if (path === '/api/app/commands' && get) {
     const rows = await db.all<AppRow>("SELECT * FROM apps WHERE mode<>'off' ORDER BY name")

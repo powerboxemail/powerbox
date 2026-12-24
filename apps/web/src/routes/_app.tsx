@@ -31,6 +31,8 @@ import type { Session } from '../model'
 import { Brand, LogoMark } from '../ui/brand'
 import { DomainIcon } from '../ui/domain-icon'
 import { folders, groupByDomain, loadSession } from '../ui/data'
+import { AppIcon } from '../ui/app-icon'
+import { refreshPlaces, usePlaces } from '../ui/app-places'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
@@ -220,7 +222,7 @@ function Splash() {
   )
 }
 
-function useCountSync() {
+function useCountSync(apps: boolean) {
   const router = useRouter()
   useEffect(() => {
     let last = 0
@@ -228,10 +230,11 @@ function useCountSync() {
       if (Date.now() - last < 1500) return
       last = Date.now()
       api<Counts>('counts').then(setCounts, () => {})
+      if (apps) void refreshPlaces()
     }
     fetchCounts()
     return router.subscribe('onResolved', fetchCounts)
-  }, [router])
+  }, [router, apps])
 }
 
 /** Gets ahead on what's likely next, once what's on screen has loaded. */
@@ -341,7 +344,7 @@ function useSidebar() {
 
 function Shell() {
   const { session } = Route.useRouteContext()
-  useCountSync()
+  useCountSync(session.apps)
   useLiveRefresh()
   useIdleWork()
   useUpdateCheck()
@@ -355,6 +358,7 @@ function Shell() {
     (sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar') +
     ` (${[sidebarKey].flat().join(' then ')})`
   const counts = useCounts()
+  const { sidebar: pinned } = usePlaces()
   const conversation = useOpenConversation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const scope = useRouterState({
@@ -447,6 +451,28 @@ function Shell() {
               </Link>
             ))}
           </nav>
+          {session.apps && pinned.length > 0 && (
+            <nav aria-label="Your apps" className="appNav">
+              <p className="navHeading">Your apps</p>
+              {pinned.map((a) => (
+                <Link
+                  key={a.id}
+                  to="/apps/$app"
+                  params={{ app: a.id }}
+                  className="navItem"
+                  title={a.name}
+                >
+                  <AppIcon app={a} size="small" />
+                  <span>{a.name}</span>
+                  {a.badge > 0 && (
+                    <em className="count soft" data-tone={a.tone ?? undefined}>
+                      {a.badge}
+                    </em>
+                  )}
+                </Link>
+              ))}
+            </nav>
+          )}
           <nav aria-label="Inboxes" className="inboxNav">
             <p className="navHeading">Inboxes</p>
             <Link
@@ -517,7 +543,15 @@ function Shell() {
         </div>
         <div className="sidebarFoot">
           {session.apps && (
-            <Link to="/apps" className="navItem" title="Apps">
+            <Link
+              to="/apps"
+              className="navItem"
+              title="Apps"
+              // One in the sidebar lights up its own item instead.
+              activeOptions={{
+                exact: pinned.some((a) => path === '/apps/' + a.id),
+              }}
+            >
               <Blocks size={19} />
               <span>Apps</span>
             </Link>
@@ -581,6 +615,14 @@ function Shell() {
             </Link>
           ))}
         {clientEdition.Tab && <clientEdition.Tab />}
+        {session.apps && (
+          <Link to="/apps" className="tab">
+            <span className="tabIcon">
+              <Blocks size={21} />
+            </span>
+            <span>Apps</span>
+          </Link>
+        )}
         <Link to="/settings" className="tab">
           <span className="tabIcon">
             <Settings2 size={21} />

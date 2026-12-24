@@ -59,6 +59,8 @@ import clientEdition from '#edition/client'
 import { LIST_PAGE_SIZE, type Mail } from '../model'
 import type { AppCommand, Card, Outcome } from '../apps-model'
 import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/app-cards'
+import { usePlaces } from '../ui/app-places'
+import { AppSide, useIsPhone, useWidth } from '../ui/app-side'
 import { inScope, MessageApps, MessageCommands } from '../ui/message-apps'
 import {
   attachmentsOf,
@@ -177,6 +179,13 @@ function Reader() {
       announcePresence(thread, 'idle')
     }
   }, [thread, isReplying])
+  // The message apps speak about: the one you last opened or clicked, or
+  // else the newest one that's open.
+  const [picked, setPicked] = useState<string | null>(null)
+  const split = useRef<HTMLDivElement>(null)
+  const width = useWidth(split)
+  const phone = useIsPhone()
+  const places = usePlaces()
   const [commands, setCommands] = useState<AppCommand[]>([])
   const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
   const [result, setResult] = useState<{
@@ -402,660 +411,710 @@ function Reader() {
   const allOpen = messages.every((m) => expanded.has(m.id))
   const inlineAfter =
     inline && messages.some((m) => m.id === inline.after) ? inline.after : null
+  const focus =
+    messages.find((m) => m.id === picked && expanded.has(m.id)) ??
+    messages.findLast((m) => expanded.has(m.id)) ??
+    latest
   // The first message that arrived out of sight, to jump to.
   const waiting = messages.filter((m) => arrivals.unmet.has(m.id))
   return (
-    <article className="reader" ref={arrivals.reader}>
-      <header className="readerBar">
-        <Button
-          aria-label="Back"
-          className="ghost icon backButton"
-          onClick={back}
-        >
-          <ArrowLeft size={20} />
-        </Button>
-        <div className="readerTools" role="toolbar" aria-label="Conversation">
-          {primaryValue && (
+    <div className="readerSplit" ref={split}>
+      <article className="reader" ref={arrivals.reader}>
+        <header className="readerBar">
+          <Button
+            aria-label="Back"
+            className="ghost icon backButton"
+            onClick={back}
+          >
+            <ArrowLeft size={20} />
+          </Button>
+          <div className="readerTools" role="toolbar" aria-label="Conversation">
+            {primaryValue && (
+              <Button
+                className="ghost icon"
+                aria-label={PRIMARY[primaryValue].label}
+                title={PRIMARY[primaryValue].label}
+                disabled={busy}
+                onClick={() => void perform(primaryValue, conversation)}
+              >
+                {PRIMARY[primaryValue].icon}
+              </Button>
+            )}
+            {where !== 'outbox' && (
+              <Button
+                className="ghost icon"
+                aria-label={
+                  where === 'trash' ? 'Delete forever' : 'Move to Trash'
+                }
+                title={where === 'trash' ? 'Delete forever' : 'Move to Trash'}
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    where === 'trash' ? 'delete' : 'trash',
+                    conversation,
+                  )
+                }
+              >
+                <Trash2 size={19} />
+              </Button>
+            )}
             <Button
               className="ghost icon"
-              aria-label={PRIMARY[primaryValue].label}
-              title={PRIMARY[primaryValue].label}
+              aria-label="Mark as unread"
+              title="Mark as unread"
               disabled={busy}
-              onClick={() => void perform(primaryValue, conversation)}
+              onClick={() => void perform('unread', conversation)}
             >
-              {PRIMARY[primaryValue].icon}
+              <MailIcon size={19} />
             </Button>
-          )}
-          {where !== 'outbox' && (
+            {['inbox', 'archive', 'snoozed'].includes(where) && (
+              <Menu
+                onAction={(value) => void perform(String(value), conversation)}
+              >
+                <MenuTrigger
+                  className="button ghost icon"
+                  aria-label="Snooze"
+                  title="Snooze"
+                  disabled={busy}
+                >
+                  <Clock size={19} />
+                </MenuTrigger>
+                <MenuContent className="menu" align="end">
+                  <MenuGroup>
+                    <MenuGroupLabel className="menuLabel">
+                      Snooze until
+                    </MenuGroupLabel>
+                    {snoozeChoices().map((c) => (
+                      <MenuItem key={c.label} value={'snooze:' + c.until}>
+                        <span className="menuText">{c.label}</span>
+                        <small className="menuHint">{whenLabel(c.until)}</small>
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
+                  <MenuSeparator />
+                  <MenuItem value="snooze:pick">
+                    <span className="menuText">Pick date & time…</span>
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            )}
             <Button
               className="ghost icon"
-              aria-label={
-                where === 'trash' ? 'Delete forever' : 'Move to Trash'
-              }
-              title={where === 'trash' ? 'Delete forever' : 'Move to Trash'}
+              aria-label={conversation.starred ? 'Remove star' : 'Star'}
+              aria-pressed={conversation.starred}
+              title={conversation.starred ? 'Remove star' : 'Star'}
               disabled={busy}
               onClick={() =>
                 void perform(
-                  where === 'trash' ? 'delete' : 'trash',
+                  conversation.starred ? 'unstar' : 'star',
                   conversation,
                 )
               }
             >
-              <Trash2 size={19} />
+              <Star
+                size={19}
+                fill={conversation.starred ? 'currentColor' : 'none'}
+              />
             </Button>
-          )}
-          <Button
-            className="ghost icon"
-            aria-label="Mark as unread"
-            title="Mark as unread"
-            disabled={busy}
-            onClick={() => void perform('unread', conversation)}
-          >
-            <MailIcon size={19} />
-          </Button>
-          {['inbox', 'archive', 'snoozed'].includes(where) && (
-            <Menu
-              onAction={(value) => void perform(String(value), conversation)}
-            >
-              <MenuTrigger
-                className="button ghost icon"
-                aria-label="Snooze"
-                title="Snooze"
-                disabled={busy}
+            {teachable.length > 0 && (
+              <Menu
+                onAction={async (value) => {
+                  const app = String(value)
+                  await api('app/source', {
+                    id: app,
+                    kind: 'thread',
+                    url: thread,
+                  })
+                  toast(
+                    'Added to ' +
+                      (teachable.find((t) => t.id === app)?.name ?? 'the app') +
+                      '’s knowledge',
+                    { type: 'success' },
+                  )
+                }}
               >
-                <Clock size={19} />
-              </MenuTrigger>
-              <MenuContent className="menu" align="end">
-                <MenuGroup>
-                  <MenuGroupLabel className="menuLabel">
-                    Snooze until
-                  </MenuGroupLabel>
-                  {snoozeChoices().map((c) => (
-                    <MenuItem key={c.label} value={'snooze:' + c.until}>
-                      <span className="menuText">{c.label}</span>
-                      <small className="menuHint">{whenLabel(c.until)}</small>
-                    </MenuItem>
-                  ))}
-                </MenuGroup>
-                <MenuSeparator />
-                <MenuItem value="snooze:pick">
-                  <span className="menuText">Pick date & time…</span>
-                </MenuItem>
-              </MenuContent>
-            </Menu>
-          )}
-          <Button
-            className="ghost icon"
-            aria-label={conversation.starred ? 'Remove star' : 'Star'}
-            aria-pressed={conversation.starred}
-            title={conversation.starred ? 'Remove star' : 'Star'}
-            disabled={busy}
-            onClick={() =>
-              void perform(
-                conversation.starred ? 'unstar' : 'star',
-                conversation,
-              )
-            }
-          >
-            <Star
-              size={19}
-              fill={conversation.starred ? 'currentColor' : 'none'}
-            />
-          </Button>
-          {teachable.length > 0 && (
-            <Menu
-              onAction={async (value) => {
-                const app = String(value)
-                await api('app/source', {
-                  id: app,
-                  kind: 'thread',
-                  url: thread,
-                })
-                toast(
-                  'Added to ' +
-                    (teachable.find((t) => t.id === app)?.name ?? 'the app') +
-                    '’s knowledge',
-                  { type: 'success' },
-                )
-              }}
-            >
-              <MenuTrigger
-                className="button ghost icon"
-                aria-label="Teach an app"
-                title="Teach an app"
-              >
-                <Blocks size={19} />
-              </MenuTrigger>
-              <MenuContent className="menu">
-                <MenuGroup>
-                  <MenuGroupLabel className="menuLabel">
-                    Teach an app this conversation
-                  </MenuGroupLabel>
-                  {teachable.map((t) => (
-                    <MenuItem key={t.id} value={t.id}>
-                      <span className="menuText">{t.name}</span>
-                    </MenuItem>
-                  ))}
-                </MenuGroup>
-              </MenuContent>
-            </Menu>
-          )}
-          {session.team && (
-            <AssigneeMenu
-              assignee={assignee}
-              myEmail={session.email}
-              disabled={busy}
-              onAssign={(email) =>
-                void perform('assign:' + email, conversation)
-              }
-              onUnassign={() => void perform('unassign', conversation)}
-            />
-          )}
-          <MenuTrigger
-            controller={menu}
-            payload={conversation}
-            className="button ghost icon"
-            aria-label="More actions"
-            title="More actions"
-            disabled={busy}
-          >
-            <Ellipsis size={19} />
-          </MenuTrigger>
-          {position >= 0 && (
-            <span className="threadNav wideOnly">
-              <span className="threadPosition">
-                {(listSearch.page ?? 0) * LIST_PAGE_SIZE + position + 1} of{' '}
-                {(listSearch.page ?? 0) * LIST_PAGE_SIZE + list.items.length}
-                {list.more ? '+' : ''}
-              </span>
-              <Button
-                className="ghost icon"
-                aria-label="Newer conversation"
-                title="Newer conversation (K)"
-                disabled={!newer}
-                onClick={() => void openRow(newer)}
-              >
-                <ChevronLeft size={19} />
-              </Button>
-              <Button
-                className="ghost icon"
-                aria-label="Older conversation"
-                title="Older conversation (J)"
-                disabled={!olderRow}
-                onClick={() => void openRow(olderRow)}
-              >
-                <ChevronRight size={19} />
-              </Button>
-            </span>
-          )}
-        </div>
-      </header>
-      <div className="readerBody">
-        <div className="readerHeading">
-          <h1 className="readerSubject">
-            {threadSubject(messages[0]?.subject || latest.subject) ||
-              '(No subject)'}
-          </h1>
-          {muted && (
-            <button
-              type="button"
-              className="chip mutedChip"
-              title="New replies skip your inbox. Select to unmute."
-              onClick={() => void perform('unmute', conversation)}
-            >
-              <BellOff size={13} /> Muted
-            </button>
-          )}
-          <PresencePill actors={presence.others} />
-          {messages.length > 1 && (
-            <Button
-              className="ghost small expandAll"
-              onClick={() =>
-                setExpanded(
-                  allOpen ? new Set() : new Set(messages.map((m) => m.id)),
-                )
-              }
-            >
-              {allOpen ? (
-                <ChevronsDownUp size={15} />
-              ) : (
-                <ChevronsUpDown size={15} />
-              )}
-              {allOpen ? 'Collapse all' : 'Expand all'}
-            </Button>
-          )}
-        </div>
-        {labels.length > 0 && (
-          <LabelChips
-            labels={labels}
-            onRemove={(label) =>
-              void actions.perform(
-                { action: 'unlabel', threads: [thread], label },
-                conversation,
-              )
-            }
-          />
-        )}
-        {where === 'quarantine' && (
-          <div className="notice warn quarantineBar">
-            <p>
-              This conversation is in Quarantine. Don’t open links or
-              attachments unless you trust the sender.
-            </p>
-            <Button
-              className="small"
-              disabled={busy}
-              onClick={() => void perform('notspam', conversation)}
-            >
-              <ShieldCheck size={16} /> Release to Inbox
-            </Button>
-          </div>
-        )}
-        {where === 'trash' && (
-          <div className="notice quarantineBar">
-            <p>
-              This conversation is in Trash. It’s deleted forever 30 days after
-              it was moved there.
-            </p>
-            <Button
-              className="small"
-              disabled={busy}
-              onClick={() => void perform('restore', conversation)}
-            >
-              <Undo2 size={16} /> Restore
-            </Button>
-          </div>
-        )}
-        {snoozedUntil && (
-          <div className="notice quarantineBar">
-            <p>
-              <Clock size={15} aria-hidden="true" /> Snoozed until{' '}
-              {whenLabel(snoozedUntil)}. It comes back to your inbox then, or
-              when someone replies.
-            </p>
-            <Button
-              className="small"
-              disabled={busy}
-              onClick={() => void perform('unsnooze', conversation)}
-            >
-              <Bell size={16} /> Unsnooze
-            </Button>
-          </div>
-        )}
-        {more && (
-          <Button
-            className="ghost olderButton"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                const next = await loadThread(thread, page + 1, folder)
-                arrivals.know(next.items)
-                setOlder((o) => [...o, ...next.items])
-                setMore(next.more)
-                setPage(page + 1)
-              })
-            }
-          >
-            Show older messages
-          </Button>
-        )}
-        {messages.map((m) => {
-          const files = attachmentsOf(m)
-          const shown: PreviewFile[] = files.map((name, i) => {
-            const href =
-              '/api/attachment?' +
-              new URLSearchParams({ id: m.id, index: String(i) })
-            return {
-              name,
-              type: m.files?.[i]?.name === name ? m.files[i]!.type : undefined,
-              download: href,
-              view: href + '&preview=1',
-            }
-          })
-          const outgoing = !!m.outgoing || OUTGOING.includes(m.folder)
-          const name = outgoing ? 'You' : m.sender_name || m.sender
-          const subject = messageSubject(m, thread, muted)
-          const open = expanded.has(m.id)
-          const head = (
-            <>
-              {outgoing ? (
-                <span
-                  className="avatar"
-                  style={{ '--h': hue(m.sender) } as React.CSSProperties}
+                <MenuTrigger
+                  className="button ghost icon"
+                  aria-label="Teach an app"
+                  title="Teach an app"
                 >
-                  {initials(m.address)}
-                  {/* The address's picture, or else its writer's. */}
-                  <OwnPicture emails={[m.address, m.sent_by]} />
+                  <Blocks size={19} />
+                </MenuTrigger>
+                <MenuContent className="menu">
+                  <MenuGroup>
+                    <MenuGroupLabel className="menuLabel">
+                      Teach an app this conversation
+                    </MenuGroupLabel>
+                    {teachable.map((t) => (
+                      <MenuItem key={t.id} value={t.id}>
+                        <span className="menuText">{t.name}</span>
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
+                </MenuContent>
+              </Menu>
+            )}
+            {session.team && (
+              <AssigneeMenu
+                assignee={assignee}
+                myEmail={session.email}
+                disabled={busy}
+                onAssign={(email) =>
+                  void perform('assign:' + email, conversation)
+                }
+                onUnassign={() => void perform('unassign', conversation)}
+              />
+            )}
+            <MenuTrigger
+              controller={menu}
+              payload={conversation}
+              className="button ghost icon"
+              aria-label="More actions"
+              title="More actions"
+              disabled={busy}
+            >
+              <Ellipsis size={19} />
+            </MenuTrigger>
+            {position >= 0 && (
+              <span className="threadNav wideOnly">
+                <span className="threadPosition">
+                  {(listSearch.page ?? 0) * LIST_PAGE_SIZE + position + 1} of{' '}
+                  {(listSearch.page ?? 0) * LIST_PAGE_SIZE + list.items.length}
+                  {list.more ? '+' : ''}
                 </span>
-              ) : (
-                <SenderAvatar name={name} email={m.sender} />
-              )}
-              <div className="messageWho">
-                <b>
-                  <span className="messageName">{name}</span>
-                  {open && (
-                    <span className="messageEmail">
-                      {outgoing ? m.address : m.sender}
-                    </span>
-                  )}
-                  {outgoing &&
-                    m.sent_by &&
-                    m.sent_by.toLowerCase() !== m.address.toLowerCase() && (
-                      <span className="sentBy" title={'Sent by ' + m.sent_by}>
-                        Sent by{' '}
-                        {m.sent_by.toLowerCase() === session.email.toLowerCase()
-                          ? 'you'
-                          : shortPerson(m.sent_by)}
+                <Button
+                  className="ghost icon"
+                  aria-label="Newer conversation"
+                  title="Newer conversation (K)"
+                  disabled={!newer}
+                  onClick={() => void openRow(newer)}
+                >
+                  <ChevronLeft size={19} />
+                </Button>
+                <Button
+                  className="ghost icon"
+                  aria-label="Older conversation"
+                  title="Older conversation (J)"
+                  disabled={!olderRow}
+                  onClick={() => void openRow(olderRow)}
+                >
+                  <ChevronRight size={19} />
+                </Button>
+              </span>
+            )}
+          </div>
+        </header>
+        <div className="readerBody">
+          <div className="readerHeading">
+            <h1 className="readerSubject">
+              {threadSubject(messages[0]?.subject || latest.subject) ||
+                '(No subject)'}
+            </h1>
+            {muted && (
+              <button
+                type="button"
+                className="chip mutedChip"
+                title="New replies skip your inbox. Select to unmute."
+                onClick={() => void perform('unmute', conversation)}
+              >
+                <BellOff size={13} /> Muted
+              </button>
+            )}
+            <PresencePill actors={presence.others} />
+            {messages.length > 1 && (
+              <Button
+                className="ghost small expandAll"
+                onClick={() =>
+                  setExpanded(
+                    allOpen ? new Set() : new Set(messages.map((m) => m.id)),
+                  )
+                }
+              >
+                {allOpen ? (
+                  <ChevronsDownUp size={15} />
+                ) : (
+                  <ChevronsUpDown size={15} />
+                )}
+                {allOpen ? 'Collapse all' : 'Expand all'}
+              </Button>
+            )}
+          </div>
+          {labels.length > 0 && (
+            <LabelChips
+              labels={labels}
+              onRemove={(label) =>
+                void actions.perform(
+                  { action: 'unlabel', threads: [thread], label },
+                  conversation,
+                )
+              }
+            />
+          )}
+          {where === 'quarantine' && (
+            <div className="notice warn quarantineBar">
+              <p>
+                This conversation is in Quarantine. Don’t open links or
+                attachments unless you trust the sender.
+              </p>
+              <Button
+                className="small"
+                disabled={busy}
+                onClick={() => void perform('notspam', conversation)}
+              >
+                <ShieldCheck size={16} /> Release to Inbox
+              </Button>
+            </div>
+          )}
+          {where === 'trash' && (
+            <div className="notice quarantineBar">
+              <p>
+                This conversation is in Trash. It’s deleted forever 30 days
+                after it was moved there.
+              </p>
+              <Button
+                className="small"
+                disabled={busy}
+                onClick={() => void perform('restore', conversation)}
+              >
+                <Undo2 size={16} /> Restore
+              </Button>
+            </div>
+          )}
+          {snoozedUntil && (
+            <div className="notice quarantineBar">
+              <p>
+                <Clock size={15} aria-hidden="true" /> Snoozed until{' '}
+                {whenLabel(snoozedUntil)}. It comes back to your inbox then, or
+                when someone replies.
+              </p>
+              <Button
+                className="small"
+                disabled={busy}
+                onClick={() => void perform('unsnooze', conversation)}
+              >
+                <Bell size={16} /> Unsnooze
+              </Button>
+            </div>
+          )}
+          {more && (
+            <Button
+              className="ghost olderButton"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const next = await loadThread(thread, page + 1, folder)
+                  arrivals.know(next.items)
+                  setOlder((o) => [...o, ...next.items])
+                  setMore(next.more)
+                  setPage(page + 1)
+                })
+              }
+            >
+              Show older messages
+            </Button>
+          )}
+          {messages.map((m) => {
+            const files = attachmentsOf(m)
+            const shown: PreviewFile[] = files.map((name, i) => {
+              const href =
+                '/api/attachment?' +
+                new URLSearchParams({ id: m.id, index: String(i) })
+              return {
+                name,
+                type:
+                  m.files?.[i]?.name === name ? m.files[i]!.type : undefined,
+                download: href,
+                view: href + '&preview=1',
+              }
+            })
+            const outgoing = !!m.outgoing || OUTGOING.includes(m.folder)
+            const name = outgoing ? 'You' : m.sender_name || m.sender
+            const subject = messageSubject(m, thread, muted)
+            const open = expanded.has(m.id)
+            const head = (
+              <>
+                {outgoing ? (
+                  <span
+                    className="avatar"
+                    style={{ '--h': hue(m.sender) } as React.CSSProperties}
+                  >
+                    {initials(m.address)}
+                    {/* The address's picture, or else its writer's. */}
+                    <OwnPicture emails={[m.address, m.sent_by]} />
+                  </span>
+                ) : (
+                  <SenderAvatar name={name} email={m.sender} />
+                )}
+                <div className="messageWho">
+                  <b>
+                    <span className="messageName">{name}</span>
+                    {open && (
+                      <span className="messageEmail">
+                        {outgoing ? m.address : m.sender}
                       </span>
                     )}
-                  {arrivals.fresh.has(m.id) && (
-                    <em className="pill newPill">New</em>
+                    {outgoing &&
+                      m.sent_by &&
+                      m.sent_by.toLowerCase() !== m.address.toLowerCase() && (
+                        <span className="sentBy" title={'Sent by ' + m.sent_by}>
+                          Sent by{' '}
+                          {m.sent_by.toLowerCase() ===
+                          session.email.toLowerCase()
+                            ? 'you'
+                            : shortPerson(m.sent_by)}
+                        </span>
+                      )}
+                    {arrivals.fresh.has(m.id) && (
+                      <em className="pill newPill">New</em>
+                    )}
+                    {m.blocked && (
+                      <em className="pill" data-tone="warn">
+                        Blocked
+                      </em>
+                    )}
+                  </b>
+                  {open ? null : (
+                    <span>
+                      {m.body.replace(/\s+/g, ' ').trim().slice(0, 160)}
+                    </span>
                   )}
-                  {m.blocked && (
-                    <em className="pill" data-tone="warn">
-                      Blocked
-                    </em>
-                  )}
-                </b>
-                {open ? null : (
-                  <span>
-                    {m.body.replace(/\s+/g, ' ').trim().slice(0, 160)}
-                  </span>
-                )}
-              </div>
-            </>
-          )
-          return (
-            <div
-              key={m.id}
-              className="messageSlot"
-              data-message={m.id}
-              data-open={open || undefined}
-              data-new={arrivals.fresh.has(m.id) || undefined}
-              // Clicking into a new message, or a button on it, is seeing it.
-              onPointerDown={() => arrivals.settle(m.id)}
-            >
-              {open ? (
-                <section className="message">
+                </div>
+              </>
+            )
+            return (
+              <div
+                key={m.id}
+                className="messageSlot"
+                data-message={m.id}
+                data-open={open || undefined}
+                data-new={arrivals.fresh.has(m.id) || undefined}
+                // Clicking into a new message, or a button on it, is seeing it.
+                onPointerDown={() => {
+                  arrivals.settle(m.id)
+                  setPicked(m.id)
+                }}
+              >
+                {open ? (
+                  <section className="message">
+                    <MenuContextTrigger
+                      controller={menu}
+                      payload={subject}
+                      render={<header className="messageHead" />}
+                    >
+                      <button
+                        type="button"
+                        className="messageToggle"
+                        aria-expanded="true"
+                        aria-label={'Collapse message from ' + name}
+                        onClick={() => toggle(m.id)}
+                      >
+                        {head}
+                      </button>
+                      <time
+                        dateTime={new Date(m.created_at).toISOString()}
+                        title={longDate(m.created_at)}
+                      >
+                        {longDate(m.created_at)}
+                        {relativeTime(m.created_at) && (
+                          <span className="relativeTime">
+                            ({relativeTime(m.created_at)})
+                          </span>
+                        )}
+                        {DELIVERY[m.delivery] && (
+                          <em
+                            className="pill"
+                            data-tone={DELIVERY[m.delivery]![1]}
+                          >
+                            {DELIVERY[m.delivery]![0]}
+                          </em>
+                        )}
+                      </time>
+                      <span className="messageTools">
+                        {m.folder !== 'outbox' && (
+                          <Button
+                            className="ghost icon small"
+                            aria-label={'Reply to ' + name}
+                            title="Reply"
+                            disabled={busy}
+                            onClick={() => void reply('reply', m)}
+                          >
+                            <Reply size={16} />
+                          </Button>
+                        )}
+                        <MessageCommands
+                          commands={commands.filter((c) =>
+                            inScope(c.addresses, m.address),
+                          )}
+                          name={name}
+                          disabled={busy}
+                          onRun={(c) => void run(() => runCommand(c, m.id))}
+                        />
+                        <MenuTrigger
+                          controller={menu}
+                          payload={subject}
+                          className="button ghost icon small"
+                          aria-label={
+                            'More actions for the message from ' + name
+                          }
+                          title="More"
+                        >
+                          <Ellipsis size={16} />
+                        </MenuTrigger>
+                      </span>
+                      <span className="headBreak" aria-hidden="true" />
+                      <Recipients
+                        message={m}
+                        outgoing={outgoing}
+                        name={name}
+                        mine={mine}
+                        names={names}
+                      />
+                    </MenuContextTrigger>
+                    {m.notes?.map((n) => (
+                      <NoteBanner
+                        key={n.id}
+                        note={n}
+                        onDismiss={() =>
+                          void run(async () => {
+                            await api('note/dismiss', { id: n.id })
+                            await router.invalidate()
+                          })
+                        }
+                      />
+                    ))}
+                    <MessageFrame message={m} find={listSearch.q} />
+                    {m.folder === 'outbox' && m.delivery === 'unconfirmed' && (
+                      <div className="notice warn outboxActions">
+                        <p>
+                          Cloudflare didn’t confirm this send. Check Email
+                          Sending → Activity in the Cloudflare dashboard to see
+                          whether it went out.
+                        </p>
+                        <div>
+                          <Button
+                            className="small"
+                            disabled={busy}
+                            onClick={() =>
+                              run(async () => {
+                                await api('outbox', {
+                                  id: m.id,
+                                  action: 'sent',
+                                })
+                                toast('Marked as sent')
+                                await back()
+                                await router.invalidate()
+                              })
+                            }
+                          >
+                            It was sent
+                          </Button>
+                          <Button
+                            className="ghost small"
+                            disabled={busy}
+                            onClick={() =>
+                              run(async () => {
+                                const { draft } = await api<{ draft: string }>(
+                                  'outbox',
+                                  {
+                                    id: m.id,
+                                    action: 'draft',
+                                  },
+                                )
+                                openDraft(draft)
+                                toast(
+                                  'Moved to Drafts. Sending it again may deliver it twice.',
+                                )
+                                await back()
+                                await router.invalidate()
+                              })
+                            }
+                          >
+                            Move to Drafts
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                    {files.length > 0 && (
+                      <div
+                        className="files"
+                        role="list"
+                        aria-label={
+                          files.length === 1
+                            ? '1 attachment'
+                            : files.length + ' attachments'
+                        }
+                      >
+                        {files.map((file, i) => {
+                          // Details line up by position when the names agree.
+                          const info =
+                            m.files?.[i]?.name === file ? m.files[i] : undefined
+                          const Icon = fileIcon(file, info?.type)
+                          return (
+                            <FileChip
+                              key={file + i}
+                              file={shown[i]!}
+                              all={shown}
+                            >
+                              <Icon size={16} aria-hidden="true" />
+                              <span className="fileName">{file}</span>
+                              {!!info?.size && (
+                                <small className="fileSize">
+                                  {fileSize(info.size)}
+                                </small>
+                              )}
+                            </FileChip>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {session.apps && (
+                      <MessageApps
+                        message={m.id}
+                        cards={phone}
+                        version={loaded}
+                      />
+                    )}
+                  </section>
+                ) : (
                   <MenuContextTrigger
                     controller={menu}
                     payload={subject}
-                    render={<header className="messageHead" />}
+                    render={<section className="message folded" />}
                   >
                     <button
                       type="button"
                       className="messageToggle"
-                      aria-expanded="true"
-                      aria-label={'Collapse message from ' + name}
-                      onClick={() => toggle(m.id)}
+                      aria-expanded="false"
+                      aria-label={'Expand message from ' + name}
+                      onClick={() => {
+                        setPicked(m.id)
+                        toggle(m.id)
+                      }}
                     >
                       {head}
+                      {files.length > 0 && (
+                        <Paperclip size={14} aria-label="Has attachments" />
+                      )}
+                      <time dateTime={new Date(m.created_at).toISOString()}>
+                        {shortDate(m.created_at)}
+                      </time>
                     </button>
-                    <time
-                      dateTime={new Date(m.created_at).toISOString()}
-                      title={longDate(m.created_at)}
-                    >
-                      {longDate(m.created_at)}
-                      {relativeTime(m.created_at) && (
-                        <span className="relativeTime">
-                          ({relativeTime(m.created_at)})
-                        </span>
-                      )}
-                      {DELIVERY[m.delivery] && (
-                        <em
-                          className="pill"
-                          data-tone={DELIVERY[m.delivery]![1]}
-                        >
-                          {DELIVERY[m.delivery]![0]}
-                        </em>
-                      )}
-                    </time>
-                    <span className="messageTools">
-                      {m.folder !== 'outbox' && (
-                        <Button
-                          className="ghost icon small"
-                          aria-label={'Reply to ' + name}
-                          title="Reply"
-                          disabled={busy}
-                          onClick={() => void reply('reply', m)}
-                        >
-                          <Reply size={16} />
-                        </Button>
-                      )}
-                      <MessageCommands
-                        commands={commands.filter((c) =>
-                          inScope(c.addresses, m.address),
-                        )}
-                        name={name}
-                        disabled={busy}
-                        onRun={(c) => void run(() => runCommand(c, m.id))}
-                      />
-                      <MenuTrigger
-                        controller={menu}
-                        payload={subject}
-                        className="button ghost icon small"
-                        aria-label={'More actions for the message from ' + name}
-                        title="More"
-                      >
-                        <Ellipsis size={16} />
-                      </MenuTrigger>
-                    </span>
-                    <span className="headBreak" aria-hidden="true" />
-                    <Recipients
-                      message={m}
-                      outgoing={outgoing}
-                      name={name}
-                      mine={mine}
-                      names={names}
-                    />
                   </MenuContextTrigger>
-                  {m.notes?.map((n) => (
-                    <NoteBanner
-                      key={n.id}
-                      note={n}
-                      onDismiss={() =>
-                        void run(async () => {
-                          await api('note/dismiss', { id: n.id })
-                          await router.invalidate()
-                        })
-                      }
-                    />
-                  ))}
-                  <MessageFrame message={m} find={listSearch.q} />
-                  {m.folder === 'outbox' && m.delivery === 'unconfirmed' && (
-                    <div className="notice warn outboxActions">
-                      <p>
-                        Cloudflare didn’t confirm this send. Check Email Sending
-                        → Activity in the Cloudflare dashboard to see whether it
-                        went out.
-                      </p>
-                      <div>
-                        <Button
-                          className="small"
-                          disabled={busy}
-                          onClick={() =>
-                            run(async () => {
-                              await api('outbox', { id: m.id, action: 'sent' })
-                              toast('Marked as sent')
-                              await back()
-                              await router.invalidate()
-                            })
-                          }
-                        >
-                          It was sent
-                        </Button>
-                        <Button
-                          className="ghost small"
-                          disabled={busy}
-                          onClick={() =>
-                            run(async () => {
-                              const { draft } = await api<{ draft: string }>(
-                                'outbox',
-                                {
-                                  id: m.id,
-                                  action: 'draft',
-                                },
-                              )
-                              openDraft(draft)
-                              toast(
-                                'Moved to Drafts. Sending it again may deliver it twice.',
-                              )
-                              await back()
-                              await router.invalidate()
-                            })
-                          }
-                        >
-                          Move to Drafts
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                  {files.length > 0 && (
-                    <div
-                      className="files"
-                      role="list"
-                      aria-label={
-                        files.length === 1
-                          ? '1 attachment'
-                          : files.length + ' attachments'
-                      }
-                    >
-                      {files.map((file, i) => {
-                        // Details line up by position when the names agree.
-                        const info =
-                          m.files?.[i]?.name === file ? m.files[i] : undefined
-                        const Icon = fileIcon(file, info?.type)
-                        return (
-                          <FileChip key={file + i} file={shown[i]!} all={shown}>
-                            <Icon size={16} aria-hidden="true" />
-                            <span className="fileName">{file}</span>
-                            {!!info?.size && (
-                              <small className="fileSize">
-                                {fileSize(info.size)}
-                              </small>
-                            )}
-                          </FileChip>
-                        )
-                      })}
-                    </div>
-                  )}
-                  {session.apps && <MessageApps message={m.id} />}
-                </section>
-              ) : (
-                <MenuContextTrigger
-                  controller={menu}
-                  payload={subject}
-                  render={<section className="message folded" />}
-                >
-                  <button
-                    type="button"
-                    className="messageToggle"
-                    aria-expanded="false"
-                    aria-label={'Expand message from ' + name}
-                    onClick={() => toggle(m.id)}
-                  >
-                    {head}
-                    {files.length > 0 && (
-                      <Paperclip size={14} aria-label="Has attachments" />
-                    )}
-                    <time dateTime={new Date(m.created_at).toISOString()}>
-                      {shortDate(m.created_at)}
-                    </time>
-                  </button>
-                </MenuContextTrigger>
-              )}
-              {inline && inlineAfter === m.id && (
-                <InlineCompose
-                  key={inline.id}
-                  id={inline.id}
-                  session={session}
-                />
-              )}
-            </div>
-          )
-        })}
-        {inline && !inlineAfter && (
-          <InlineCompose key={inline.id} id={inline.id} session={session} />
-        )}
-      </div>
-      <div
-        className="arrived"
-        role="status"
-        data-raised={(replyable && !inline) || undefined}
-      >
-        {waiting[0] && (
-          <Button
-            className="primary small"
-            onClick={() => arrivals.show(waiting[0]!.id)}
-          >
-            <ArrowDown size={15} />
-            {waiting.length > 1
-              ? waiting.length + ' new messages'
-              : 'New message from ' +
-                (waiting[0].outgoing
-                  ? shortPerson(waiting[0].sent_by ?? waiting[0].address)
-                  : waiting[0].sender_name || waiting[0].sender)}
-          </Button>
-        )}
-      </div>
-      <Menu
-        controller={menu}
-        onAction={(value) => {
-          const subject = menu.getPayload()
-          if (subject) void perform(String(value), subject)
-        }}
-      >
-        <MenuContent<MailSubject> className="menu mailMenu" align="end">
-          {(state) =>
-            state.payload ? <MailMenuItems subject={state.payload} /> : null
-          }
-        </MenuContent>
-      </Menu>
-      <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>
-        <DialogBackdrop className="backdrop" />
-        <DialogContent className="dialog">
-          <DialogTitle>{result?.title}</DialogTitle>
-          {result?.error && <p className="error">{result.error}</p>}
-          {result?.cards.map((c, i) => (
-            <CardView key={i} card={c} />
-          ))}
-          {!!result?.outcomes.length && (
-            <OutcomeList outcomes={result.outcomes} />
+                )}
+                {inline && inlineAfter === m.id && (
+                  <InlineCompose
+                    key={inline.id}
+                    id={inline.id}
+                    session={session}
+                  />
+                )}
+              </div>
+            )
+          })}
+          {inline && !inlineAfter && (
+            <InlineCompose key={inline.id} id={inline.id} session={session} />
           )}
-          <div className="dialogActions">
-            <DialogClose className="primary">Done</DialogClose>
-          </div>
-        </DialogContent>
-      </Dialog>
-      {replyable && !inline && (
-        <footer className="replyBar">
-          <Button
-            className="primary"
-            disabled={busy}
-            onClick={() => void reply('reply')}
-          >
-            <Reply size={17} />
-            Reply
-          </Button>
-          <Button
-            disabled={busy}
-            aria-label="Reply all"
-            onClick={() => void reply('replyAll')}
-          >
-            <ReplyAll size={17} />
-            <span className="wideOnly">Reply all</span>
-          </Button>
-          <Button
-            disabled={busy}
-            aria-label="Forward"
-            onClick={() => void reply('forward')}
-          >
-            <Forward size={17} />
-            <span className="wideOnly">Forward</span>
-          </Button>
-        </footer>
+        </div>
+        <div
+          className="arrived"
+          role="status"
+          data-raised={(replyable && !inline) || undefined}
+        >
+          {waiting[0] && (
+            <Button
+              className="primary small"
+              onClick={() => arrivals.show(waiting[0]!.id)}
+            >
+              <ArrowDown size={15} />
+              {waiting.length > 1
+                ? waiting.length + ' new messages'
+                : 'New message from ' +
+                  (waiting[0].outgoing
+                    ? shortPerson(waiting[0].sent_by ?? waiting[0].address)
+                    : waiting[0].sender_name || waiting[0].sender)}
+            </Button>
+          )}
+        </div>
+        <Menu
+          controller={menu}
+          onAction={(value) => {
+            const subject = menu.getPayload()
+            if (subject) void perform(String(value), subject)
+          }}
+        >
+          <MenuContent<MailSubject> className="menu mailMenu" align="end">
+            {(state) =>
+              state.payload ? <MailMenuItems subject={state.payload} /> : null
+            }
+          </MenuContent>
+        </Menu>
+        <Dialog
+          open={!!result}
+          onOpenChange={(open) => !open && setResult(null)}
+        >
+          <DialogBackdrop className="backdrop" />
+          <DialogContent className="dialog">
+            <DialogTitle>{result?.title}</DialogTitle>
+            {result?.error && <p className="error">{result.error}</p>}
+            {result?.cards.map((c, i) => (
+              <CardView key={i} card={c} />
+            ))}
+            {!!result?.outcomes.length && (
+              <OutcomeList outcomes={result.outcomes} />
+            )}
+            <div className="dialogActions">
+              <DialogClose className="primary">Done</DialogClose>
+            </div>
+          </DialogContent>
+        </Dialog>
+        {replyable && !inline && (
+          <footer className="replyBar">
+            <Button
+              className="primary"
+              disabled={busy}
+              onClick={() => void reply('reply')}
+            >
+              <Reply size={17} />
+              Reply
+            </Button>
+            <Button
+              disabled={busy}
+              aria-label="Reply all"
+              onClick={() => void reply('replyAll')}
+            >
+              <ReplyAll size={17} />
+              <span className="wideOnly">Reply all</span>
+            </Button>
+            <Button
+              disabled={busy}
+              aria-label="Forward"
+              onClick={() => void reply('forward')}
+            >
+              <Forward size={17} />
+              <span className="wideOnly">Forward</span>
+            </Button>
+          </footer>
+        )}
+      </article>
+      {session.apps && !phone && places.side.length > 0 && (
+        <AppSide
+          message={focus.id}
+          about={
+            messages.length > 1
+              ? (focus.outgoing || OUTGOING.includes(focus.folder)
+                  ? 'Your message'
+                  : 'From ' + (focus.sender_name || focus.sender)) +
+                ', ' +
+                shortDate(focus.created_at)
+              : null
+          }
+          notes={focus.notes}
+          version={loaded}
+          within={split}
+          width={width}
+        />
       )}
-    </article>
+    </div>
   )
 }
 

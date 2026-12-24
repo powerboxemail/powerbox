@@ -73,8 +73,8 @@ Message metadata (sender, subject, addresses, signals, attachment names) is alwa
 | `mail.beforeSend` | `onBeforeSend(draft, pb)`   | `pb.warn(message)` to stop the send and show a warning   |
 | `schedule`        | `onSchedule(pb)`            | effects; use `messageId` options to target messages      |
 | `command`         | `onCommand(command, pb)`    | effects and `pb.card(...)` results; `command.mail` may be null, `command.args` holds a card button's `args` |
-| `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown inside each message someone opens, under that message        |
-| `home`            | `onHome(pb)`                | `pb.card(...)`: the app's own page, with what it keeps   |
+| `panel`           | `onPanel(mail, pb)`         | `pb.card(...)` shown beside the message someone is reading; under it on a phone |
+| `home`            | `onHome(pb)`                | `pb.card(...)`: the app's own page, with what it keeps. Its owner can put the page in the sidebar |
 
 A handler returns one effect, an array of effects, or nothing. Thrown errors are logged and the app's effects are dropped.
 
@@ -136,7 +136,8 @@ Effect builders (each returns an effect to put in the result):
 - `pb.post(subject, text, { html?, address? })`
 - `pb.warn(message)`: only in `onBeforeSend`
 - `pb.review()`: only in a gate app's `onMail`: also run `onReview` once the message is delivered
-- `pb.card({ title, body?, tone?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], table?, actions?, copy?, download?: { name, type, content } })`
+- `pb.badge(count, tone?)`: the number beside the app's name in the sidebar: how many things need the owner now. `0` takes it away. Not shown in Test only
+- `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], table?, actions?, copy?, download?: { name, type, content } })`
 
 Cards can hold a table and buttons, which is what an app's page is made of:
 
@@ -157,7 +158,31 @@ pb.card({
 })
 ```
 
-Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The page is drawn again after it runs. Buttons show only on the app's page (`onHome`). In a message, offer a `context: 'message'` command instead. `onHome` should be quick: read storage, don't ask a model.
+Each button runs a command from the manifest (`context: 'card'` keeps it out of menus). The cards are drawn again after it runs.
+`onHome` and `onPanel` should be quick: read storage, don't ask a model.
+
+### Beside a message
+
+`onPanel` cards get about 270 pixels, so keep them short: a title that says the main thing, a few `fields`, and one or two
+buttons. A table shows as a list of its main column with the rest under it; five rows at most. Commands run from here get the
+message as `command.mail`.
+
+powerbox puts `danger` and `warning` cards first. Set `quiet: true` when nothing needs attention ("No warning signs found"): the
+card is folded to one line at the end. Return `[]` when the app has nothing to say about the message at all.
+
+```js
+async onPanel(mail, pb) {
+  const item = await pb.storage.get('invoice:' + mail.id)
+  if (!item) return []
+  return pb.card({
+    title: item.amount + (item.paid ? ' paid' : ' to pay'),
+    fields: [{ label: 'Due', value: item.due }],
+    actions: item.paid ? undefined : [{ label: 'Mark as paid', command: 'paid', args: { id: mail.id } }],
+  })
+}
+```
+
+An app can only offer these places. The owner decides which apps are in the sidebar and beside messages.
 
 ## Rules powerbox enforces
 

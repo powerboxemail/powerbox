@@ -1135,8 +1135,16 @@ select:focus {
   opacity: 0.22;
   filter: grayscale(0.3);
 }
+/* The conversation, and apps beside it. */
+.readerSplit {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 .reader {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1174,6 +1182,8 @@ select:focus {
 }
 .readerBody {
   display: grid;
+  /* One long line in a message mustn't widen the column. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   width: 100%;
   max-width: 860px;
@@ -2614,12 +2624,31 @@ select:focus {
 }
 
 /* Inboxes tree */
+.appNav,
 .inboxNav {
   display: grid;
   gap: 2px;
   margin-top: 1rem;
   padding-top: 0.85rem;
   border-top: 1px solid var(--border);
+}
+.appNav .navItem .appIcon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline: -3px;
+  border-radius: 7px;
+}
+.appNav .navItem span:not(.appIcon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appNav .count[data-tone='warning'] {
+  color: light-dark(#a15c00, #f5b84a);
+}
+.appNav .count[data-tone='danger'] {
+  color: var(--danger);
 }
 .navHeading {
   padding: 0 0.8rem 0.35rem;
@@ -3405,8 +3434,9 @@ select:focus {
 .app[data-rail]
   :is(
     .inboxNav,
+    .navHeading,
     .wordmark,
-    .navItem span,
+    .navItem span:not(.appIcon),
     .composeButton span
   ),
 .app[data-rail] .sidebar .accountEmail {
@@ -4656,12 +4686,14 @@ kbd,
 }
 .messageApps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .messageApps:empty {
   display: none;
 }
 .appPanel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.15rem;
   margin-top: 1rem;
   padding-top: 0.6rem;
@@ -5111,7 +5143,7 @@ kbd,
   display: grid;
   gap: 0.6rem;
 }
-.replay ul,
+.replay > ul,
 .sources,
 .activity,
 .runs {
@@ -5123,20 +5155,20 @@ kbd,
   border-radius: 14px;
   overflow: hidden;
 }
-.replay li,
+.replay > ul > li,
 .activity li,
 .runs li {
   display: grid;
   gap: 0.4rem;
   padding: 0.75rem 0.9rem;
 }
-.replay li + li,
+.replay > ul > li + li,
 .sources li + li,
 .activity li + li,
 .runs li + li {
   border-top: 1px solid var(--border);
 }
-.replay li[data-quiet] {
+.replay > ul > li[data-quiet] {
   opacity: 0.65;
 }
 .replayHead,
@@ -6391,6 +6423,8 @@ kbd,
     clip-path: inset(50%);
   }
   .appTable tr {
+    display: flex;
+    flex-direction: column;
     padding: 0.7rem 0.9rem;
   }
   .appTable tr + tr {
@@ -6399,13 +6433,25 @@ kbd,
   .appTable td,
   .appTable td[data-align='end'] {
     display: grid;
-    grid-template-columns: 6.5rem minmax(0, 1fr);
-    gap: 0.75rem;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    gap: 0.6rem;
     min-width: 0;
     padding: 0.15rem 0;
     border: 0;
     text-align: start;
     white-space: normal;
+  }
+  .appTable td:first-child {
+    padding-inline-start: 0;
+  }
+  /* The cell that names the row is its heading, so it needs no label. */
+  .appTable td[data-main] {
+    order: -1;
+    display: block;
+    padding-bottom: 0.3rem;
+  }
+  .appTable td[data-main]::before {
+    display: none;
   }
   .appTable td:empty {
     display: none;
@@ -7028,5 +7074,342 @@ kbd,
     ) {
     scale: 1;
     translate: -50% 0;
+  }
+}
+
+/* A message with less room than a desktop's, beside apps or a wide list: the
+   date moves down to the line with who it's to, as on a phone. */
+.message {
+  container: message / inline-size;
+}
+@container message (max-width: 500px) {
+  .messageHead .headBreak {
+    order: 2;
+  }
+  .messageHead .recipients {
+    order: 3;
+    max-width: 60%;
+  }
+  .messageHead time {
+    order: 4;
+    flex: 1;
+    min-width: 0;
+  }
+  .messageHead .relativeTime {
+    display: none;
+  }
+}
+
+/* No room for "1 of 6" either; J and K still move between conversations. */
+.readerBar {
+  container: reader-bar / inline-size;
+}
+@container reader-bar (max-width: 540px) {
+  .threadNav {
+    display: none;
+  }
+}
+
+/* Apps beside a message ---------------------------------------------------- */
+.appSide {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 304px;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg);
+}
+.appSide[data-over] {
+  position: absolute;
+  z-index: 5;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(320px, 92%);
+  box-shadow: -18px 0 40px -18px rgb(0 0 0 / 0.28);
+  animation: sideIn 0.18s ease-out;
+}
+@keyframes sideIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.appSideHead {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 60px;
+  padding: 0.6rem 0.6rem 0.6rem 1rem;
+}
+.appSideHead > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.appSideHead h2 {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.appSideHead small {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appSideBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.15rem 0.85rem 1.25rem;
+}
+.appSideWait {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.75rem 0.25rem;
+}
+.appSideEmpty {
+  padding: 0.5rem 0.25rem;
+}
+/* One app's cards. The section is the card, so they don't sit in boxes. */
+.sideApp {
+  --c: var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.sideApp[data-tone='warning'] {
+  --c: light-dark(#a15c00, #f5b84a);
+}
+.sideApp[data-tone='danger'] {
+  --c: var(--danger);
+}
+.sideApp:is([data-tone='warning'], [data-tone='danger']) {
+  border-color: color-mix(in oklab, var(--c) 45%, var(--border));
+  background: color-mix(in oklab, var(--c) 5%, var(--surface));
+}
+.sideApp > header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-end: -0.4rem;
+}
+.sideApp > header .appIcon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+.sideApp > header .appIcon svg {
+  width: 13px;
+  height: 13px;
+}
+.sideApp h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideApp .appCard {
+  gap: 0.55rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.sideApp .appCard + .appCard {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.sideApp .appCardHead {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.sideApp .appCardHead b {
+  font-size: 0.95rem;
+}
+.sideApp .appCardHead svg {
+  margin-top: 0.2rem;
+}
+.sideApp .appCard[data-tone='info'] .appCardHead svg {
+  display: none;
+}
+.appSide .appCardBody {
+  font-size: 0.86rem;
+}
+.appSide .appCardFields div {
+  grid-template-columns: 5.4rem minmax(0, 1fr);
+  gap: 0.6rem;
+  font-size: 0.83rem;
+}
+.appSide .appCardBody {
+  overflow-wrap: anywhere;
+}
+.sideQuiet:first-child {
+  padding-top: 0 !important;
+  border-top: 0 !important;
+}
+.sideQuiet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+.sideQuiet .appSayToggle {
+  gap: 0.5rem;
+  min-height: 34px;
+  font-size: 0.82rem;
+}
+/* Only the name and what it found fit; the name gives way first. */
+.sideQuiet .appSayName {
+  flex-shrink: 1;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A table is a short list here: the main cell, with the rest under it. */
+.appSide .appTable {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+.appSide .appTable :is(table, tbody, tr) {
+  display: block;
+}
+.appSide .appTable thead {
+  display: block;
+}
+.appSide .appTable thead tr {
+  padding: 0;
+  border: 0;
+}
+.appSide .appTable th {
+  display: none;
+}
+.appSide .appTable th:first-child {
+  display: block;
+  padding: 0;
+}
+.appSide .appTable tr {
+  padding: 0.4rem 0;
+}
+.appSide .appTable tbody tr + tr {
+  border-top: 1px solid var(--border);
+}
+.appSide .appTable td,
+.appSide .appTable td[data-align='end'] {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text-3);
+  font-size: 0.79rem;
+  text-align: start;
+  white-space: normal;
+}
+.appSide .appTable td[data-main] {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appSide .appTable .appTableActions {
+  width: auto;
+}
+.appSide .appTableActions > div {
+  justify-content: flex-start;
+  margin-inline-start: -0.5rem;
+}
+
+.appRail {
+  flex: 0 0 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.65rem 0;
+  border-inline-start: 1px solid var(--border);
+}
+.appRailItem {
+  position: relative;
+}
+.appRailItem:is([data-tone='warning'], [data-tone='danger'])::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  background: light-dark(#d98a00, #f5b84a);
+}
+.appRailItem[data-tone='danger']::after {
+  background: var(--danger);
+}
+
+/* An app's own page, and where apps show ------------------------------------ */
+.appPageTitle {
+  flex: 1;
+  min-width: 0;
+}
+.appPageTitle h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appPageTools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+}
+.appPin[aria-pressed='true'] {
+  color: var(--text-3);
+}
+.settingsBody.appPage {
+  max-width: 980px;
+}
+.whereRow {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.whereRow > div {
+  display: grid;
+  gap: 0.15rem;
+}
+@media (max-width: 760px) {
+  /* The sidebar isn't on phones, so neither is putting an app in it. */
+  .appPin {
+    display: none;
+  }
+  /* Long names take a second line rather than being cut. */
+  .paneTitle.appPageTitle h1 {
+    font-size: 1.35rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .appSide[data-over] {
+    animation: none;
   }
 }

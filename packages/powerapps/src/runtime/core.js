@@ -377,6 +377,11 @@ export function createPb(host, event, logs) {
     post: (subject, text, options) => fx({ type: 'post', subject, text, ...options }),
     /** @param {string} message */
     warn: (message) => fx({ type: 'warn', message }),
+    /**
+     * The number beside the app's name in the sidebar. 0 takes it away.
+     * @param {number} count @param {Tone=} tone
+     */
+    badge: (count, tone) => fx({ type: 'badge', count, tone }),
     /** @param {Card} card */
     card: (card) => fx({ type: 'card', card }),
     /** Only in a gate app's `onMail`: also run `onReview` once it's delivered. */

@@ -24,8 +24,11 @@ import {
   FlaskConical,
   Globe,
   History,
+  Pin,
+  PinOff,
   Play,
   RefreshCcw,
+  Settings2,
   Sparkles,
   Trash2,
   Undo2,
@@ -62,6 +65,8 @@ import { AppHomeCards, PastMail, WaitingWork } from '../ui/app-home'
 import { ago, longDate } from '../ui/data'
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
+import { setPlace, usePlaces } from '../ui/app-places'
+import { WhereItShows } from '../ui/app-where'
 
 /** What starts an app. The rest is how it shows itself. */
 const RUNS_ON = ['mail.received', 'mail.sent', 'schedule'] as const
@@ -796,6 +801,77 @@ function CodeTab({ app, apply }: { app: AppDetail; apply: (a: AppDetail) => void
   )
 }
 
+/** Something about how the app runs that changes what its page shows. */
+function RunState({ app, admin }: { app: AppDetail; admin: boolean }) {
+  const failing = app.failures > 0 && app.lastError
+  const text = failing
+    ? `${app.name} is failing: ${app.lastError}`
+    : app.mode === 'dry-run'
+      ? 'Test only: it shows what it would do, and saves nothing.'
+      : app.waiting > 0
+        ? `${app.waiting} ${app.waiting === 1 ? 'message is' : 'messages are'} waiting to be tried again.`
+        : ''
+  if (!text) return null
+  const tab = failing || app.waiting > 0 ? 'activity' : 'overview'
+  return (
+    <p className={failing ? 'notice warn' : 'notice'}>
+      {text}{' '}
+      {(admin || tab === 'activity') && (
+        <Link to="/apps/$app" params={{ app: app.id }} search={{ tab }}>
+          {tab === 'activity' ? 'See activity' : 'Turn it on'}
+        </Link>
+      )}
+    </p>
+  )
+}
+
+/** The app's own page: what it keeps for you, and nothing about its setup. */
+function OwnPage({ app, admin }: { app: AppDetail; admin: boolean }) {
+  const { sidebar } = usePlaces()
+  const pinned = sidebar.some((a) => a.id === app.id)
+  const { busy, run } = useRun()
+  return (
+    <div className="settingsPage">
+      <header className="paneHeader">
+        <div className="paneTitle appPageTitle">
+          <Link to="/apps" className="button ghost icon" aria-label="All apps">
+            <ArrowLeft size={20} />
+          </Link>
+          <AppIcon app={app} />
+          <h1>{app.name}</h1>
+          <span className="appPageTools">
+            <Button
+              className="ghost appPin"
+              aria-pressed={pinned}
+              disabled={!!busy}
+              onClick={() =>
+                run('pin', () => setPlace(app.id, 'sidebar', !pinned), pinned ? 'Taken out of your sidebar' : 'Added to your sidebar')
+              }
+            >
+              {pinned ? <PinOff size={17} /> : <Pin size={17} />}
+              <span>{pinned ? 'Remove from sidebar' : 'Add to sidebar'}</span>
+            </Button>
+            <Link
+              to="/apps/$app"
+              params={{ app: app.id }}
+              search={{ tab: 'overview' }}
+              className="button ghost icon"
+              aria-label={admin ? 'Set up ' + app.name : 'About ' + app.name}
+              title={admin ? 'Set up' : 'About'}
+            >
+              <Settings2 size={19} />
+            </Link>
+          </span>
+        </div>
+      </header>
+      <div className="settingsBody appPage">
+        <RunState app={app} admin={admin} />
+        <AppHomeCards app={app} />
+      </div>
+    </div>
+  )
+}
+
 function AppPage() {
   const loaded = Route.useLoaderData()
   const { session } = Route.useRouteContext()
@@ -818,13 +894,23 @@ function AppPage() {
     setApp(next)
     void router.invalidate()
   }
+  // The app's page is what it's for; how it's set up is behind the gear.
+  const page = app.events.includes('home') && app.mode !== 'off'
+  if (page && !tab) return <OwnPage app={app} admin={session.admin} />
+  const shown = !tab || (!session.admin && tab !== 'activity') ? 'overview' : tab
   return (
     <div className="settingsPage">
       <header className="paneHeader">
         <div className="paneTitle">
-          <Link to="/apps" className="button ghost icon" aria-label="Back">
-            <ArrowLeft size={20} />
-          </Link>
+          {page ? (
+            <Link to="/apps/$app" params={{ app: app.id }} className="button ghost icon" aria-label={'Back to ' + app.name}>
+              <ArrowLeft size={20} />
+            </Link>
+          ) : (
+            <Link to="/apps" className="button ghost icon" aria-label="Back">
+              <ArrowLeft size={20} />
+            </Link>
+          )}
           <AppIcon app={app} />
           <div className="domainTitle">
             <h1>{app.name}</h1>
@@ -840,8 +926,8 @@ function AppPage() {
           <p className="hint">You can use this app, see what it did and undo it. Only admins of this workspace can change the app.</p>
         )}
         <Tabs
-          value={session.admin || tab === 'activity' ? (tab ?? 'overview') : 'overview'}
-          onValueChange={(value) => void navigate({ search: { tab: value === 'overview' ? undefined : (value as Tab) }, replace: true })}
+          value={shown}
+          onValueChange={(value) => void navigate({ search: { tab: value as Tab }, replace: true })}
           className="appTabs"
         >
           <TabsList aria-label={app.name}>
@@ -853,7 +939,8 @@ function AppPage() {
             {session.admin && <TabsTab value="code">Code</TabsTab>}
           </TabsList>
           <TabsPanel value="overview">
-            <AppHomeCards app={app} />
+            {!page && <AppHomeCards app={app} />}
+            <WhereItShows app={app} team={!!session.team} />
             {session.admin ? <Overview app={app} apply={apply} /> : <section className="card"><Stats app={app} /></section>}
           </TabsPanel>
           {session.admin && (

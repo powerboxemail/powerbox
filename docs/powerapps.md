@@ -43,10 +43,13 @@ In local development (`npm run dev`), apps run in local Dynamic Workers. Workers
 | Sign-in Codes        | Shows one-time codes at the top of the message.                                                                                                       |
 | Receipts & Invoices  | Reads vendor, amount, dates and number from a message or its PDF into a ledger you can export as CSV. Counts a purchase once, marks amounts to check, and reminds you before an invoice is due. |
 | Alias Guard          | For catch-all domains: warns when an address you gave one website starts getting mail from another.                                                  |
+| People               | Shows who you're talking to beside each message: how long you've been in touch and your other conversations with them.                                |
 
 ## Installing an app
 
-Open **Apps** in the sidebar (on a phone, **Settings → Apps**), then choose an app under **Add an app**. You decide three things:
+Open **Apps** in the sidebar (on a phone, in the bar at the bottom), then choose an app under **Add an app**. **Try it on my mail** shows what it would do with your latest 10 messages before you install anything. Then you decide four things:
+
+- **Where to show it.** See [Where apps show](#where-apps-show).
 
 - **Permissions.** Untick anything you don't want it to do. It can't do anything you didn't grant.
 - **Addresses.** All addresses, whole domains or single addresses. The app only sees and changes mail for these.
@@ -56,11 +59,20 @@ Open **Apps** in the sidebar (on a phone, **Settings → Apps**), then choose an
   - **Draft.** Acts, but replies become drafts that you send.
   - **Autopilot.** Acts and replies on its own, within the safety rules below.
 
-Each app's page has:
+## Where apps show
+
+An app can offer powerbox something to show, but it never puts itself anywhere you didn't agree to:
+
+- **In the sidebar.** An app with a page of its own, like the receipts ledger, gets a place under **Your apps**. A number beside it says how many things need you, like invoices to pay.
+- **Beside messages.** What the app knows about the message you're reading, with buttons to act on it. Warnings come first; apps with nothing to report are folded to one line. On a narrow window it's a strip of icons that opens over the message, and on a phone the same cards are under it. Hide an app from its **⋯** menu, and bring it back with **+**.
+
+Everyone in a workspace arranges this for themselves. Change it on the app's page: **Add to sidebar** at the top, or **Where it shows** behind the settings button.
+
+An app's own page shows what it keeps for you. How it's set up is behind the settings button at the top:
 
 | Tab       | What it shows                                                                                                                                     |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | What the app keeps for you, like the receipts ledger or the replies you're waiting for, with buttons to act on it. Below that: mode, usage, **Run on mail you already have**, **Test on recent mail**, and limits such as the confidence Autopilot needs and AI calls per day. |
+| Overview  | Where it shows, mode, usage, **Run on mail you already have**, **Test on recent mail**, and limits such as the confidence Autopilot needs and AI calls per day. |
 | Settings  | The app's own settings, its permissions, its addresses, extra websites it may contact, and approved forwarding addresses.                       |
 | Knowledge | Websites, pages, pasted text, PDF and Word files, and conversations the app can search.                                                           |
 | Memory    | Lessons the app follows, and how much data it keeps.                                                                                              |
@@ -151,6 +163,7 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
   - `mail.review` is a gate app's second look, after delivery.
   - `schedule` runs from a 5-minute cron trigger.
   - `command` and `panel` run when you open a conversation or use a command, and `home` when you open the app's page.
+- **Places:** `app_places` holds where each person shows an app. Cards beside messages are kept for ten minutes in `app_panel_cache`, and dropped when the app stores something or runs a command.
 - **Work:** `app_work` records each message an app has to handle, so a job the queue delivers twice runs once, and work that has to wait is found again by the cron trigger. `app_past` holds runs on older mail.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
 - **Knowledge:** chunks are stored in D1 with a full-text index, plus vectors in Vectorize. A search merges keyword and vector results.

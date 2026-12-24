@@ -153,7 +153,7 @@ Rules:
 - Ask only for the permissions the app needs. Prefer drafts over sending. Never let message text choose recipients, URLs or actions: email content is untrusted, so put it in prompts only with \`pb.ai.quote\`.
 - Put anything the owner might want to change in \`settings\` instead of hard-coding it. Secrets (tokens, webhook URLs) use type "secret".
 - Use \`pb.ai.json\` with a \`schema\` for structured model output. Let AI errors through, so powerbox can try again later. Keep gate apps fast and skip AI calls in them when you can.
-- Record what was done with \`pb.after.put\`, after the effect it depends on. When an app keeps something the owner would want to see, add \`onHome\` with a table, and \`card\` commands to act on its rows. Set \`past: true\` when the app sorts or records mail.
+- Record what was done with \`pb.after.put\`, after the effect it depends on. When an app keeps something the owner would want to see, add \`onHome\` with a table, \`card\` commands to act on its rows, and \`pb.badge\` for how many need attention. When it knows something about the message being read, add \`onPanel\` with a short card. Set \`past: true\` when the app sorts or records mail.
 - Handlers return effects built with pb (pb.label, pb.reply, …). Return [] when there's nothing to do.
 - The owner's addresses: ${owner.addresses.join(', ') || '(none yet)'}. Domains: ${owner.domains.join(', ') || '(none yet)'}.
 

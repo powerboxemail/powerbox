@@ -209,7 +209,25 @@ export type BuildMessage = {
   next?: string[]
 }
 
-export type PanelGroup = { app: string; name: string; icon: Icon | null; gate: boolean; cards: Card[]; error: string | null }
+export type PanelGroup = {
+  app: string
+  name: string
+  icon: Icon | null
+  gate: boolean
+  cards: Card[]
+  links?: AppHome['links']
+  error: string | null
+}
+
+type PlacedApp = { id: string; name: string; icon: Icon | null; gate: boolean }
+
+/** Where you show apps. */
+export type AppPlaces = {
+  /** In your sidebar, with the number each one shows. */
+  sidebar: (PlacedApp & { badge: number; tone: Tone | null })[]
+  /** Apps with something to show beside messages. */
+  side: (PlacedApp & { hidden: boolean })[]
+}
 
 export type AppCommand = Command & { app: string; appName: string; addresses: string[] }
 

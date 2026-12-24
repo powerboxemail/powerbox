@@ -11,6 +11,7 @@ import { loadMailEvents } from './events'
 import { indexSource } from './knowledge'
 import { resumePast, stepPast } from './past'
 import { GATE_MS, invoke, type AppsRuntime, type Job } from './runner'
+import { hiddenBeside } from './places'
 import { claim, dueWork, finish, pruneWork } from './work'
 import { appRow, enabledApps, has, inScope, specOf, type AppSpec } from './store'
 
@@ -358,22 +359,21 @@ export async function runCommand(
   const { timezone } = await config(rt.db)
   const result = await invoke(rt, spec, { type: 'command', command: { id: commandId, mail, args } }, { messageId, timezone })
   const applied = await applyEffects(rt, spec, { type: 'command', mail }, result.effects)
+  // Commands may also write to storage as they run.
+  await rt.db.run('DELETE FROM app_panel_cache WHERE app_id=?', spec.id)
   return { cards: applied.cards, outcomes: applied.outcomes.map(summarize), error: result.error ?? null }
 }
 
 export const summarize = (o: Outcome) => ({ type: o.effect.type, status: o.status, detail: o.detail })
 
+type Links = Record<string, { threadId: string; folder: string }>
+
 /**
- * What the app shows on its own page. Rows that open a message get its
- * conversation, when the message is still there and in the app's addresses.
+ * Where the rows of an app's cards lead: the conversation of each message
+ * that's still there and in the app's addresses.
  */
-export async function homeCards(rt: AppsRuntime, appId: string) {
-  const spec = await specOf(rt.env, await appRow(rt.db, appId))
-  if (!spec.manifest.events.includes('home') || spec.mode === 'off' || !rt.env.LOADER) return { cards: [] as Card[], links: {}, error: null }
-  const { timezone } = await config(rt.db)
-  const result = await invoke(rt, spec, { type: 'home' }, { timezone, quiet: true })
-  const { cards } = await applyEffects(rt, spec, { type: 'home' }, result.effects, { record: false, dryRun: true })
-  const links: Record<string, { threadId: string; folder: string }> = {}
+async function linksOf(rt: AppsRuntime, spec: AppSpec, cards: Card[]) {
+  const links: Links = {}
   const ids = [...new Set(cards.flatMap((c) => c.table?.rows.flatMap((r) => (r.messageId ? [r.messageId] : [])) ?? []))]
   for (let i = 0; i < ids.length; i += 80) {
     const batch = ids.slice(i, i + 80)
@@ -383,7 +383,17 @@ export async function homeCards(rt: AppsRuntime, appId: string) {
     ))
       if (inScope(spec.addresses, m.address)) links[m.id] = { threadId: m.thread_id, folder: m.folder }
   }
-  return { cards, links, error: result.error ?? null }
+  return links
+}
+
+/** What the app shows on its own page. */
+export async function homeCards(rt: AppsRuntime, appId: string) {
+  const spec = await specOf(rt.env, await appRow(rt.db, appId))
+  if (!spec.manifest.events.includes('home') || spec.mode === 'off' || !rt.env.LOADER) return { cards: [] as Card[], links: {}, error: null }
+  const { timezone } = await config(rt.db)
+  const result = await invoke(rt, spec, { type: 'home' }, { timezone, quiet: true })
+  const { cards } = await applyEffects(rt, spec, { type: 'home' }, result.effects, { record: false, dryRun: true })
+  return { cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
 }
 
 const PANEL_TTL_MS = 10 * 60_000
@@ -391,24 +401,32 @@ const PANEL_TTL_MS = 10 * 60_000
 /** Who a panel group is from, as the reader shows it. */
 const about = (spec: AppSpec) => ({ app: spec.id, name: spec.name, icon: spec.manifest.icon ?? null, gate: !!spec.manifest.gate })
 
-/** Cards apps show beside a conversation, cached briefly per message. */
-export async function panelCards(rt: AppsRuntime, messageId: string) {
+type PanelItem = ReturnType<typeof about> & { cards: Card[]; links: Links; error: string | null }
+
+/**
+ * Cards apps show beside a message, cached briefly. Apps `email` hid there
+ * don't run.
+ */
+export async function panelCards(rt: AppsRuntime, messageId: string, email?: string) {
   const [row] = await rt.db.all<{ address: string }>('SELECT address FROM messages WHERE id=?', messageId)
   if (!row) throw new Problem(404, 'Message unavailable.')
-  const { apps, settings } = await appsFor(rt, 'panel', row.address)
-  const out: { app: string; name: string; icon: string | null; gate: boolean; cards: Card[]; error: string | null }[] = []
+  const [{ apps, settings }, hidden] = await Promise.all([
+    appsFor(rt, 'panel', row.address),
+    email ? hiddenBeside(rt.db, email) : new Set<string>(),
+  ])
+  const out: PanelItem[] = []
   await Promise.all(
     apps.map(async (spec) => {
+      if (hidden.has(spec.id)) return
+      const add = async (cards: Card[], error: string | null) => {
+        if (cards.length || error) out.push({ ...about(spec), cards, links: await linksOf(rt, spec, cards), error })
+      }
       const [cached] = await rt.db.all<{ cards: string; hash: string; at: number }>(
         'SELECT cards,hash,at FROM app_panel_cache WHERE app_id=? AND message_id=?',
         spec.id,
         messageId,
       )
-      if (cached && cached.hash === spec.hash && Date.now() - cached.at < PANEL_TTL_MS) {
-        const cards = JSON.parse(cached.cards) as Card[]
-        if (cards.length) out.push({ ...about(spec), cards, error: null })
-        return
-      }
+      if (cached && cached.hash === spec.hash && Date.now() - cached.at < PANEL_TTL_MS) return add(JSON.parse(cached.cards) as Card[], null)
       const mail = await mailFor(rt, spec, messageId)
       if (!mail) return
       const result = await invoke(rt, spec, { type: 'panel', mail }, { messageId, timezone: settings.timezone })
@@ -422,8 +440,7 @@ export async function panelCards(rt: AppsRuntime, messageId: string) {
         JSON.stringify(result.error ? [] : applied.cards),
         Date.now(),
       )
-      if (applied.cards.length || result.error)
-        out.push({ ...about(spec), cards: applied.cards, error: result.error ?? null })
+      await add(applied.cards, result.error ?? null)
     }),
   )
   return out.sort((a, b) => a.name.localeCompare(b.name))
