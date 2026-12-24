@@ -15,6 +15,7 @@ import { indexSource } from './knowledge'
 import { resumePast, stepPast } from './past'
 import { GATE_MS, invoke, type AppsRuntime, type Job } from './runner'
 import { hiddenIn } from './places'
+import { messagesIn } from './view'
 import { claim, dueWork, finish, pruneWork } from './work'
 import { appRow, enabledApps, has, inScope, specOf, type AppSpec } from './store'
 
@@ -408,7 +409,11 @@ type Links = Record<string, { threadId: string; folder: string }>
  */
 async function linksOf(rt: AppsRuntime, spec: AppSpec, cards: Card[]) {
   const links: Links = {}
-  const ids = [...new Set(cards.flatMap((c) => [...(c.table?.rows ?? []), ...(c.list?.items ?? [])].flatMap((r) => (r.messageId ? [r.messageId] : []))))]
+  const ids = [
+    ...new Set(
+      cards.flatMap((c) => [...[...(c.table?.rows ?? []), ...(c.list?.items ?? [])].flatMap((r) => (r.messageId ? [r.messageId] : [])), ...(c.view ? messagesIn(c.view.html) : [])]),
+    ),
+  ]
   for (let i = 0; i < ids.length; i += 80) {
     const batch = ids.slice(i, i + 80)
     for (const m of await rt.db.all<{ id: string; thread_id: string; folder: string; address: string }>(

@@ -47,6 +47,8 @@ In local development (`npm run dev`), apps run in local Dynamic Workers. Workers
 | Writing Helper      | While you write: fixes spelling, makes a message shorter, warmer or more formal, translates it, writes a reply from your notes, suggests a subject.                                                                                                                         |
 | Saved Replies       | Keeps answers you write again and again, and puts one in your message with a click. `{name}` becomes the other person’s first name, or is left out.                                                                                                                                         |
 | Send Check          | Stops you before you send a message that forgot its attachment, still has a blank to fill in, or goes to a mistyped address.                                                                                                                                                |
+| Deals               | A board for work you might win. Add a message, move it from stage to stage, and see what your open deals are worth and which have gone quiet. |
+| Mail Rhythm         | Shows when your mail comes in, hour by hour over four weeks, and the quietest time to get something done. |
 | People              | Shows who you're talking to beside each message: how long you've been in touch and your other conversations with them.                                                                                                                                                      |
 
 ## Installing an app
@@ -73,6 +75,8 @@ An app can offer powerbox something to show, but it never puts itself anywhere y
 - **In your message list.** Some apps put a short label on a message: an amount and when it’s due, a sign-in code, “Waiting for a reply”, “Draft ready”. An app has one label on a message, and takes it away when it no longer matters.
 - **While you write.** Choose **Apps** next to Send for what your apps can do with the message: fix its spelling, insert a saved reply, remind you if nobody answers. Select a part first to change only that. When an app would replace what you wrote, you see the new text first, and you can undo it. Apps read a message you’re writing only when you use them there, or when you send it.
 - **Floating.** Keep up to three widgets on screen while you read and write. Choose **Keep floating** on a widget, or in the **⋯** menu of an app beside a message. Drag one by its title, or focus the title and use the arrow keys; it snaps to the left or right edge. Fold it to its icon with **–**. An app from beside a message follows the message you open; drop it on the side panel to put it back. On a phone, each floating widget is a button that opens a sheet. Each browser remembers its own.
+
+Most of what apps show is drawn by powerbox. An app can also draw something itself, like the board in Deals. That runs no scripts, loads nothing from the web and can't be seen outside its own box: a button in it can only run one of the app's own commands or open a message.
 
 Everyone in a workspace arranges this for themselves. Change it on the app's page: **Add to sidebar** at the top, or **Where it shows** behind the settings button.
 
@@ -172,6 +176,7 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
   - `schedule` runs from a 5-minute cron trigger.
   - `command` and `panel` run when you open a conversation or use a command, and `home` when you open the app's page.
 - **Labels in the list:** `message_chips` holds one for each app and message. “Draft ready” isn’t stored: it’s there while the draft is.
+- **Views apps draw:** a card's `view` is HTML that `src/server/apps/view.ts` cleans with an allowlist. `src/ui/app-view.tsx` shows it in a frame without `allow-scripts`, under a policy that loads nothing, and listens for clicks on `data-command` and `data-message` from outside. App code only ever runs in its own Dynamic Worker.
 - **Places:** `app_places` holds where each person shows an app, and `app_widgets` what's on their Home, in order. Floating widgets are remembered by the browser. Cards beside messages are kept for ten minutes in `app_panel_cache`, and dropped when the app stores something or runs a command.
 - **Work:** `app_work` records each message an app has to handle, so a job the queue delivers twice runs once, and work that has to wait is found again by the cron trigger. `app_past` holds runs on older mail.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.

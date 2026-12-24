@@ -135,13 +135,15 @@ const install = async () => {
   for (const t of templates) await post('app/install', { template: t.id, mode: 'autopilot', granted: t.permissions, settings: settings[t.id] ?? {} })
   await post('app/source', { id: 'business-autoreply', kind: 'text', title: 'Shop handbook', text: KNOWLEDGE })
   // As someone who has settled in would have it.
-  for (const id of ['daily-brief', 'follow-up', 'receipts']) await post('app/places', { id, place: 'sidebar', shown: true })
+  for (const id of ['daily-brief', 'follow-up', 'receipts', 'deals']) await post('app/places', { id, place: 'sidebar', shown: true })
   for (const [id, widget] of [
     ['daily-brief', 'today'],
     ['to-do', 'list'],
+    ['deals', 'pipeline'],
     ['follow-up', 'waiting'],
     ['receipts', 'due'],
     ['receipts', 'spent'],
+    ['mail-rhythm', 'week'],
   ])
     await post('app/on-home', { id, widget, shown: true })
   for (const text of ['Order boxes for the January subscriptions', 'Book the van for the Aarhus fair', 'Send Lea the new opening hours'])
@@ -201,6 +203,39 @@ if (!process.env.EMPTY) {
     const item = { kind: 'receipt', vendor, amount, currency: 'EUR', date, description: 'Studio supplies', paid: true, messageId: 'earlier-' + i }
     await db.prepare("INSERT INTO app_storage(app_id,key,value,updated_at) VALUES ('receipts',?,?,?)").bind('r:earlier-' + i, JSON.stringify(item), Date.now()).run()
   }
+  // Work in progress on the Deals board, one of them from a message.
+  const store = (app: string, key: string, value: unknown) => db.prepare('INSERT OR REPLACE INTO app_storage(app_id,key,value,updated_at) VALUES (?,?,?,?)').bind(app, key, JSON.stringify(value), Date.now()).run()
+  const label = await db.prepare("SELECT id,thread_id,created_at FROM messages WHERE subject='Signed quote'").first<{ id: string; thread_id: string; created_at: number }>()
+  for (const [i, [title, who, amount, stage, days, closed]] of (
+    [
+      ['Winter roast label', 'Jonas Berg', 4200, 'Quote sent', 1, 0],
+      ['Menus for Bistro Sol', 'Bistro Sol', 1850, 'Quote sent', 11, 0],
+      ['Festival posters, 3 colours', 'Lea Holst', 6400, 'Talking', 2, 0],
+      ['Wedding stationery', 'Amélie Tremblay', 980, 'Talking', 9, 0],
+      ['School visit and workshop', 'Emil', null, 'New', 0, 0],
+      ['Zine, 300 copies', 'Orbit Zine', 2300, 'New', 3, 0],
+      ['Opening night flyers', 'Northloop', 1200, 'Won', 6, 1],
+      ['Calendar 2027', 'Hostwell', 3000, 'Lost', 14, 1],
+    ] as const
+  ).entries()) {
+    const last = Date.now() - days * DAY - 3_600_000
+    const from = i === 0 && label ? { messageId: label.id, threadId: label.thread_id } : {}
+    await store('deals', 'd:demo-' + i, { title, who, amount, stage, at: last, last, closed: closed ? last : null, ...from })
+    if (i === 0 && label) await store('deals', 't:' + label.thread_id, 'demo-0')
+  }
+  await db.prepare("UPDATE apps SET badge=2, badge_tone='warning' WHERE id='deals'").run()
+  // Four weeks of mail coming in, busiest on weekday mornings.
+  const rhythm = []
+  for (let day = 0; day < 28; day++) {
+    const at = new Date(Date.now() - day * DAY)
+    const weekday = (at.getUTCDay() + 6) % 7
+    for (let hour = 0; hour < 24; hour++) {
+      const usual = weekday > 4 ? (hour > 9 && hour < 20 ? 0.4 : 0.05) : hour < 6 ? 0.05 : hour < 12 ? 2.6 - Math.abs(hour - 9) * 0.6 : hour < 18 ? 1.3 - (hour === 14 ? 1 : 0) : 0.4
+      for (let n = 0; n < Math.floor(usual + ((day * 7 + hour * 13) % 10) / 10); n++)
+        rhythm.push(db.prepare("INSERT INTO app_storage(app_id,key,value,updated_at) VALUES ('mail-rhythm',?,'1',?)").bind(`m:${at.toISOString().slice(0, 10)}:${weekday}:${hour}:demo${n}`, Date.now()))
+    }
+  }
+  await db.batch(rhythm)
   // The ledger covers the older mail too.
   await post('app/past', { id: 'receipts', days: 3650 })
 }

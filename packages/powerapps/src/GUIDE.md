@@ -145,7 +145,8 @@ Effect builders (each returns an effect to put in the result):
 - `pb.chip(text, { tone?, ttl?, messageId? })`: the app's short label on a message in the message list. `''` takes it away
 - `pb.write(text, { replace?: 'selection' | 'message' })`, `pb.subject(text)`: only in a command run on a message being written
 - `pb.badge(count, tone?)`: the number beside the app's name in the sidebar: how many things need the owner now. `0` takes it away. Not shown in Test only
-- `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], list?, bars?, ask?, table?, actions?, copy?, download?: { name, type, content } })`
+- ``pb.html`<b>${name}</b>` ``: HTML for a card's `view`, with what's put in escaped. See [Drawing it yourself](#drawing-it-yourself)
+- `pb.card({ title, body?, tone?, quiet?, fields?: [{ label, value }], stats?: [{ label, value, hint? }], list?, bars?, ask?, table?, view?, actions?, copy?, download?: { name, type, content } })`
 
 Cards can hold a table and buttons, which is what an app's page is made of:
 
@@ -246,6 +247,59 @@ export default {
   },
 }
 ```
+
+### Drawing it yourself
+
+When a list, a table, stats or bars can't show it, like a board, a heatmap, a timeline or a gauge, a card can hold a `view`: HTML
+with CSS and SVG that the app writes with `pb.html`. It works on any card. Use the ordinary parts of a card wherever they fit, since
+they already look right everywhere; draw only what they can't do.
+
+```js
+return pb.card({
+  title: 'Goals',
+  view: pb.html`<style>
+      .track { height: 8px; border-radius: 4px; background: var(--surface-2) }
+      .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent) }
+    </style>
+    <ul>${goals.map((g) => pb.html`<li>
+      <b>${g.name}</b> <small>${g.done} of ${g.of}</small>
+      <div class="track"><i style="width:${Math.min(100, (g.done / g.of) * 100)}%"></i></div>
+      <button data-command="step" data-args="${{ id: g.id }}">One more</button>
+    </li>`)}</ul>
+    <form><input name="name" required placeholder="New goal" aria-label="New goal"><button data-command="add">Add</button></form>`,
+})
+```
+
+`pb.html` escapes everything put into it, except other pieces made with it. Lists are joined, plain objects become JSON, and `false`,
+`null` and `undefined` leave nothing. Write CSS directly in the template: a value put inside `<style>` is escaped too, which breaks
+quotes and `>`.
+
+**Scripts never run in a view**, and nothing loads from the web. These attributes make it work instead:
+
+| Attribute                                  | What it does                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `data-command="move"`                      | Runs that command when it's chosen. On a field, when its value changes.                                   |
+| `data-args="${{ id: 1 }}"`                 | What the command gets as `args`: strings, numbers, booleans and null.                                     |
+| `data-confirm="Remove it?"`                | Asks first.                                                                                               |
+| `data-message="${messageId}"`              | Opens that message.                                                                                       |
+
+A command from a button in a `<form>` also gets the form's fields, by `name`: numbers from `type="number"` and `"range"`, true or
+false from checkboxes, text from the rest. Enter presses the form's first button. A field with a `data-command` of its own sends
+its value under its `name`, or as `args.value`. After a command the app draws the card again. Check every value: it's what a person
+typed.
+
+- Colors follow the owner's theme, light and dark: `--surface`, `--surface-2` (a quiet background), `--border`, `--border-strong`,
+  `--text`, `--text-2`, `--text-3` (hints), `--accent`, `--on-accent`, `--accent-text`, `--accent-soft`, `--success`, `--warning`,
+  `--danger`, and `--radius`. Use these, never fixed colors, and leave the page's background alone.
+- Buttons, fields, tables and headings are styled already. `class="primary"`, `"ghost"` or `"danger"` changes a button,
+  `<span class="tag" data-tone="success">` is a small label, `class="muted"` is for hints, and `class="sr-only"` is only for screen readers.
+- It's as wide as its place: 230 pixels when floating, up to 900 on the app's page. Make it fit with flexible grids and
+  `@media (max-width: …)`, which measures the view, not the screen. It's as tall as what's in it.
+- Give fields and icon buttons an `aria-label`, and never say something with color alone. An SVG that means something gets
+  `role="img"` and an `aria-label`.
+- Dates in `<time>2026-12-24</time>` are shown the owner's way.
+- Left out: links to websites, images other than `data:` ones, password and file fields, `<script>`, frames, and in SVG `<use>`,
+  `<filter>` and `<foreignObject>`.
 
 ### In the message list
 

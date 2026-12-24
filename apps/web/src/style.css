@@ -7934,6 +7934,18 @@ kbd,
   }
 }
 
+/* What an app draws itself, in its locked frame. */
+.appView {
+  /* The frame's own padding leaves room for focus rings. */
+  margin: 0 -3px;
+}
+.appView iframe {
+  display: block;
+  width: 100%;
+  height: 0;
+  border: 0;
+  background: none;
+}
 /* Under a message in the list: what apps say about it, then its labels. */
 .rowChips {
   display: flex;

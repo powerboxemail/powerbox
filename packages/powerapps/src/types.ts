@@ -425,6 +425,13 @@ export type Card = {
   table?: CardTable
   /** One line to type in. Its command gets what was typed as `args.text`. */
   ask?: { label: string; command: string; button?: string; placeholder?: string; args?: CommandArgs }
+  /**
+   * Something the app draws itself, as HTML with CSS and SVG, usually made
+   * with `pb.html`. powerbox cleans it and shows it in a locked frame: no
+   * scripts, nothing loaded from elsewhere. `data-command`, `data-args`,
+   * `data-confirm` and `data-message` make parts of it work.
+   */
+  view?: { html: string }
   actions?: CardAction[]
   /** A file the owner can save, such as a CSV export. */
   download?: { name: string; type: string; content: string }

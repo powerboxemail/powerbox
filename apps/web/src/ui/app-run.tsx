@@ -29,6 +29,7 @@ const brief = (c: Card) =>
   !c.download &&
   !c.copy &&
   !c.actions &&
+  !c.view &&
   (c.body?.length ?? 0) < 120
 
 /**

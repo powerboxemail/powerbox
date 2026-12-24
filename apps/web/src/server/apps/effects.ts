@@ -8,6 +8,7 @@ import { loadContent, messageRow } from '../content'
 import type { AppsRuntime } from './runner'
 import { putValue } from './host'
 import { has, inScope, type AppSpec } from './store'
+import { viewHtml } from './view'
 
 const tone = z.enum(['info', 'success', 'warning', 'danger'])
 const id = z.string().max(600).optional()
@@ -57,6 +58,7 @@ const card = z.object({
   bars: z.array(z.object({ label: text(40), value: z.number().finite().min(0), text: text(60).optional() })).max(24).optional(),
   table: table.optional(),
   ask: z.object({ label: text(80).min(1), command: text(40), button: text(30).optional(), placeholder: text(120).optional(), args: args.optional() }).optional(),
+  view: z.object({ html: text(200_000) }).optional(),
   actions: z.array(action).max(6).optional(),
   download: z.object({ name: text(120), type: text(100), content: text(2_000_000) }).optional(),
 })
@@ -378,7 +380,8 @@ export async function applyEffects(
       storing = false
     }
     if (effect.type === 'card') {
-      if (['command', 'panel', 'home', 'widget', 'compose'].includes(event.type) || spec.preview) cards.push(effect.card)
+      if (['command', 'panel', 'home', 'widget', 'compose'].includes(event.type) || spec.preview)
+        cards.push(effect.card.view ? { ...effect.card, view: { html: await viewHtml(effect.card.view.html) } } : effect.card)
       continue
     }
     if (effect.type === 'warn') {

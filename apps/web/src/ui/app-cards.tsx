@@ -33,6 +33,7 @@ import type {
   Tone,
 } from '../apps-model'
 import { usePlaces, usePlacesKnown } from './app-places'
+import { AppView } from './app-view'
 import { toast } from './toast'
 
 const TONE_ICON: Record<Tone, typeof Info> = {
@@ -108,34 +109,62 @@ function ActionButton({
         {action.label}
       </Button>
       {action.confirm && (
-        <AlertDialog
+        <ConfirmAction
+          action={action}
           open={asking}
-          onOpenChange={(open, details) => {
-            setAsking(open)
-            if (!open && details.returnValue === 'confirm') void start()
+          onClose={(yes) => {
+            setAsking(false)
+            if (yes) void start()
           }}
-        >
-          <AlertDialogBackdrop className="backdrop" />
-          <AlertDialogContent className="dialog">
-            <AlertDialogTitle>{action.label}?</AlertDialogTitle>
-            <AlertDialogDescription>{action.confirm}</AlertDialogDescription>
-            <div className="dialogActions">
-              <AlertDialogClose className="ghost">Cancel</AlertDialogClose>
-              <AlertDialogClose
-                value="confirm"
-                className={danger ? 'primary dangerFill' : 'primary'}
-              >
-                {action.label}
-              </AlertDialogClose>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
+        />
       )}
     </>
   )
 }
 
+/** Asks what the app wants asked before one of its commands runs. */
+export function ConfirmAction({
+  action,
+  open,
+  onClose,
+}: {
+  action: CardAction
+  open: boolean
+  onClose: (confirmed: boolean) => void
+}) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (!next) onClose(details.returnValue === 'confirm')
+      }}
+    >
+      <AlertDialogBackdrop className="backdrop" />
+      <AlertDialogContent className="dialog">
+        <AlertDialogTitle>{action.label}?</AlertDialogTitle>
+        <AlertDialogDescription>{action.confirm}</AlertDialogDescription>
+        <div className="dialogActions">
+          <AlertDialogClose className="ghost">Cancel</AlertDialogClose>
+          <AlertDialogClose
+            value="confirm"
+            className={
+              action.tone === 'danger' ? 'primary dangerFill' : 'primary'
+            }
+          >
+            {action.label}
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 const FOLDERS = ['sent', 'archive', 'quarantine', 'trash']
+/** Where a message an app points to opens. */
+export const messageRoute = (link: AppHome['links'][string]) => ({
+  folder: FOLDERS.includes(link.folder) ? link.folder : 'inbox',
+  thread: link.threadId,
+})
 
 /**
  * Apps write dates as 2026-12-24, which sorts and stores well. People get
@@ -259,10 +288,7 @@ function MessageLink({
   return (
     <Link
       to="/mail/$folder/$thread"
-      params={{
-        folder: FOLDERS.includes(link.folder) ? link.folder : 'inbox',
-        thread: link.threadId,
-      }}
+      params={messageRoute(link)}
       className="link"
     >
       {children}
@@ -493,6 +519,14 @@ export function CardParts({
         </dl>
       )}
       {!!card.bars?.length && <Bars bars={card.bars} label={card.title} />}
+      {card.view && (
+        <AppView
+          html={card.view.html}
+          title={card.title}
+          links={links}
+          onRun={onRun}
+        />
+      )}
       {card.list && (
         <ListView
           list={card.list}

@@ -68,6 +68,33 @@ export function parseJson(text) {
   throw new Error('The model did not answer with JSON.')
 }
 
+/** What `html` made, so it isn't escaped again inside another one. @type {WeakSet<object>} */
+const made = new WeakSet()
+/** @type {Record<string, string>} */
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+/** @param {string} text */
+const escaped = (text) => text.replace(/[&<>"']/g, (c) => ENTITIES[c])
+
+/** @param {unknown} value @returns {string} */
+function markup(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return ''
+  if (Array.isArray(value)) return value.map(markup).join('')
+  if (typeof value === 'object') return made.has(value) ? /** @type {{ html: string }} */ (value).html : escaped(JSON.stringify(value))
+  return escaped(String(value))
+}
+
+/**
+ * HTML for a card's `view`. Everything put into it is escaped, except other
+ * pieces made with it; lists are joined, and plain objects become JSON, for
+ * `data-args`. False, null and undefined leave nothing.
+ * @param {TemplateStringsArray} strings @param {...unknown} values
+ */
+export function html(strings, ...values) {
+  const out = { html: strings.reduce((all, s, i) => all + markup(values[i - 1]) + s) }
+  made.add(out)
+  return out
+}
+
 /**
  * Why `value` doesn't fit a JSON Schema, or null when it does. Covers what
  * model answers need: types, required properties, enums, items and ranges.
@@ -399,6 +426,7 @@ export function createPb(host, event, logs) {
     subject: (text) => fx({ type: 'subject', text }),
     /** @param {Card} card */
     card: (card) => fx({ type: 'card', card }),
+    html,
     /** Only in a gate app's `onMail`: also run `onReview` once it's delivered. */
     review: () => fx({ type: 'review' }),
   }
