@@ -1011,8 +1011,6 @@ select:focus {
   /* A plain auto column grows to its widest line; this keeps it to the row. */
   grid-template-columns: minmax(0, 1fr);
   gap: 0.12rem;
-  /* Nothing in the text column may run under the icons beside it. */
-  overflow-x: clip;
 }
 .rowTop {
   display: flex;
@@ -1059,17 +1057,25 @@ select:focus {
   color: var(--a-text);
   font-weight: 650;
 }
-.rowMeta {
-  display: grid;
-  justify-items: center;
+/* Muted, files and star: beside the date, only on rows that have them. */
+.rowMarks {
+  display: flex;
+  align-self: center;
+  flex-shrink: 0;
   gap: 0.35rem;
-  width: 14px;
-  padding-top: 1.55rem;
   color: var(--text-3);
 }
+.rowMarks:empty {
+  display: none;
+}
+/* In the row's left margin, level with the middle of the picture. */
 .unreadDot {
-  width: 9px;
-  height: 9px;
+  --size: 6px;
+  position: absolute;
+  top: calc(0.8rem + 20px - var(--size) / 2);
+  left: 2px;
+  width: var(--size);
+  height: var(--size);
   border-radius: 999px;
   background: var(--a);
 }
@@ -2794,16 +2800,30 @@ select:focus {
   background: var(--border);
 }
 
-/* Rows: receiving address */
-.subjectLine {
+/* Rows: the preview, then where the message is: labels, who has it, its address. */
+.snippetLine {
   display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.6rem;
   min-width: 0;
 }
-.subjectLine .subject {
+.snippetLine .snippet {
   flex: 1;
   min-width: 0;
+}
+.rowTags {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.4rem;
+  max-width: 42%;
+  min-width: 0;
+}
+.rowTags:has(.labelChips) {
+  max-width: 58%;
+}
+.rowTags:empty {
+  display: none;
 }
 .via {
   flex-shrink: 1;
@@ -2829,6 +2849,18 @@ select:focus {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.rowTags .via {
+  max-width: none;
+}
+/* Plain text. It gives up its room before anything beside it is cut short,
+   down to its icon. */
+.rowTags .viaAddress {
+  flex-shrink: 100000;
+  min-width: 12px;
+  padding: 0;
+  background: none;
+  font-weight: 500;
 }
 
 /* Domains */
@@ -3632,6 +3664,10 @@ select:focus {
   .row .avatar {
     width: 44px;
     height: 44px;
+  }
+  .unreadDot {
+    top: calc(0.8rem + 22px - var(--size) / 2);
+    left: 1px;
   }
   .backButton {
     visibility: visible;
@@ -4581,10 +4617,19 @@ kbd,
   gap: 0.3rem;
   min-width: 0;
 }
-.subjectLine .labelChips {
+.snippetLine .labelChips {
   flex-wrap: nowrap;
-  overflow: hidden;
   flex-shrink: 1;
+}
+.snippetLine .labelChip {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 18px;
+}
+.snippetLine .labelMore {
+  flex-shrink: 0;
 }
 .readerSubject + .labelChips {
   margin: -0.25rem 0 0.75rem;
@@ -5698,13 +5743,14 @@ kbd,
 .rowItem[data-swipe] .rowCheck {
   visibility: hidden;
 }
+/* Level with the name, so the subject under it stays readable. */
 .rowActions {
   position: absolute;
-  top: 0.55rem;
-  right: 0.6rem;
+  top: 2px;
+  right: 0.35rem;
   display: none;
   gap: 0.1rem;
-  padding: 0.15rem;
+  padding: 0;
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
@@ -5716,8 +5762,8 @@ kbd,
   .rowItem:has(:focus-visible) .rowActions {
     display: flex;
   }
-  .rowItem:hover .row time,
-  .rowItem:has(:focus-visible) .row time {
+  .rowItem:hover .row :is(time, .rowMarks),
+  .rowItem:has(:focus-visible) .row :is(time, .rowMarks) {
     visibility: hidden;
   }
 }

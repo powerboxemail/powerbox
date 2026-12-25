@@ -53,7 +53,7 @@ import { oneAddress } from '../inbox-scope'
 import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
-import { LabelChips } from '../ui/app-cards'
+import { RowLabels } from '../ui/app-cards'
 import { DomainIcon } from '../ui/domain-icon'
 import { ScopeMenu } from '../ui/scope'
 import {
@@ -1061,17 +1061,23 @@ function MailList() {
                           </time>
                         )}
                       </span>
-                      <span className="subjectLine">
-                        <span className="subject">
-                          {d.subject || '(No subject)'}
-                        </span>
-                        {manyAddresses && <Via address={d.from} />}
+                      <span className="subject">
+                        {d.subject || '(No subject)'}
                       </span>
-                      {'error' in d && d.error ? (
-                        <span className="snippet scheduleError">{d.error}</span>
-                      ) : (
-                        <span className="snippet">{d.snippet}</span>
-                      )}
+                      <span className="snippetLine">
+                        {'error' in d && d.error ? (
+                          <span className="snippet scheduleError">
+                            {d.error}
+                          </span>
+                        ) : (
+                          <span className="snippet">{d.snippet}</span>
+                        )}
+                        {manyAddresses && (
+                          <span className="rowTags">
+                            <Via address={d.from} />
+                          </span>
+                        )}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -1136,6 +1142,13 @@ function MailList() {
                     data-unread={m.unread ? '' : undefined}
                     data-selected={thread === m.thread_id ? '' : undefined}
                   >
+                    {!!m.unread && (
+                      <span
+                        className="unreadDot"
+                        role="img"
+                        aria-label="Unread"
+                      />
+                    )}
                     <SenderAvatar name={who.name} email={who.email} />
                     <span className="rowMain">
                       <span className="rowTop">
@@ -1150,6 +1163,22 @@ function MailList() {
                             </span>
                           )}
                         </b>
+                        <span className="rowMarks">
+                          {m.muted && <BellOff size={14} aria-label="Muted" />}
+                          {m.files > 0 && (
+                            <Paperclip
+                              size={14}
+                              aria-label={m.files + ' attachments'}
+                            />
+                          )}
+                          {!!m.starred && (
+                            <Star
+                              size={14}
+                              className="starred"
+                              aria-label="Starred"
+                            />
+                          )}
+                        </span>
                         <time
                           dateTime={new Date(m.created_at).toISOString()}
                           title={
@@ -1166,65 +1195,48 @@ function MailList() {
                           )}
                         </time>
                       </span>
-                      <span className="subjectLine">
-                        <span className="subject">
-                          {m.hit_subject?.includes('\u0002') ? (
-                            <Marked text={m.hit_subject} />
+                      <span className="subject">
+                        {m.hit_subject?.includes('\u0002') ? (
+                          <Marked text={m.hit_subject} />
+                        ) : (
+                          m.subject || '(No subject)'
+                        )}
+                      </span>
+                      <span className="snippetLine">
+                        <span className="snippet">
+                          {m.hit_body?.includes('\u0002') ? (
+                            <Marked text={m.hit_body.replace(/\s+/g, ' ')} />
                           ) : (
-                            m.subject || '(No subject)'
+                            m.body.replace(/\s+/g, ' ').trim()
                           )}
                         </span>
-                        {everywhere ? (
-                          <span className="via folderTag">{m.folder}</span>
-                        ) : (
-                          m.folder === 'archive' &&
-                          folder !== 'archive' && (
-                            <span className="via folderTag">Archived</span>
-                          )
-                        )}
-                        {showVia && <Via address={m.address} />}
-                        {session.team && m.assignee && (
-                          <span
-                            className="via assigneeTag"
-                            title={'Assigned to ' + m.assignee}
-                          >
-                            <UserCheck size={12} aria-hidden="true" />
-                            <span>
-                              {m.assignee.toLowerCase() ===
-                              session.email.toLowerCase()
-                                ? 'Me'
-                                : shortPerson(m.assignee)}
+                        <span className="rowTags">
+                          {everywhere ? (
+                            <span className="via folderTag">{m.folder}</span>
+                          ) : (
+                            m.folder === 'archive' &&
+                            folder !== 'archive' && (
+                              <span className="via folderTag">Archived</span>
+                            )
+                          )}
+                          <RowLabels labels={m.labels ?? []} />
+                          {session.team && m.assignee && (
+                            <span
+                              className="via assigneeTag"
+                              title={'Assigned to ' + m.assignee}
+                            >
+                              <UserCheck size={12} aria-hidden="true" />
+                              <span>
+                                {m.assignee.toLowerCase() ===
+                                session.email.toLowerCase()
+                                  ? 'Me'
+                                  : shortPerson(m.assignee)}
+                              </span>
                             </span>
-                          </span>
-                        )}
-                        <LabelChips labels={m.labels ?? []} />
+                          )}
+                          {showVia && <Via address={m.address} />}
+                        </span>
                       </span>
-                      <span className="snippet">
-                        {m.hit_body?.includes('\u0002') ? (
-                          <Marked text={m.hit_body.replace(/\s+/g, ' ')} />
-                        ) : (
-                          m.body.replace(/\s+/g, ' ').trim()
-                        )}
-                      </span>
-                    </span>
-                    <span className="rowMeta">
-                      {m.unread ? (
-                        <span className="unreadDot" aria-label="Unread" />
-                      ) : null}
-                      {m.starred ? (
-                        <Star
-                          size={14}
-                          className="starred"
-                          aria-label="Starred"
-                        />
-                      ) : null}
-                      {m.files > 0 && (
-                        <Paperclip
-                          size={14}
-                          aria-label={m.files + ' attachments'}
-                        />
-                      )}
-                      {m.muted && <BellOff size={14} aria-label="Muted" />}
                     </span>
                   </Link>
                   <span className="rowCheck">
