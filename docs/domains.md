@@ -12,7 +12,7 @@ The domain, or its parent zone, must be on one of your connected Cloudflare acco
 
 ## Connect a domain
 
-1. Open **Settings → Domains → Connect**, or **Connect domain** in the sidebar.
+1. Open **Settings → Domains → Connect**, or **Connect domain** in the inboxes menu beside Compose.
 2. Enter `example.com` or a subdomain such as `mail.example.com`, and choose the Cloudflare account it lives on.
 3. powerbox finds the zone (when it has an API token), checks DNS and opens the domain's setup page.
 

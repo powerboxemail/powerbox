@@ -49,6 +49,7 @@ import {
   unschedule,
 } from './drafts'
 import { listScheduled, scheduleDraft } from './schedule'
+import { scopeParts } from '../inbox-scope'
 import { FOLDERS, searchMessages } from './search'
 import {
   ACTIONS,
@@ -1115,7 +1116,7 @@ async function dispatch(
         page,
         scope: (url.searchParams.get('scope') || '')
           .toLowerCase()
-          .slice(0, 254),
+          .slice(0, 8000),
         offsetMinutes,
         actorEmail: actor.email,
       }),
@@ -1132,41 +1133,56 @@ async function dispatch(
     // Trashed messages show only when you're looking in Trash.
     const trash = url.searchParams.get('folder') === 'trash'
     const threadId = url.searchParams.get('id') || ''
-    const messages = db.all<
-      Omit<Mail, 'labels' | 'outgoing'> & {
-        meta?: string | null
-        labels: string
-        raw_key: string | null
-        content_key: string | null
-        outgoing: number
-      }
-    >(
-      `SELECT m.*, m.raw_key IS NULL outgoing, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
-      FROM messages m WHERE thread_id=? AND folder ${trash ? '=' : '<>'} 'trash' ORDER BY created_at DESC,id DESC LIMIT 6 OFFSET ?`,
-      threadId,
-      page * 5,
-    )
+    const inThread = `thread_id=? AND folder ${trash ? '=' : '<>'} 'trash'`
+    const pageOf = (order: 'ASC' | 'DESC', limit: number, offset: number) =>
+      db.all<
+        Omit<Mail, 'labels' | 'outgoing'> & {
+          meta?: string | null
+          labels: string
+          raw_key: string | null
+          content_key: string | null
+          outgoing: number
+        }
+      >(
+        `SELECT m.*, m.raw_key IS NULL outgoing, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
+        FROM messages m WHERE ${inThread} ORDER BY created_at ${order},id ${order} LIMIT ? OFFSET ?`,
+        threadId,
+        limit,
+        offset,
+      )
+    const messages = pageOf('DESC', 6, page * 5)
     const [rows, muted, assignee] = await Promise.all([
       messages,
       isMuted(db, threadId),
       assigneeOf(db, threadId),
     ])
-    const shown = rows.slice(0, 5)
+    const more = rows.length > 5
+    // A long conversation also shows how it started, and how much is between.
+    const [counted, starts] = more
+      ? await Promise.all([
+          db.all<{ n: number }>(
+            `SELECT count(*) n FROM messages WHERE ${inThread}`,
+            threadId,
+          ),
+          page === 0 ? pageOf('ASC', 1, 0) : [],
+        ])
+      : [[], []]
+    const shown = [...rows.slice(0, 5), ...starts]
     const notesOf = async () =>
       db.all<{
-          id: number
-          message_id: string
-          app_id: string
-          tone: string
-          title: string
-          body: string | null
-          created_at: number
-          name: string | null
-        }>(
-          `SELECT n.*, a.name FROM message_notes n LEFT JOIN apps a ON a.id=n.app_id
+        id: number
+        message_id: string
+        app_id: string
+        tone: string
+        title: string
+        body: string | null
+        created_at: number
+        name: string | null
+      }>(
+        `SELECT n.*, a.name FROM message_notes n LEFT JOIN apps a ON a.id=n.app_id
           WHERE n.message_id IN (${shown.map(() => '?').join(',')}) ORDER BY n.id`,
-          ...shown.map((m) => m.id),
-        )
+        ...shown.map((m) => m.id),
+      )
     const senders = [
       ...new Set(
         shown.filter((m) => !m.outgoing).map((m) => m.sender.toLowerCase()),
@@ -1176,30 +1192,33 @@ async function dispatch(
       shown.length ? notesOf() : [],
       blockedAmong(db, senders),
     ])
+    const items = shown.map(
+      ({ meta, raw_key: _raw, content_key: _content, ...m }) => ({
+        ...m,
+        ...peopleAndFiles(meta),
+        outgoing: !!m.outgoing,
+        blocked: !m.outgoing && blocked.has(m.sender.toLowerCase()),
+        labels: labelsOf(m.labels),
+        notes: notes
+          .filter((n) => n.message_id === m.id)
+          .map((n) => ({
+            id: n.id,
+            app: n.app_id,
+            appName: n.name ?? n.app_id,
+            tone: n.tone,
+            title: n.title,
+            body: n.body,
+            at: n.created_at,
+          })),
+      }),
+    )
     return Response.json({
       muted,
       assignee,
-      items: shown.map(
-        ({ meta, raw_key: _raw, content_key: _content, ...m }) => ({
-          ...m,
-          ...peopleAndFiles(meta),
-          outgoing: !!m.outgoing,
-          blocked: !m.outgoing && blocked.has(m.sender.toLowerCase()),
-          labels: labelsOf(m.labels),
-          notes: notes
-            .filter((n) => n.message_id === m.id)
-            .map((n) => ({
-              id: n.id,
-              app: n.app_id,
-              appName: n.name ?? n.app_id,
-              tone: n.tone,
-              title: n.title,
-              body: n.body,
-              at: n.created_at,
-            })),
-        }),
-      ),
-      more: rows.length > 5,
+      items: items.slice(0, 5),
+      start: items[5],
+      total: counted[0]?.n ?? page * 5 + rows.length,
+      more,
     })
   }
   if (path === '/api/flag' && !get) {
@@ -1257,11 +1276,24 @@ async function dispatch(
     return Response.json(result)
   }
   if (path === '/api/trash/empty' && !get) {
-    const changed = await emptyTrash(env, db)
+    const { scope } = z
+      .object({
+        // A scope that names no inbox is refused: it must never mean all mail.
+        scope: z
+          .string()
+          .max(8000)
+          .toLowerCase()
+          .refine((s) => scopeParts(s).length > 0)
+          .optional(),
+      })
+      .parse(await request.json())
+    const changed = await emptyTrash(env, db, scope)
     await log({
       category: 'mail',
       action: 'trash.empty',
-      detail: `${changed} deleted for good`,
+      detail:
+        `${changed} deleted for good` +
+        (scope ? ` from ${scopeParts(scope).join(', ')}`.slice(0, 300) : ''),
     })
     return Response.json({ changed })
   }

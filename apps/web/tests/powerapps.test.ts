@@ -71,6 +71,9 @@ test('apps run in Dynamic Workers: gate apps act on real mail, capabilities and 
     })
     cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
     assert.equal((await req('address', { address: 'hello@example.com' })).status, 200)
+    // An inbox choice that names nothing is refused, never taken as all mail.
+    for (const scope of ['', ' , ']) assert.equal((await req('trash/empty', { scope })).status, 400)
+    assert.deepEqual((await req('trash/empty', { scope: 'hello@example.com' })).body, { changed: 0 })
 
     const apps = await req<{ templates: { id: string }[]; bindings: { loader: boolean; ai: boolean } }>('apps')
     assert.equal(apps.status, 200)

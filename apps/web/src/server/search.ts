@@ -1,5 +1,6 @@
 import type { Store, Value } from '@powerbox/storage'
 import type { AppChip } from '../apps-model'
+import { scopeParts } from '../inbox-scope'
 import { LIST_PAGE_SIZE } from '../model'
 
 /**
@@ -336,6 +337,29 @@ async function newestRows(
   return []
 }
 
+/** Limits messages `m` to the chosen inboxes, or null for all of them. */
+export function scopeFilter(
+  scope?: string,
+): { sql: string; args: string[] } | null {
+  const parts = scopeParts(scope)
+  if (!parts.length) return null
+  if (parts.length > 1)
+    // As JSON, since D1 takes at most 100 parameters.
+    return {
+      sql: `(+m.address IN (SELECT value FROM json_each(?))
+      OR substr(m.address,instr(m.address,'@')) IN (SELECT value FROM json_each(?)))`,
+      args: [
+        JSON.stringify(parts.filter((s) => !s.startsWith('@'))),
+        JSON.stringify(parts.filter((s) => s.startsWith('@'))),
+      ],
+    }
+  const [only] = parts
+  return only.startsWith('@')
+    ? { sql: 'substr(m.address,-length(?))=?', args: [only, only] }
+    : // The + keeps SQLite on messages_listed, which is in the list's order.
+      { sql: '+m.address=?', args: [only] }
+}
+
 /** One page of a folder's conversations, filtered by a search query, newest first. */
 export async function searchMessages(
   db: Store,
@@ -367,13 +391,10 @@ export async function searchMessages(
     where.unshift('m.folder=?')
     args.unshift(folder)
   }
-  if (input.scope.startsWith('@')) {
-    where.push('substr(m.address,-length(?))=?')
-    args.push(input.scope, input.scope)
-  } else if (input.scope) {
-    // The + keeps SQLite on messages_listed, which is in the list's order.
-    where.push('+m.address=?')
-    args.push(input.scope)
+  const scope = scopeFilter(input.scope)
+  if (scope) {
+    where.push(scope.sql)
+    args.push(...scope.args)
   }
   if (q.exclude) {
     where.push(

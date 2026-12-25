@@ -641,6 +641,33 @@ export function AppChips({ chips }: { chips: AppChip[] }) {
   ))
 }
 
+/** Warnings, which are never the ones left out when only some labels fit. */
+const WARNING_LABELS = ['suspicious', 'leaked alias']
+
+/** One label and how many more there are: a list row has room for no more. */
+export function RowLabels({ labels }: { labels: string[] }) {
+  if (!labels.length) return null
+  const shown =
+    labels.find((l) => WARNING_LABELS.includes(l.toLowerCase())) ?? labels[0]!
+  const more = labels.filter((l) => l !== shown)
+  return (
+    <span className="labelChips" title={labels.join(', ')}>
+      <span className="labelChip" data-label={shown.toLowerCase()}>
+        {shown}
+      </span>
+      {more.length > 0 && (
+        <span
+          className="labelChip labelMore"
+          role="img"
+          aria-label={'Also ' + more.join(', ')}
+        >
+          +{more.length}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function LabelChips({
   labels,
   onRemove,

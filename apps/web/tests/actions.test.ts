@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ingest, referencesOf, sendDraft } from '../src/server/mail'
-import { act, mailHousekeeping, wakeSnoozed, type ActInput } from '../src/server/actions'
+import { act, emptyTrash, mailHousekeeping, wakeSnoozed, type ActInput } from '../src/server/actions'
 import { messageRow, renderMessage } from '../src/server/content'
 import { searchMessages } from '../src/server/search'
 import { getDraft, newDraft, sendStoredDraft } from '../src/server/drafts'
@@ -296,6 +296,36 @@ test('Trash and Quarantine empty themselves counted from when mail went in', asy
     const later = await mailHousekeeping(h.env as unknown as Env, h.db, Date.now() + 31 * DAY)
     assert.equal(later.trashPurged, 3)
     assert.equal((await h.db.all('SELECT 1 FROM messages')).length, 0)
+  } finally {
+    h.file.close()
+  }
+})
+
+test('Empty Trash deletes only the inboxes on screen', async () => {
+  const h = setup()
+  try {
+    for (const [i, address] of ['a@one.example', 'b@one.example', 'c@two.example', 'd@three.example'].entries()) {
+      await seedMailbox(h.db, address)
+      for (const folder of ['trash', 'inbox'])
+        await h.db.run(
+          "INSERT INTO messages(id,address,folder,sender,recipient,subject,body,created_at,thread_id) VALUES(?,?,?,'x@y.example',?,'Hi','',?,?)",
+          folder + i,
+          address,
+          folder,
+          address,
+          i,
+          folder + i,
+        )
+    }
+    const left = async () => (await h.db.all<{ address: string }>("SELECT address FROM messages WHERE folder='trash' ORDER BY id")).map((r) => r.address)
+    const empty = (scope?: string) => emptyTrash(h.env as unknown as Env, h.db, scope)
+    assert.equal(await empty('nobody@one.example'), 0)
+    assert.equal(await empty('b@one.example'), 1)
+    assert.deepEqual(await left(), ['a@one.example', 'c@two.example', 'd@three.example'])
+    assert.equal(await empty('a@one.example,@two.example'), 2)
+    assert.deepEqual(await left(), ['d@three.example'])
+    assert.equal(await empty(), 1)
+    assert.equal((await h.db.all("SELECT 1 FROM messages WHERE folder='inbox'")).length, 4, 'other folders stay')
   } finally {
     h.file.close()
   }

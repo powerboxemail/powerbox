@@ -4,12 +4,12 @@
 
 The sidebar has two parts:
 
-- **Folders:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Outbox, Archive, Quarantine and Trash.
-- **Inboxes:** All inboxes, each connected domain, and the addresses under each domain.
+- **Inboxes:** the button beside Compose. Tick any mix of domains and addresses, or **All inboxes**.
+- **Folders:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Outbox, Archive, and Quarantine & Trash, one page with a switch between the two.
 
-Folders and inboxes combine. For example, choose **acme.test** and then **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows a small tag with the address it was sent to.
+Folders and inboxes combine. For example, tick **acme.test** and then choose **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows the address it was sent to, at the end of its preview.
 
-On tablets and phones the inbox list moves into a switcher button above the message list.
+On phones the inboxes button sits above the message list. On larger screens the list shows which inboxes you ticked, and you can change them there too.
 
 A dot next to a domain means one of its setup steps needs attention. Open the domain in **Settings** to fix it.
 
@@ -18,10 +18,10 @@ A dot next to a domain means one of its setup steps needs attention. Open the do
 - The list shows one row per conversation: the people in it (you're "me"), how many messages it has, and its newest message. A conversation is bold while any message in it is unread.
 - Select a conversation to open it. On wide screens the reader opens beside the list. On phones it opens full screen, with a back button.
 - Opening a conversation marks it read. Unread messages and the newest one open fully; older ones fold to a line, and selecting one unfolds it.
-- The newest message opens when you open a conversation, with any you haven't read. If mail arrives while you're reading, what you had open stays open, and the new message opens too with a coloured border until you've seen it. If it's out of view, a button takes you to it.
+- The newest message opens when you open a conversation, with any you haven't read. If mail arrives while you're reading, what you had open stays open, and the new message opens too with a coloured bar beside it until you've seen it. If it's out of view, a button takes you to it.
 - Select an attachment to look at it in powerbox: pictures, PDFs, text, code, spreadsheets saved as CSV, sound and video. The arrow keys step through a message's files. powerbox checks that a file is what its name says before showing it. PDFs are drawn as pictures and web pages are shown as text, so nothing in a file can run. Other kinds of file download.
 - Each message lists its attachments and an **Original .eml** download. Downloads require your session and are served so the browser can't run them.
-- Long conversations load five messages at a time. Select **Show older messages** to load more.
+- A long conversation shows its first message and its newest five. A line between them says how many older messages there are; select it to load five more.
 
 ### Profile pictures
 
@@ -46,7 +46,7 @@ Almost every action shows a notice with **Undo**.
 - **Label as** adds or removes a label, or makes a new one. Labels show as chips and work with `label:` in search.
 - **Report spam** moves a conversation to **Quarantine** with a *spam* label. **Not spam**, or **Release to Inbox**, brings it back. Quarantine empties itself after the number of days set on the Apps page, counted from when mail went in.
 - **Block** a sender from a message's or conversation's menu: just that address, or everyone at their domain. Their new mail goes straight to Trash, already read, and no app sees it. Blocking doesn't bounce the mail, so senders can't tell. You can also move what they've already sent to Trash. Unblock them from the same menu, or under **Settings → Blocked senders**, where you can also add an address or domain.
-- **Delete** moves a conversation, your replies included, to **Trash**. In a conversation, **Delete this message** removes just one message. **Restore** puts each message back where it was. Trash deletes everything for good 30 days after it went in. **Delete forever** and **Empty Trash now** don't wait, and ask first.
+- **Delete** moves a conversation, your replies included, to **Trash**. In a conversation, **Delete this message** removes just one message. **Restore** puts each message back where it was. Trash deletes everything for good 30 days after it went in. **Delete forever** and **Empty Trash now** don't wait, and ask first. While you're showing only some inboxes, **Empty Trash now** deletes only their mail.
 - **Print** opens the conversation on plain white pages and starts printing.
 - **View source** shows a received message's raw headers and body in a new tab.
 
@@ -157,7 +157,7 @@ Each device remembers its own choice.
 
 On phones powerbox works like an app:
 
-- A bottom tab bar holds Inbox, Sent, Drafts, Archive and Settings, with unread counts. Scheduled, Snoozed, Quarantine and Trash are under Settings.
+- A bottom tab bar holds Inbox, Sent, Drafts, Archive and Settings, with unread counts. Scheduled, Snoozed, and Quarantine & Trash are under Settings.
 - Long-press a conversation for its menu, or tap its picture to start selecting.
 - A floating button opens Compose.
 - The reader and composer open full screen.

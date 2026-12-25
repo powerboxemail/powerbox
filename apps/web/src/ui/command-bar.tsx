@@ -28,6 +28,7 @@ import { useEffect, useState } from 'react'
 import clientEdition from '#edition/client'
 import type { Session } from '../model'
 import { composeNew } from './compose-store'
+import { oneAddress } from '../inbox-scope'
 import { folders } from './data'
 import { editionSections, sections } from './settings-sections'
 import { setHelpOpen } from './shortcuts'
@@ -59,7 +60,7 @@ export function CommandBar({
   const scope = useRouterState({
     select: (s) => (s.location.search as { in?: string }).in,
   })
-  const from = scope && !scope.startsWith('@') ? scope : undefined
+  const from = oneAddress(scope)
   const [query, setQuery] = useState('')
   // Each time it opens, it starts with an empty search.
   useEffect(() => {
