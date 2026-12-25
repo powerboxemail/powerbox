@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { inScope } from '../inbox-scope'
 
 export type Counts = {
   inbox: number
@@ -38,6 +39,6 @@ export function useCounts() {
 export function unreadIn(c: Counts, scope?: string) {
   if (!scope) return c.inbox
   return Object.entries(c.byAddress)
-    .filter(([a]) => (scope.startsWith('@') ? a.endsWith(scope) : a === scope))
+    .filter(([a]) => inScope(scope, a))
     .reduce((n, [, v]) => n + v, 0)
 }

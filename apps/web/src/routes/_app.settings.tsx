@@ -11,7 +11,6 @@ import {
   CalendarClock,
   ChevronRight,
   Clock,
-  ShieldAlert,
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
@@ -19,6 +18,7 @@ import type { ReactNode } from 'react'
 import clientEdition from '#edition/client'
 import { Notifications } from '../ui/notifications'
 import { useCounts } from '../ui/counts'
+import { HELD_NAME } from '../ui/data'
 import { editionSections, sectionOf, sections } from '../ui/settings-sections'
 
 export const Route = createFileRoute('/_app/settings')({
@@ -96,21 +96,6 @@ function SettingsLayout() {
               <li>
                 <Link
                   to="/mail/$folder"
-                  params={{ folder: 'quarantine' }}
-                  className="settingsNavItem"
-                >
-                  <NavItem
-                    Icon={ShieldAlert}
-                    label="Quarantine"
-                    extra={
-                      quarantine > 0 && <em className="count">{quarantine}</em>
-                    }
-                  />
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/mail/$folder"
                   params={{ folder: 'scheduled' }}
                   className="settingsNavItem"
                 >
@@ -144,10 +129,16 @@ function SettingsLayout() {
               <li>
                 <Link
                   to="/mail/$folder"
-                  params={{ folder: 'trash' }}
+                  params={{ folder: 'quarantine' }}
                   className="settingsNavItem"
                 >
-                  <NavItem Icon={Trash2} label="Trash" />
+                  <NavItem
+                    Icon={Trash2}
+                    label={HELD_NAME}
+                    extra={
+                      quarantine > 0 && <em className="count">{quarantine}</em>
+                    }
+                  />
                 </Link>
               </li>
             </ul>

@@ -4,12 +4,12 @@
 
 The sidebar has two parts:
 
-- **Folders:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Outbox, Archive, Quarantine and Trash.
-- **Inboxes:** All inboxes, each connected domain, and the addresses under each domain.
+- **Inboxes:** the button beside Compose. Tick any mix of domains and addresses, or **All inboxes**.
+- **Folders:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Outbox, Archive, and Quarantine & Trash, one page with a switch between the two.
 
-Folders and inboxes combine. For example, choose **acme.test** and then **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows a small tag with the address it was sent to.
+Folders and inboxes combine. For example, tick **acme.test** and then choose **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows a small tag with the address it was sent to.
 
-On tablets and phones the inbox list moves into a switcher button above the message list.
+On phones the inboxes button sits above the message list. On larger screens the list shows which inboxes you ticked, and you can change them there too.
 
 A dot next to a domain means one of its setup steps needs attention. Open the domain in **Settings** to fix it.
 
@@ -46,7 +46,7 @@ Almost every action shows a notice with **Undo**.
 - **Label as** adds or removes a label, or makes a new one. Labels show as chips and work with `label:` in search.
 - **Report spam** moves a conversation to **Quarantine** with a *spam* label. **Not spam**, or **Release to Inbox**, brings it back. Quarantine empties itself after the number of days set on the Apps page, counted from when mail went in.
 - **Block** a sender from a message's or conversation's menu: just that address, or everyone at their domain. Their new mail goes straight to Trash, already read, and no app sees it. Blocking doesn't bounce the mail, so senders can't tell. You can also move what they've already sent to Trash. Unblock them from the same menu, or under **Settings → Blocked senders**, where you can also add an address or domain.
-- **Delete** moves a conversation, your replies included, to **Trash**. In a conversation, **Delete this message** removes just one message. **Restore** puts each message back where it was. Trash deletes everything for good 30 days after it went in. **Delete forever** and **Empty Trash now** don't wait, and ask first.
+- **Delete** moves a conversation, your replies included, to **Trash**. In a conversation, **Delete this message** removes just one message. **Restore** puts each message back where it was. Trash deletes everything for good 30 days after it went in. **Delete forever** and **Empty Trash now** don't wait, and ask first. While you're showing only some inboxes, **Empty Trash now** deletes only their mail.
 - **Print** opens the conversation on plain white pages and starts printing.
 - **View source** shows a received message's raw headers and body in a new tab.
 
@@ -157,7 +157,7 @@ Each device remembers its own choice.
 
 On phones powerbox works like an app:
 
-- A bottom tab bar holds Inbox, Sent, Drafts, Archive and Settings, with unread counts. Scheduled, Snoozed, Quarantine and Trash are under Settings.
+- A bottom tab bar holds Inbox, Sent, Drafts, Archive and Settings, with unread counts. Scheduled, Snoozed, and Quarantine & Trash are under Settings.
 - Long-press a conversation for its menu, or tap its picture to start selecting.
 - A floating button opens Compose.
 - The reader and composer open full screen.

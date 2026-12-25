@@ -137,6 +137,13 @@ test('a folder lists each conversation once, newest first, on every page', async
           '@other.example',
           (m) => m.folder === 'inbox' && m.address === TEAM,
         ],
+        ['inbox', '', ME + ',@other.example', (m) => m.folder === 'inbox'],
+        [
+          'all',
+          '',
+          TEAM + ',@nobody.example',
+          (m) => m.folder !== 'trash' && m.address === TEAM,
+        ],
         [
           'inbox',
           'is:unread in:inbox',
@@ -177,12 +184,18 @@ test('opening a folder reads its newest mail from the index, not the whole folde
       },
     }
     const page = { folder: 'inbox' as const, query: '', page: 0 }
-    for (const scope of ['', ME, '@other.example']) {
+    for (const scope of ['', ME, '@other.example', ME + ',@other.example']) {
       list = ''
       await searchMessages(watched, { ...page, scope })
       const values = [
         'inbox',
-        ...(scope.startsWith('@') ? [scope, scope] : scope ? [scope] : []),
+        ...(scope.includes(',')
+          ? [JSON.stringify([ME]), JSON.stringify(['@other.example'])]
+          : scope.startsWith('@')
+            ? [scope, scope]
+            : scope
+              ? [scope]
+              : []),
       ]
       const plan = file
         .prepare('EXPLAIN QUERY PLAN ' + list)
