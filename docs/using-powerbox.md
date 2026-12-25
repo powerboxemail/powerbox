@@ -7,7 +7,7 @@ The sidebar has two parts:
 - **Inboxes:** the button beside Compose. Tick any mix of domains and addresses, or **All inboxes**.
 - **Folders:** Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, Outbox, Archive, and Quarantine & Trash, one page with a switch between the two.
 
-Folders and inboxes combine. For example, tick **acme.test** and then choose **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows a small tag with the address it was sent to.
+Folders and inboxes combine. For example, tick **acme.test** and then choose **Archive** to see only archived mail for that domain. With **All inboxes** selected, each message shows the address it was sent to, at the end of its preview.
 
 On phones the inboxes button sits above the message list. On larger screens the list shows which inboxes you ticked, and you can change them there too.
 
