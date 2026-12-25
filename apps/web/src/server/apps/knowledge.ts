@@ -171,6 +171,18 @@ async function textOf(env: Settings, db: Store, source: SourceRow) {
   return [{ label: source.title, text: await documentText(env, source.title, object.httpMetadata?.contentType ?? '', bytes) }]
 }
 
+/**
+ * Where an app's vectors are kept. One index can serve many workspaces, so
+ * theirs are kept apart: otherwise the nearest neighbours of a question
+ * would mostly be other workspaces' text, which is never shown and leaves
+ * no room for the app's own. Vectorize takes names up to 64 bytes.
+ */
+async function namespaceOf(env: Settings, app: string) {
+  if (!env.WORKSPACE_ID) return app
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.WORKSPACE_ID + ':' + app))
+  return Array.from(new Uint8Array(digest, 0, 20), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 async function dropChunks(env: Settings, db: Store, source: SourceRow) {
   const ids = (await db.all<{ id: string }>('SELECT id FROM app_chunks WHERE source_id=?', source.id)).map((r) => r.id)
   await db.run('DELETE FROM app_chunks WHERE source_id=?', source.id)
@@ -205,12 +217,13 @@ export async function indexSource(env: Settings, db: Store, id: string) {
     if (env.VECTORIZE && env.AI)
       try {
         const { 'model.embedding': model } = await config(db)
+        const namespace = await namespaceOf(env, source.app_id)
         for (let i = 0; i < rows.length; i += 50) {
           const batch = rows.slice(i, i + 50)
           const vectors = await embed(env, model, batch.map((r) => r.text))
           if (vectors)
             await env.VECTORIZE.upsert(
-              batch.map((r, j) => ({ id: r.id, values: vectors[j], namespace: source.app_id, metadata: { source: source.id } })),
+              batch.map((r, j) => ({ id: r.id, values: vectors[j], namespace, metadata: { source: source.id } })),
             )
         }
       } catch {
@@ -269,7 +282,7 @@ export async function searchKnowledge(env: Settings, db: Store, app: string, que
       const { 'model.embedding': model } = await config(db)
       const [vector] = (await embed(env, model, [query])) ?? []
       if (vector) {
-        const found = await env.VECTORIZE.query(vector, { topK: k * 2, namespace: app })
+        const found = await env.VECTORIZE.query(vector, { topK: k * 2, namespace: await namespaceOf(env, app) })
         add(found.matches.map((m) => m.id))
       }
     } catch {

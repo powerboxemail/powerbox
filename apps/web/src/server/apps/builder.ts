@@ -91,6 +91,84 @@ export async function inspectCode(rt: AppsRuntime, code: string) {
   return { manifest, handlers: [...handlers] }
 }
 
+/** What a call needs, for the ones an app can't work without. */
+const NEEDS: [RegExp, Permission][] = [
+  [/\bpb\.ai\.(text|json)\b/, 'ai'],
+  [/\bpb\.knowledge\./, 'knowledge'],
+  [/\bpb\.(storage|after)\.(put|get|list)\b/, 'storage'],
+  [/\bpb\.mail\.search\b/, 'mail.search'],
+  [/\bpb\.(label|unlabel|move|archive|quarantine|star|markRead)\(/, 'mail.organize'],
+  [/\bpb\.annotate\(/, 'mail.annotate'],
+  [/\bpb\.(draft|write|subject)\(/, 'drafts.create'],
+  [/\bpb\.reply\(/, 'mail.send'],
+  [/\bpb\.forward\(/, 'mail.forward'],
+  [/\bpb\.notify\(/, 'notify'],
+  [/\bpb\.post\(/, 'mail.post'],
+]
+
+/** Permissions the code uses but the manifest doesn't ask for. One it checks with pb.can is its own choice. */
+export const missingPermissions = (code: string, manifest: Manifest) =>
+  NEEDS.filter(([call, p]) => call.test(code) && !manifest.permissions.includes(p) && !new RegExp(`\\bpb\\.can\\(\\s*['"\`]${p.replace('.', '\\.')}['"\`]`).test(code)).map(([, p]) => p)
+
+/** Commands that buttons in the code name but the manifest doesn't have. They'd do nothing. */
+export function unknownCommands(code: string, manifest: Manifest) {
+  const known = new Set((manifest.commands ?? []).map((c) => c.id))
+  const named = [...code.matchAll(/\bdata-command=["']([\w-]+)["']|\bcommand:\s*["']([\w-]+)["']/g)].map((m) => m[1] ?? m[2])
+  return [...new Set(named)].filter((id) => !known.has(id))
+}
+
+const list = (items: string[]) => items.map((i) => `“${i}”`).join(', ')
+
+/**
+ * Looks over a new app as someone trying it would: its manifest covers what
+ * the code does, and its page, widgets and simplest commands work. Nothing is
+ * changed. Says everything that's wrong, or null.
+ */
+export async function tryApp(rt: AppsRuntime, input: { code: string; manifest: Manifest; appId?: string | null; owner: { addresses: string[] } }) {
+  const { code, manifest } = input
+  const problems: string[] = []
+  const missing = missingPermissions(code, manifest)
+  if (missing.length) problems.push(`The app’s permissions are missing ${missing.join(', ')}, which its code uses.`)
+  const unknown = unknownCommands(code, manifest)
+  if (unknown.length) problems.push(`The app’s buttons run ${list(unknown)}, which isn’t in the manifest’s commands. Add it there and handle it in onCommand.`)
+  // Data may be needed before it shows, so this is looked for in the code.
+  const plain = code.includes('pb.html`') && code.match(/(?<!html)`\s*<(?:div|span|button|p|b|strong|small|h\d|ul|li|table|tr|td|th|svg|form|input)\b/)
+  if (plain) problems.push(`The app’s code has HTML in a plain template string (${plain[0].slice(0, 20)}…), which is shown as text. Put pb.html in front of it.`)
+  if (/\bpb\.chip\(/.test(code) && !manifest.chips) problems.push('The app’s manifest needs chips: true, since its code uses pb.chip.')
+
+  // Previews have no network, so an app that needs it can't be opened.
+  if (manifest.network?.length) return problems.join(' ') || null
+  const pages = [
+    ...(manifest.events.includes('home') ? [{ name: 'The app’s page', event: { type: 'home' as const } }] : []),
+    ...(manifest.events.includes('widget') ? (manifest.widgets ?? []).map((w) => ({ name: `The “${w.title}” widget`, event: { type: 'widget' as const, widget: { id: w.id } } })) : []),
+    // One that asks a model would cost a call each time.
+    ...(manifest.events.includes('command') && !/\bpb\.ai\.(text|json)\b/.test(code)
+      ? (manifest.commands ?? [])
+          .filter((c) => c.context === 'global')
+          .map((c) => ({ name: `The “${c.label}” command`, event: { type: 'command' as const, command: { id: c.id, args: {}, mail: null } } }))
+      : []),
+  ]
+  const [spec, { timezone }] = await Promise.all([previewSpec(rt, { ...input, addresses: input.owner.addresses }), config(rt.db)])
+  const found = await Promise.all(
+    pages.map(async ({ name, event }) => {
+      const result = await invoke(rt, spec, event, { timezone, quiet: true })
+      // A model that's busy says nothing about the code.
+      if (result.error) return /\bAI\b|model/.test(result.error) ? null : `${name} stopped with an error: ${result.error}`
+      const { cards, outcomes } = await applyEffects(rt, spec, { type: event.type }, result.effects, { record: false, dryRun: true })
+      const refused = outcomes.find((o) => o.status === 'failed')
+      if (refused) return `${name} returned something powerbox can’t show: ${refused.detail ?? 'a card wasn’t valid.'}`
+      const drawn = cards.map((c) => c.view?.html ?? '').join('')
+      const tag = drawn.match(/&lt;\/?(?:div|span|button|p|b|strong|small|h\d|ul|li|table|tr|td|th|svg|form|input)\b/i)
+      if (tag) return `${name} shows HTML tags as text, like ${tag[0].replace('&lt;', '<')}>. Write every piece with pb.html, also the ones inside loops and conditions.`
+      if (/\[object \w+\]|\[pb\.html \w+:\d+\]/.test(drawn)) return `${name} shows [object Object] instead of what's in it. Put the values themselves into pb.html.`
+      if (cards.some((c) => /<button\b(?![^>]*\baria-label=)[^>]*>\s*<\/button>/.test(c.view?.html ?? '')))
+        return `${name} has a button with nothing on it. Every button needs words, or an icon and an aria-label.`
+      return null
+    }),
+  )
+  return [...problems, ...found.filter((f) => f !== null)].join(' ') || null
+}
+
 export type ReplayItem = {
   messageId: string
   threadId: string
@@ -154,6 +232,7 @@ Rules:
 - Put anything the owner might want to change in \`settings\` instead of hard-coding it. Secrets (tokens, webhook URLs) use type "secret".
 - Use \`pb.ai.json\` with a \`schema\` for structured model output. Let AI errors through, so powerbox can try again later. Keep gate apps fast and skip AI calls in them when you can.
 - Record what was done with \`pb.after.put\`, after the effect it depends on. When an app keeps something the owner would want to see, add \`onHome\` with a table, \`card\` commands to act on its rows, and \`pb.badge\` for how many need attention. When it knows something about the message being read, add \`onPanel\` with a short card. When one question about what it keeps is worth seeing at a glance, add a widget with \`onWidget\` and a card \`list\`. When the owner wants something those can't show, like a board, a calendar or a heatmap, draw it with \`pb.html\` in the card's \`view\`. When it knows one thing worth seeing before a message is opened, set \`chips: true\` and use \`pb.chip\`. When it helps write a message, give it \`compose\` commands that return \`pb.write\`; when it should catch a mistake, use \`onBeforeSend\`. Set \`past: true\` when the app sorts or records mail.
+- When the request is clear enough to start, build it now, and say what you assumed. Don’t offer to build it, or ask whether you should: the owner can change it afterwards.
 - Handlers return effects built with pb (pb.label, pb.reply, …). Return [] when there's nothing to do.
 - The owner's addresses: ${owner.addresses.join(', ') || '(none yet)'}. Domains: ${owner.domains.join(', ') || '(none yet)'}.
 
@@ -284,12 +363,12 @@ export type TurnResult = {
 
 /**
  * One builder turn, streamed: the conversation so far in, events out as the
- * model writes, then the reply and new code. Code that doesn't load gets one
- * automatic fix. `live()` turns false once nobody is listening.
+ * model writes, then the reply and new code. Code that doesn't load, or
+ * whose page stops with an error, gets one automatic fix. `live()` turns false once nobody is listening.
  */
 export async function streamTurn(
   rt: AppsRuntime,
-  input: { messages: ChatMessage[]; code: string | null; owner: { addresses: string[]; domains: string[] } },
+  input: { messages: ChatMessage[]; code: string | null; appId?: string | null; owner: { addresses: string[]; domains: string[] } },
   emit: (event: BuildEvent) => void,
   live: () => boolean,
 ): Promise<TurnResult | null> {
@@ -338,6 +417,9 @@ export async function streamTurn(
     }
   }
 
+  const opens = (code: string, manifest: Manifest) =>
+    tryApp(rt, { code, manifest, appId: input.appId, owner: input.owner }).catch(() => null)
+
   const first = await ask(history as ChatMessage[])
   if (!first) return null
   const result: TurnResult = {
@@ -351,10 +433,13 @@ export async function streamTurn(
   if (!first.code) return result
   // Code that stopped at the token limit can't load, whatever the parser says.
   Object.assign(result, first.cut ? { manifest: null, problem: CUT_OFF } : await check(first.code))
-  if (!result.problem || !live()) return result
+  if (!live()) return result
+  // A page that stops is worth a fix, but the app can still be installed.
+  const stopped = result.manifest && (await opens(first.code, result.manifest))
 
   // One automatic fix, counted like any other builder call.
-  const problem = result.problem
+  const problem = result.problem ?? stopped
+  if (!problem) return result
   try {
     await countAiCall(rt.env, rt.db, 'builder')
   } catch {
@@ -368,13 +453,18 @@ export async function streamTurn(
       role: 'user',
       content: first.cut
         ? 'Your answer was cut off before the module ended. Write the whole module again from the first line, complete, and make it shorter: fewer comments, shared helpers, no repeated code. Answer with one short sentence, then the module, then the Next line.'
-        : `That code didn’t load: ${problem}\nFix it. Answer with one short sentence, then the whole fixed module, then the Next line.`,
+        : `${stopped ? 'That code loads, but I tried it and found this: ' : 'That code didn’t load: '}${problem}\nFix it, and check the rest of the code for the same mistake. Answer with one short sentence, then the whole fixed module, then the Next line.`,
     },
   ])
   if (!second?.code) return result
+  const fixed = second.cut ? { manifest: null, problem: CUT_OFF } : await check(second.code)
+  // Code that loads isn't given up for code that doesn't.
+  if (result.manifest && !fixed.manifest) return result
   result.fix = { problem, message: second.message || 'Fixed it.' }
   result.code = second.code
   if (second.next.length) result.next = second.next
-  Object.assign(result, second.cut ? { manifest: null, problem: CUT_OFF } : await check(second.code))
+  Object.assign(result, fixed)
+  const still = fixed.manifest && (await opens(second.code, fixed.manifest))
+  if (still) result.fix.message += `\n\nOne thing is still wrong. ${still}`
   return result
 }

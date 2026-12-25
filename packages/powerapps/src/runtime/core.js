@@ -75,22 +75,47 @@ const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '
 /** @param {string} text */
 const escaped = (text) => text.replace(/[&<>"']/g, (c) => ENTITIES[c])
 
+/**
+ * Pieces that were turned into text, as `pieces.join('')` does. The text is a
+ * mark that only `html` can read back: it has a random part, so nothing that
+ * comes from a message can pass for one.
+ * @type {Map<string, string>}
+ */
+const marked = new Map()
+const MAX_MARKED = 20_000
+let secret = ''
+let count = 0
+
+/** @param {string} piece */
+function mark(piece) {
+  // Not at load: Workers have no randomness before the first event.
+  secret ||= crypto.randomUUID().replaceAll('-', '')
+  if (marked.size >= MAX_MARKED) marked.delete(/** @type {string} */ (marked.keys().next().value))
+  const name = `[pb.html ${secret}:${count++}]`
+  marked.set(name, piece)
+  return name
+}
+
 /** @param {unknown} value @returns {string} */
 function markup(value) {
   if (value === null || value === undefined || typeof value === 'boolean') return ''
   if (Array.isArray(value)) return value.map(markup).join('')
   if (typeof value === 'object') return made.has(value) ? /** @type {{ html: string }} */ (value).html : escaped(JSON.stringify(value))
-  return escaped(String(value))
+  const text = escaped(String(value))
+  return secret && text.includes(secret) ? text.replace(/\[pb\.html \w+:\d+\]/g, (m) => marked.get(m) ?? m) : text
 }
 
 /**
  * HTML for a card's `view`. Everything put into it is escaped, except other
  * pieces made with it; lists are joined, and plain objects become JSON, for
- * `data-args`. False, null and undefined leave nothing.
- * @param {TemplateStringsArray} strings @param {...unknown} values
+ * `data-args`. False, null and undefined leave nothing. Called as a function,
+ * it puts one value in by the same rules, so a list of pieces is joined.
+ * @param {TemplateStringsArray | unknown} strings @param {...unknown} values
  */
 export function html(strings, ...values) {
-  const out = { html: strings.reduce((all, s, i) => all + markup(values[i - 1]) + s) }
+  const parts = Array.isArray(strings) && 'raw' in strings ? /** @type {TemplateStringsArray} */ (/** @type {unknown} */ (strings)) : null
+  const out = { html: parts ? parts.reduce((all, s, i) => all + markup(values[i - 1]) + s) : markup(strings) }
+  Object.defineProperty(out, 'toString', { value: () => mark(out.html) })
   made.add(out)
   return out
 }

@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Answers customer email from your website, documents and past corrections. Starts by writing drafts for you to check; in Autopilot it checks its own facts, replies to the questions it can answer, and leaves the rest to you.',
   icon: 'reply',
-  version: '2.1.0',
+  version: '2.2.0',
   events: ['mail.received', 'panel', 'command', 'home'],
   // Says “Draft ready” in the list, which powerbox works out itself.
   chips: true,
@@ -118,8 +118,19 @@ const ANSWER = {
 
 const CHECK = {
   type: 'object',
-  properties: { unsupported: { type: 'array', items: { type: 'string' } } },
-  required: ['unsupported'],
+  properties: {
+    asked: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { what: { type: 'string' }, fact: { type: ['string', 'null'] }, answered: { type: 'boolean' } },
+        required: ['what', 'fact', 'answered'],
+      },
+    },
+    unsupported: { type: 'array', items: { type: 'string' } },
+    ownerTopic: { type: ['string', 'null'] },
+  },
+  required: ['asked', 'unsupported', 'ownerTopic'],
 }
 
 /** A gap left for the owner, like “[price for 300 zines]”. */
@@ -168,7 +179,7 @@ async function answer(mail, pb, options = {}) {
       '- fromCustomer: true when they buy from the business, or ask about what it sells or does. False for friends and family, colleagues, landlords, accountants, suppliers, job applicants, anyone selling something to the business, and anything that looks like a scam. The owner answers those.',
       '- needsReply: false when nobody expects an answer: invoices, receipts, shipping or account notices, newsletters, sales pitches to the business, or a plain thank-you.',
       topics.length
-        ? `- topicForOwner: the owner handles these themselves: ${topics.join(', ')}. If the message is about one of them, in any language or wording, name it. Otherwise null.`
+        ? `- topicForOwner: the owner handles these themselves: ${topics.join(', ')}. If any part of the message is about one of them, in any language or wording, name it; wanting to return something counts as a refund. Otherwise null.`
         : '- topicForOwner: null.',
       '- question: what the customer wants to know, as one short question a colleague would understand, without names or personal details.',
       '- intent: a short snake_case label for it, like shipping_question.',
@@ -222,19 +233,31 @@ async function answer(mail, pb, options = {}) {
     return [pb.label('Auto-reply'), pb.draft(reply, { intent, confidence }), pb.annotate('info', 'Drafted without a source', `Check this one closely: ${result.question}`), gap]
   }
   // Before anything goes out unseen, a second pass looks for claims the
-  // sources don't back up.
+  // sources don't back up, and for questions the reply doesn't answer.
   if (pb.app.mode === 'autopilot' && !options.force) {
     const check = () => pb.ai.json({
       system:
-        'You check a customer service reply before it is sent. List every factual claim in the reply (prices, times, policies, stock, promises, contact details, links) that the facts below do not state. Quote each briefly. Greetings, thanks, sympathy, and restating what the customer said are not claims. An empty list means everything is supported.\n\n' + facts.join('\n\n'),
+        [
+          'You check a customer service reply before it is sent.',
+          '- unsupported: every factual claim in the reply (prices, times, policies, stock, promises, contact details, links) that the facts below do not state. Quote each briefly. Greetings, thanks, sympathy, and restating what the customer said are not claims. A rule stated for one product or service doesn’t support a claim about another.',
+          '- asked: every question or request in the customer’s message. what: it, in a few words, as the owner would put it. fact: the words from the facts below that settle it, quoted, or null when nothing there does. Facts about something else, like a different product or a smallest order when they asked for a discount, don’t settle it. A fact that says what we need from them first does. answered: whether the reply tells them that answer, instead of passing over it or answering something else.',
+          topics.length
+            ? `- ownerTopic: the owner answers these themselves: ${topics.join(', ')}. If any part of the customer’s message is about one of them, in any language or wording, name it. Wanting to return something counts as a refund. Otherwise null.`
+            : '- ownerTopic: null.',
+          'An empty unsupported list means every claim is backed up.',
+        ].join('\n') + '\n\n' + facts.join('\n\n'),
       prompt: 'The customer wrote:\n' + pb.ai.quote('email', text.slice(0, 4000)) + '\n\nThe reply to check:\n' + pb.ai.quote('reply', reply),
       schema: CHECK,
       maxTokens: 1500,
       temperature: 0,
     })
-    let { unsupported } = await check()
+    const first = await check()
+    if (first.ownerTopic) return leave(mail, 'Left for you', `This message is about ${first.ownerTopic}, which you asked to handle yourself.`, pb)
+    const missedIn = (/** @type {typeof first} */ c) => c.asked.filter((/** @type {{ fact: string | null, answered: boolean }} */ a) => !a.fact || !a.answered).map((/** @type {{ what: string }} */ a) => a.what)
+    let { unsupported } = first
+    let missed = missedIn(first)
     // Most often it's one sentence too many. Take it out and check again.
-    if (unsupported.length) {
+    if (unsupported.length && !missed.length) {
       const shorter = await pb.ai.text({
         system:
           'You fix a customer service reply before it is sent. Remove the claims listed as unsupported and change nothing else, except what’s needed for it to read well. Add nothing. Answer with only the email text.',
@@ -244,15 +267,28 @@ async function answer(mail, pb, options = {}) {
       })
       if (shorter.trim()) {
         reply = shorter.trim()
-        ;({ unsupported } = await check())
+        const again = await check()
+        unsupported = again.unsupported
+        missed = missedIn(again)
       }
     }
-    if (unsupported.length) {
-      pb.log('Not backed by the sources:', unsupported.join(' | '))
+    if (unsupported.length || missed.length) {
+      const list = (/** @type {string[]} */ items) => items.slice(0, 5).map((u) => '• ' + u.slice(0, 200)).join('\n')
+      if (unsupported.length) pb.log('Not backed by the sources:', unsupported.join(' | '))
+      if (missed.length) pb.log('Not answered:', missed.join(' | '))
       return [
         pb.label('Needs you'),
         pb.draft(reply, { intent, confidence }),
-        pb.annotate('warning', 'Check this draft before you send it', 'These aren’t in what you’ve taught the app:\n' + unsupported.slice(0, 5).map((/** @type {string} */ u) => '• ' + u.slice(0, 200)).join('\n')),
+        pb.annotate(
+          'warning',
+          'Check this draft before you send it',
+          [
+            missed.length ? 'They also want to know, and this doesn’t answer it:\n' + list(missed) : '',
+            unsupported.length ? 'These aren’t in what you’ve taught the app:\n' + list(unsupported) : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+        ),
         pb.after.put('did:' + mail.id, { what: 'left', at: pb.now }, { ttl: 90 * 86_400 }),
       ]
     }

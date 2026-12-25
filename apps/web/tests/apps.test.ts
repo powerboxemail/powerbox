@@ -107,7 +107,7 @@ test('Business Auto-reply drafts from knowledge, sends in Autopilot with safety 
         confidence: 0.92,
         sources: [1],
       }
-    if (system.includes('You check a customer service reply')) return { unsupported: [] }
+    if (system.includes('You check a customer service reply')) return { unsupported: [], asked: [], ownerTopic: null }
     return {}
   })
   const h = setup({ ai })

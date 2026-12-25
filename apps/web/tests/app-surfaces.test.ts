@@ -56,7 +56,7 @@ test('each person arranges their own apps; nothing is in the sidebar until it’
 
 test('Receipts counts what’s to pay in the sidebar, and marks it paid from beside the message', async () => {
   const h = setup({
-    ai: fakeAi(() => ({ kind: 'invoice', vendor: 'Fjord Print AS', amount: 1240.5, currency: 'EUR', date: '2020-01-01', due: '2020-01-20', number: 'INV-204', paid: false, description: 'Paper' })),
+    ai: fakeAi(() => ({ buyer: 'reader', kind: 'invoice', vendor: 'Fjord Print AS', amount: 1240.5, currency: 'EUR', date: '2020-01-01', due: '2020-01-20', number: 'INV-204', paid: false, description: 'Paper' })),
   })
   try {
     await seedMailbox(h.db)

@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Checks every message before it reaches your inbox for spoofing, look-alike domains, strangers using a colleague’s name, mismatched links, payment pressure and requests for passwords or codes. Risky mail goes to Quarantine with an explanation.',
   icon: 'shield',
-  version: '2.0.0',
+  version: '2.0.1',
   events: ['mail.received', 'mail.review', 'command', 'panel', 'home'],
   gate: true,
   permissions: ['mail.read', 'mail.organize', 'mail.annotate', 'ai', 'storage', 'notify'],
@@ -244,7 +244,7 @@ const askAi = (mail, reasons, pb, timeoutMs) =>
   pb.ai.json(
     {
       system:
-        'You are an email security analyst for a business. Decide whether an email is a scam or phishing attempt. Weigh who really sent it (the checks), what it wants, and whether that fits. Ordinary invoices, reminders, newsletters, delivery notices and sign-in codes from senders that pass the checks are not scams, even when they mention money or a deadline. Give the reason in one short sentence for a person who isn’t technical.',
+        'You are an email security analyst for a business. Decide whether an email is a scam or phishing attempt. Weigh who really sent it (the checks), what it wants, and whether that fits. Ordinary invoices, reminders, newsletters, delivery notices and sign-in codes from senders that pass the checks are not scams, even when they mention money or a deadline. Someone the reader has had mail from before, asking for the reader’s bank details so they can pay the reader, is ordinary too; being asked to send money, or to pay into a different account, is not. Give the reason in one short sentence for a person who isn’t technical.',
       prompt: [
         `Checks: DMARC ${mail.signals.dmarc}, DKIM ${mail.signals.dkim}, SPF ${mail.signals.spf}. ${mail.signals.firstContact ? 'First message ever from this address.' : 'You’ve had mail from this address before.'}`,
         `Findings so far: ${reasons.join(' ') || 'none'}`,

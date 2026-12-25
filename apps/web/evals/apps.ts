@@ -68,8 +68,8 @@ async function deliver(m: Mail) {
   const [row] = await all<{ id: string }>('SELECT id FROM messages WHERE internet_id=?', '<' + m.id + '@mail.example>')
   ids.set(m.id, row.id)
 }
-// Mail that depends on earlier mail comes in the second round.
-const later = (m: Mail) => !!m.re || !!m.expect.scam || m.id === 'reminder'
+// Mail that depends on earlier mail, or on knowing its sender, comes in the second round.
+const later = (m: Mail) => !!m.re || !!m.expect.scam || ['reminder', 'share'].includes(m.id)
 for (const round of [mail.filter((m) => !later(m)), mail.filter(later)]) {
   await Promise.all(round.map(deliver))
   await drain()

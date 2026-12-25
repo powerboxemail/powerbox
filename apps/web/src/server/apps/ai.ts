@@ -56,6 +56,13 @@ const MAX_STREAM_TOKENS = 65_536
 
 const stripThinking = (text: string) => text.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
 
+/**
+ * Some models (gpt-oss) put narrow or fixed spaces and hyphens inside
+ * ordinary words and numbers, where search and people expect plain ones.
+ */
+export const plainText = (text: string) =>
+  text.replace(/(?<=[\p{L}\p{N}])[\u00a0\u202f\u2007](?=[\p{L}\p{N}])/gu, ' ').replace(/(?<=[\p{L}\p{N}])\u2011(?=[\p{L}\p{N}])/gu, '-')
+
 export function messagesOf(request: AiRequest): ChatMessage[] {
   const messages: ChatMessage[] = []
   if (request.system) messages.push({ role: 'system', content: request.system.slice(0, 60_000) })
@@ -203,7 +210,7 @@ export async function chat(env: Settings, model: string, request: AiRequest) {
     out = await run()
     tokens += out.usage?.total_tokens ?? 0
   }
-  const text = textOf(out)
+  const text = plainText(textOf(out))
   if (!text && out.choices?.[0]?.finish_reason === 'length')
     throw new Problem(502, 'The model used up maxTokens before it answered. Ask for more tokens.')
   return { text, tokens }
@@ -236,7 +243,9 @@ export async function* chatStream(
     temperature: Math.max(0, Math.min(2, request.temperature ?? 0.4)),
     stream: true,
   }
-  if (/glm-5/.test(model)) inputs.reasoning_effort = 'low'
+  // Left alone, these think for minutes before the first line of code. A
+  // service at LLM_URL runs its own model, whatever this one is called.
+  if (/glm-5|deepseek-v4/.test(model) && !env.LLM_URL) inputs.reasoning_effort = 'low'
   const stream = (await sendTolerant(env, model, inputs)) as ReadableStream<BufferSource>
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader()
   // Models that think inside <think> tags put them first in the answer.

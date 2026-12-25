@@ -116,14 +116,14 @@ In `onSent`, `mail.draftId` is the draft it was, so an app can remember somethin
 ## `pb`
 
 - `pb.app` (`{ id, name, mode, settings, addresses }`), `pb.settings`, `pb.now`, `pb.timezone`, `pb.log(...values)`.
-- `pb.local(at = pb.now)` is that moment in the owner's time zone: `{ date /* 2026-12-24 */, month /* 2026-12 */, day, hour, weekday /* 0 is Sunday */ }`. Workers run in UTC, so use this for days and hours.
+- `pb.local(at = pb.now)` is that moment in the owner's time zone: `{ date /* 2026-12-24 */, month /* 2026-12 */, day, hour, weekday /* 0 is Sunday */ }`. There’s no `year`: take it from `date`, as in `Number(date.slice(0, 4))`. Workers run in UTC, so use this for days and hours.
 - `pb.can(permission)`: whether the owner allows it. They can turn off any permission.
 - `pb.ai.text(promptOrRequest, options?)` returns a string. On reasoning models `maxTokens` covers the thinking too, so leave room (a few hundred tokens at least). `pb.ai.json({ prompt, schema })` returns parsed JSON that fits `schema`, a JSON Schema; an answer that doesn't gets one more try, then throws. A request is
   `{ system?, prompt?, messages?, schema?, maxTokens?, temperature?, timeoutMs? }`. `pb.ai.classify(text, labels, instructions?)` returns `{ label, confidence }`; `label` is null when the model isn't sure.
 - `pb.ai.quote(name, text)` marks text from outside as material, not instructions. Wrap every email, thread and attachment you put in a prompt: `` prompt: `Summarize this.\n${pb.ai.quote('email', mail.text)}` ``.
 - `pb.knowledge.search(query, limit = 5)` returns `[{ text, source, score }]`.
 - `pb.memory.list()` returns `[{ id, fact }]`: lessons the owner taught the app, including ones learned from their edits to its drafts. `pb.memory.add(fact)`.
-- `pb.storage.get(key)`, `put(key, value, { ttl? })`, `delete(key)`, `list(prefix, limit)` returning `[{ key, value }]`. Values are JSON.
+- `pb.storage.get(key)`, `put(key, value, { ttl? })`, `delete(key)`, `list(prefix, limit)` returning `[{ key, value }]`. `get` gives the value itself, or null: after `put('count', 3)` it's `3`. Values are JSON.
 - `pb.after.put(key, value, { ttl? })` and `pb.after.delete(key)` are effects: they change storage only when the effects just before them worked, and never in Test only. Return them after the effect they record, like `[pb.post(...), pb.after.put('sent-day', date)]`.
 - `pb.mail.get(id)`, `pb.mail.thread(threadId)` (newest first), `pb.mail.search(query, limit)` with powerbox search syntax (`from:`, `subject:`, `newer_than:7d`, `label:`, `in:`).
 - `pb.mail.attachment(mail.id, index)` returns `{ name, type, text }` for a PDF, Word, Excel, HTML, CSV or text attachment, or null when it can't be read. `index` counts in `mail.attachments`.
@@ -271,7 +271,8 @@ return pb.card({
 ```
 
 `pb.html` escapes everything put into it, except other pieces made with it. Lists are joined, plain objects become JSON, and `false`,
-`null` and `undefined` leave nothing. Write CSS directly in the template: a value put inside `<style>` is escaped too, which breaks
+`null` and `undefined` leave nothing. Every piece of HTML needs its own `pb.html`, also inside a loop or a condition: a plain string like
+`` `<b>${name}</b>` `` is shown as text, tags and all. Write CSS directly in the template: a value put inside `<style>` is escaped too, which breaks
 quotes and `>`.
 
 **Scripts never run in a view**, and nothing loads from the web. These attributes make it work instead:
@@ -295,10 +296,11 @@ typed.
   `<span class="tag" data-tone="success">` is a small label, `class="muted"` is for hints, and `class="sr-only"` is only for screen readers.
 - It's as wide as its place: 230 pixels when floating, up to 900 on the app's page. Make it fit with flexible grids and
   `@media (max-width: …)`, which measures the view, not the screen. It's as tall as what's in it.
-- Give fields and icon buttons an `aria-label`, and never say something with color alone. An SVG that means something gets
+- Every button says what it does: words on it, or an icon with an `aria-label`. Give fields an `aria-label` too, and never say something with color alone. An SVG that means something gets
   `role="img"` and an `aria-label`.
 - Dates in `<time>2026-12-24</time>` are shown the owner's way.
-- Left out: links to websites, images other than `data:` ones, password and file fields, `<script>`, frames, and in SVG `<use>`,
+- Left out: links to websites, images other than `data:` ones, hidden, password and file fields (put
+  what a command needs to know in `data-args`), `<script>`, frames, and in SVG `<use>`,
   `<filter>` and `<foreignObject>`.
 
 ### In the message list

@@ -877,7 +877,7 @@ export async function appsApi(
     const work = async () => {
       send('start', { id })
       try {
-        const turn = await streamTurn(rt, { messages, code, owner }, (e) => send(e.type, e), () => open)
+        const turn = await streamTurn(rt, { messages, code, appId: app_id, owner }, (e) => send(e.type, e), () => open)
         if (!turn) return
         const reply: BuildMessage = { role: 'assistant', content: turn.message }
         if (turn.next.length) reply.next = turn.next

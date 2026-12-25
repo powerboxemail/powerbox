@@ -4,7 +4,7 @@ import { ingest } from '../src/server/mail'
 import { dueSchedules, homeCards, runCommand, runJob } from '../src/server/apps/dispatch'
 import { applyEffects } from '../src/server/apps/effects'
 import { HostApi } from '../src/server/apps/host'
-import { chat, detailOf } from '../src/server/apps/ai'
+import { chat, detailOf, plainText } from '../src/server/apps/ai'
 import { searchKnowledge } from '../src/server/apps/knowledge'
 import { appChange } from '../src/server/apps/routes'
 import { appRow, specOf } from '../src/server/apps/store'
@@ -307,7 +307,7 @@ test('Scam Shield notices a stranger using the name of someone you know', async 
 })
 
 test('Receipts reads the invoice, marks an amount it can’t find, and counts a purchase once', async () => {
-  const base = { kind: 'invoice', vendor: 'Fjord Print AS', amount: 1240.5, currency: 'EUR', date: '2026-12-01', due: '2026-12-20', number: 'INV-204', paid: false, description: 'Paper' }
+  const base = { buyer: 'reader', kind: 'invoice', vendor: 'Fjord Print AS', amount: 1240.5, currency: 'EUR', date: '2026-12-01', due: '2026-12-20', number: 'INV-204', paid: false, description: 'Paper' }
   let answer: object = base
   const h = setup({ ai: fakeAi(() => answer) })
   try {
@@ -513,7 +513,7 @@ const withPdf = (subject: string, text: string) =>
     ].join('\r\n'),
   )
 const RECEIPTS = ['mail.read', 'mail.organize', 'mail.post', 'ai', 'storage', 'notify']
-const EMPTY_INVOICE = { kind: 'invoice', vendor: 'Fjord Print', amount: null, currency: 'EUR', date: '2026-11-28', due: null, number: '88', paid: false, description: '' }
+const EMPTY_INVOICE = { buyer: 'reader', kind: 'invoice', vendor: 'Fjord Print', amount: null, currency: 'EUR', date: '2026-11-28', due: null, number: '88', paid: false, description: '' }
 
 test('Receipts waits when the document reader is down, then reads the PDF', async () => {
   let down = true
@@ -628,9 +628,9 @@ export default { manifest, onMail: () => [] }`,
 })
 
 const ANSWERED = { fromCustomer: true, needsReply: true, topicForOwner: null, question: 'Do you gift wrap?', intent: 'gift_wrap', answerable: true, reply: 'Hi! We ship in 3 days.', sources: [], confidence: 0.97 }
-const autoReply = async (answer: object, unsupported: () => string[] = () => []) => {
+const autoReply = async (answer: object, unsupported: () => string[] = () => [], found: { asked?: { what: string; fact: string | null; answered: boolean }[]; ownerTopic?: string } = {}) => {
   const h = setup({
-    ai: fakeAi((_m, _p, system) => (system.startsWith('You check') ? { unsupported: unsupported() } : system.startsWith('You fix') ? 'Hi! We ship soon.' : { ...ANSWERED, ...answer })),
+    ai: fakeAi((_m, _p, system) => (system.startsWith('You check') ? { unsupported: unsupported(), asked: [{ what: 'when we ship', fact: 'We ship in 3 days.', answered: true }], ownerTopic: null, ...found } : system.startsWith('You fix') ? 'Hi! We ship soon.' : { ...ANSWERED, ...answer })),
   })
   await seedMailbox(h.db)
   await call(h.rt, 'app/install', {
@@ -662,6 +662,17 @@ test('Business Auto-reply sends what it can back up, and only drafts the rest', 
   assert.match(cut.sent[0].text, /We ship soon/)
   const stubborn = await autoReply({}, () => ['3 days'])
   assert.deepEqual([stubborn.sent.length, stubborn.drafts], [0, 1])
+  // True, but not what they asked: that's for the owner to finish.
+  for (const asked of [
+    { what: 'whether we gift wrap', fact: null, answered: true },
+    { what: 'when we ship', fact: 'We ship in 3 days.', answered: false },
+  ]) {
+    const beside = await autoReply({}, () => [], { asked: [asked] })
+    assert.deepEqual([beside.sent.length, beside.drafts, beside.labels], [0, 1, ['Needs you']])
+  }
+  // The second look can still find a topic the first one missed.
+  const topic = await autoReply({}, () => [], { ownerTopic: 'refund' })
+  assert.deepEqual([topic.sent.length, topic.drafts, topic.labels], [0, 0, ['Needs you']])
 })
 
 test('what a model service said is shown without markup or a stack', () => {
@@ -678,4 +689,39 @@ test('the audit log says what changed in an app, and never quotes a setting', ()
     'Mode: Autopilot · Permissions: mail.read, ai · Settings: token',
   )
   assert.equal(appChange({ id: 'receipts' }), null)
+})
+
+test('workspaces that share a vector index search only their own knowledge', async () => {
+  const stored: { id: string; namespace?: string }[] = []
+  const index = {
+    upsert: async (rows: typeof stored) => void stored.push(...rows),
+    query: async (_v: number[], { topK, namespace }: { topK: number; namespace: string }) => ({ matches: stored.filter((r) => r.namespace === namespace).slice(0, topK) }),
+    deleteByIds: async () => {},
+  }
+  const open = async (workspace: string | undefined, text: string) => {
+    const h = setup()
+    Object.assign(h.env, { VECTORIZE: index, WORKSPACE_ID: workspace, AI: { run: async (_m: string, { text: t }: { text: string[] }) => ({ data: t.map(() => [1, 0]) }) } })
+    await seedMailbox(h.db)
+    await call(h.rt, 'app/install', { template: 'business-autoreply', granted: ['knowledge'], settings: { business: 'Acme' } })
+    await call(h.rt, 'app/source', { id: 'business-autoreply', kind: 'text', title: 'Handbook', text })
+    await drain(h)
+    return h
+  }
+  const one = await open('ws-' + 'a'.repeat(60), 'Orders leave our warehouse on Tuesdays and Fridays, before noon.')
+  const two = await open('ws-' + 'b'.repeat(60), 'The shop is closed in July, and orders wait until August.')
+  const own = await open(undefined, 'This powerbox is self-hosted and has an index to itself.')
+  try {
+    const names = [...new Set(stored.map((r) => r.namespace))]
+    assert.equal(names.length, 3)
+    assert.ok(names.every((n) => n && n.length <= 64))
+    assert.ok(names.includes('business-autoreply'), 'a self-hosted index keeps the names it has')
+    assert.match((await searchKnowledge(two.env, two.db, 'business-autoreply', 'zzz', 1))[0].text, /closed in July/)
+  } finally {
+    for (const h of [one, two, own]) h.file.close()
+  }
+})
+
+test('fixed spaces and hyphens inside words become plain ones', () => {
+  assert.equal(plainText('10\u202fworking\u00a0days for a custom\u2011made print'), '10 working days for a custom-made print')
+  assert.equal(plainText('Merci\u202f!'), 'Merci\u202f!', 'French punctuation keeps its space')
 })

@@ -34,6 +34,7 @@ const ATTRIBUTES = new Set(
 
 /** Only fields that take ordinary input. Never one that asks for a password. */
 const INPUTS = new Set(['text', 'search', 'number', 'range', 'date', 'time', 'month', 'week', 'checkbox', 'radio', 'color', 'email', 'tel', 'url'])
+const COMMAND = ['data-command', 'data-args', 'data-confirm']
 const FIELDS = new Set(['input', 'select', 'textarea'])
 const IMAGE = /^data:image\/(?:png|gif|jpe?g|webp);base64,[a-z0-9+/=\s]+$/i
 /** Something to point at that isn't a part of the drawing itself. */
@@ -43,6 +44,8 @@ const attributesOf = (el: { attributes: unknown }) => [...(el.attributes as Iter
 
 export async function viewHtml(html: string) {
   let css = ''
+  /** A form's own command, until a button in it takes it over. */
+  let form: [string, string][] = []
   const options = { mode: 'display' as const }
   const out = await new HTMLRewriter()
     .on('*', {
@@ -69,12 +72,25 @@ export async function viewHtml(html: string) {
         else if (!IMAGE.test((el.getAttribute('src') ?? '').trim())) return void el.remove()
         // A name anywhere else could stand in for the document's own properties.
         if (!FIELDS.has(tag)) el.removeAttribute('name')
-        if (tag === 'button') el.setAttribute('type', 'button')
-        else if (tag === 'input') {
+        if (tag === 'form') {
+          // A form can't be chosen, only its button can: that gets its command.
+          form = COMMAND.flatMap((n) => (el.hasAttribute(n) ? [[n, el.getAttribute(n)!] as [string, string]] : []))
+          for (const [n] of form) el.removeAttribute(n)
+          if (!form.some(([n]) => n === 'data-command')) form = []
+          el.onEndTag((end) => {
+            if (form.length) end.before(`<button type="button" class="sr-only" ${form.map(([n, v]) => `${n}="${v.replace(/"/g, '&quot;')}"`).join(' ')}>Save</button>`, { html: true })
+            form = []
+          })
+        }
+        if (tag === 'button') {
+          el.setAttribute('type', 'button')
+          if (!el.hasAttribute('data-command') && !el.hasAttribute('data-message')) for (const [n, v] of form.splice(0)) el.setAttribute(n, v)
+        }
+        if (tag === 'input') {
           const type = (el.getAttribute('type') ?? 'text').trim().toLowerCase()
           if (!INPUTS.has(type)) return void el.remove()
           el.setAttribute('type', type)
-        } else if (!['ol', 'ul', 'li'].includes(tag)) el.removeAttribute('type')
+        } else if (!['button', 'ol', 'ul', 'li'].includes(tag)) el.removeAttribute('type')
         // The browser doesn't offer saved names, cards or addresses to apps.
         if (FIELDS.has(tag)) el.setAttribute('autocomplete', 'off')
         // Whatever works like a button can be reached and used like one.

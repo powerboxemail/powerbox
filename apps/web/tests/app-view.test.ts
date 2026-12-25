@@ -61,6 +61,12 @@ test('what an app draws loses everything that runs, loads or leads out', async (
       `<div data-command="open" data-args="{&quot;id&quot;:1}" data-confirm="Sure?" tabindex="0" role="button">x</div><a data-message="m1" tabindex="0" role="link">y</a><button data-command="go" type="button">z</button>`,
       'whatever works like a button can be reached with the keyboard',
     )
+    // A command on a form would run wherever the form is clicked, and not from its button.
+    assert.equal(
+      await clean(`<form data-command="add" data-args="{&quot;d&quot;:1}"><input name="t"><button>Add</button><button data-command="x">X</button></form><button>Plain</button>`),
+      `<form><input name="t" type="text" autocomplete="off"><button type="button" data-command="add" data-args="{&quot;d&quot;:1}">Add</button><button data-command="x" type="button">X</button></form><button type="button">Plain</button>`,
+    )
+    assert.match(await clean(`<form data-command="add"><input name="t"></form><p>After</p>`), /<button type="button" class="sr-only" data-command="add">Save<\/button><\/form><p>After/, 'Enter works without a button too')
   } finally {
     await stop()
   }
@@ -72,6 +78,13 @@ test('pb.html escapes what is put in, and joins what it made', () => {
   assert.equal(html`<ul>${[1, 2].map((n) => html`<li>${n}</li>`)}</ul>${false}${null}${undefined}${0}`.html, '<ul><li>1</li><li>2</li></ul>0')
   assert.equal(html`<i data-args="${{ id: 'a"b' }}"></i>`.html, '<i data-args="{&quot;id&quot;:&quot;a\\&quot;b&quot;}"></i>')
   assert.equal(html`${{ html: '<script>' }}`.html, '{&quot;html&quot;:&quot;&lt;script&gt;&quot;}', 'only what it made itself goes in as it is')
+  const cups = [html`<i>1</i>`, html`<i>2</i>`]
+  assert.equal(html`<p>${html(cups)}</p>`.html, '<p><i>1</i><i>2</i></p>', 'called as a function, it joins a list')
+  assert.equal(html`<ul>${cups.map((c) => html`<li>${c}</li>`).join('\n')}</ul>`.html, '<ul><li><i>1</i></li>\n<li><i>2</i></li></ul>', 'pieces can be joined by hand')
+  assert.equal(html`${`<b>${html`<i>x</i>`}</b>`}`.html, '&lt;b&gt;<i>x</i>&lt;/b&gt;', 'what isn’t made with it is still text')
+  assert.equal(html`${'[pb.html 0:0]'}`.html, '[pb.html 0:0]', 'and text can’t pass for a piece')
+  assert.deepEqual(structuredClone({ ...html`<i>1</i>` }), { html: '<i>1</i>' })
+  assert.equal(html(['<b>', name] as never).html.includes('<'), false, 'and still escapes text')
   assert.equal(typeof createPb({} as never, { type: 'home', app: { settings: {} }, now: 0, timezone: 'UTC' } as never, []).html, 'function')
   assert.deepEqual(messagesIn('<a data-message="a&amp;b">x</a><i data-message="c"></i>'), ['a&b', 'c'])
 })

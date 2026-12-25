@@ -12,7 +12,7 @@ Powerapps add features to powerbox. An app can:
 - notify you on Telegram or Slack
 - do anything else you can describe
 
-powerbox comes with ten apps. The builder writes new ones from a conversation.
+powerbox comes with 17 apps. The builder writes new ones from a conversation.
 
 Every app runs in its own sandboxed [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/) on your Cloudflare account. An app never touches your mailbox directly. It returns **effects**, such as "label this", "move to Quarantine" or "draft this reply". powerbox checks each effect against the permissions you granted, then applies it, logs it, and keeps what it needs to undo it.
 
@@ -114,7 +114,7 @@ It only answers customers: people who buy from you or ask about what you sell. I
 
 ## Building an app
 
-Choose **Build an app** and describe what you want. The builder uses Workers AI to write the app, then loads it in a Dynamic Worker to check that it runs. You can:
+Choose **Build an app** and describe what you want. The builder uses Workers AI to write the app, then loads it in a Dynamic Worker, checks that it asks for the permissions it uses, and opens its page, widgets and simplest commands once. Whatever goes wrong is sent back to be fixed, and what's still wrong after that is in the reply. You can:
 
 - ask for changes in the chat;
 - edit the code yourself and choose **Check code**;
@@ -181,7 +181,7 @@ Message text is untrusted. The built-in apps put it in prompts between random ma
 - **Work:** `app_work` records each message an app has to handle, so a job the queue delivers twice runs once, and work that has to wait is found again by the cron trigger. `app_past` holds runs on older mail.
 - **Bindings:** each app's Worker gets one binding, `env.POWERBOX`. This is the `AppHost` entrypoint, with the app's id in props that only powerbox sets. Its outbound `fetch` goes through `AppEgress`, which enforces the host list.
 - **Knowledge:** chunks are stored in D1 with a full-text index, plus vectors in Vectorize. A search merges keyword and vector results.
-- **Models:** the defaults are `@cf/openai/gpt-oss-120b` for writing and the builder, and `@cf/baai/bge-m3` for embeddings. All three work on the Workers Free plan. Change them under **Apps → Workspace → Workers AI models**; a model set back to its default follows the default again. An edition can pick other defaults with `apps.models`. A different embedding model may need a new Vectorize index with matching dimensions.
+- **Models:** the defaults are `@cf/openai/gpt-oss-120b` for reading and writing mail, `@cf/deepseek-ai/deepseek-v4.1-flash-1214` for the builder, and `@cf/baai/bge-m3` for embeddings. All of them run on Cloudflare. The builder's model needs the Workers Paid plan, like apps themselves, and takes [20 requests a minute](https://developers.cloudflare.com/workers-ai/platform/limits/), so it's a good builder but a poor choice for reading a busy inbox. Change them under **Apps → Workspace → Workers AI models**; a model set back to its default follows the default again. An edition can pick other defaults with `apps.models`. A different embedding model may need a new Vectorize index with matching dimensions.
 
 ## Using another model
 

@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Spots receipts and invoices, reads the vendor, amount and dates from the message or its PDF, and keeps a ledger you can export as CSV. Reminds you before an invoice is due and sends a monthly summary.',
   icon: 'receipt',
-  version: '2.3.0',
+  version: '2.4.0',
   events: ['mail.received', 'schedule', 'command', 'panel', 'home', 'widget'],
   schedule: { every: 60 },
   past: true,
@@ -65,6 +65,7 @@ export const looksLikeReceipt = (mail) =>
 const FOUND = {
   type: 'object',
   properties: {
+    buyer: { enum: ['reader', 'someone else', 'nobody'] },
     kind: { enum: ['receipt', 'invoice', 'refund', 'other'] },
     vendor: { type: 'string' },
     amount: { type: ['number', 'null'] },
@@ -75,7 +76,7 @@ const FOUND = {
     paid: { type: 'boolean' },
     description: { type: 'string' },
   },
-  required: ['kind', 'vendor', 'amount', 'currency', 'date', 'due', 'number', 'paid', 'description'],
+  required: ['buyer', 'kind', 'vendor', 'amount', 'currency', 'date', 'due', 'number', 'paid', 'description'],
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -116,10 +117,11 @@ async function extract(mail, pb) {
   const data = await pb.ai.json({
     system: [
       'You keep the books for a small business. Read an email and record the purchase in it.',
-      '- kind: receipt (money was paid), invoice (money is owed), refund (money came back), or other. Quotes, order updates without a price, price lists, marketing, bank balances and invoices we sent to a customer are other.',
+      '- buyer: who pays for what the email is about. “reader” when the business that got this email buys, or gets its own money back. “someone else” when the reader sold something or is the one being paid, as in “your invoice is approved, we’ll pay it”. “nobody” when nothing is bought.',
+      '- kind: receipt (money was paid), invoice (money is owed), refund (money came back), or other. Only what the reader buys counts. Quotes, order updates without a price, price lists, marketing and bank balances are other. So is money coming in: something the reader sold, an order from a customer, or a customer writing about an invoice the reader sent them.',
       '- vendor: who was paid or is owed, as people know them, not a payment processor.',
-      '- amount: the final total including tax, as a positive number. Null when the email doesn’t state one; never work one out.',
-      '- currency: ISO 4217 code. A plain $ is USD unless the vendor’s address or text says otherwise.',
+      '- amount: the final total including tax, as a positive number. Null when the email doesn’t state one; never work one out. When the card was charged in another currency, take the total on the order, not the converted charge.',
+      '- currency: ISO 4217 code of that total. A plain $ is USD unless the vendor’s address or text says otherwise.',
       '- date: when it was paid or issued, YYYY-MM-DD. due: when it must be paid, or null.',
       '- number: the invoice, order or receipt number, or null. paid: whether it’s already settled.',
       '- description: what was bought, in a few words. Empty when the email doesn’t say.',
@@ -129,6 +131,7 @@ async function extract(mail, pb) {
     maxTokens: 1200,
     temperature: 0,
   })
+  if (data.buyer === 'someone else') return null
   if (data.kind === 'other' || data.amount === null || !Number.isFinite(data.amount)) {
     // The amount may be in the file nobody could read: say so.
     if (unread.length && data.kind !== 'other') return { unread: unread[0], vendor: data.vendor || mail.from.name || mail.from.address }

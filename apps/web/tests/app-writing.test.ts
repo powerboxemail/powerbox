@@ -94,7 +94,7 @@ test('“Draft ready” is there while the draft is', async () => {
 })
 
 test('Receipts says what’s still to pay in the list, and nothing once it’s paid', async () => {
-  const h = setup({ ai: fakeAi(() => ({ kind: 'invoice', purchase: true, receipt: true, vendor: 'Nordpapir', total: 5125, amount: 5125, currency: 'DKK', date: '2026-12-01', due: '2020-01-08', paid: false, number: '88213', description: 'Paper' })) })
+  const h = setup({ ai: fakeAi(() => ({ buyer: 'reader', kind: 'invoice', purchase: true, receipt: true, vendor: 'Nordpapir', total: 5125, amount: 5125, currency: 'DKK', date: '2026-12-01', due: '2020-01-08', paid: false, number: '88213', description: 'Paper' })) })
   try {
     await seedMailbox(h.db)
     await install(h, 'receipts', ['mail.read', 'mail.organize', 'ai', 'storage'])

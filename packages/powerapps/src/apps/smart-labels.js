@@ -9,7 +9,7 @@ export const manifest = {
   description:
     'Sorts mail by labels you describe in your own words, like “Customer: questions or problems from people who bought from us”. It reads what a message is about, not just who sent it, and learns when you correct it.',
   icon: 'tag',
-  version: '1.0.0',
+  version: '1.0.1',
   events: ['mail.received', 'command', 'home'],
   past: true,
   permissions: ['mail.read', 'mail.search', 'mail.organize', 'ai', 'notify'],
@@ -63,7 +63,7 @@ export default {
     const lessons = await pb.memory.list()
     const { matches } = await pb.ai.json({
       system: [
-        'You label email for its owner. For each label that clearly fits, add a match with how sure you are, from 0 to 1. Most messages fit one label, some none, few more than two. Judge by what the message is about and what it wants, not by single words.',
+        'You label email for its owner. For each label that clearly fits, add a match with how sure you are, from 0 to 1. Most messages fit one label, some none, few more than two. Judge by what the message is about and what it wants, not by single words, and mind who is who: a shop, supplier or service the reader buys from is not the reader’s customer.',
         'Labels:\n' + labels.map((l) => `- ${l.name}${l.when ? ': ' + l.when : ''}`).join('\n'),
         lessons.length ? 'Corrections from the owner. Follow them:\n' + lessons.map((l) => '- ' + l.fact).join('\n') : '',
       ]
