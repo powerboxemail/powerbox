@@ -1127,7 +1127,7 @@ select:focus {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--surface);
 }
 .readerEmpty {
   flex: 1;
@@ -1168,7 +1168,7 @@ select:focus {
   gap: 0.5rem;
   min-height: 60px;
   padding: 0.6rem 1rem;
-  background: color-mix(in oklch, var(--bg) 86%, transparent);
+  background: color-mix(in oklch, var(--surface) 86%, transparent);
   backdrop-filter: blur(14px) saturate(1.4);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
 }
@@ -1194,18 +1194,12 @@ select:focus {
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-.olderButton {
-  justify-self: start;
-  color: var(--a-text);
-}
 .message {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 1.15rem 1.25rem 1.25rem;
-  box-shadow: var(--shadow-sm);
   display: grid;
+  /* A plain auto column grows to its widest line; this keeps it to the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  padding: 1.1rem 0 1.6rem;
 }
 .messageHead {
   display: flex;
@@ -1286,7 +1280,7 @@ select:focus {
   justify-content: center;
   margin-top: auto;
   padding: 0.75rem 1rem calc(0.9rem + var(--safe-b));
-  background: linear-gradient(transparent, var(--bg) 40%);
+  background: linear-gradient(transparent, var(--surface) 40%);
 }
 .replyBar .button {
   min-width: 160px;
@@ -2005,7 +1999,9 @@ select:focus {
   border-radius: 12px;
   overflow: hidden;
   background: #fff;
-  border: 1px solid var(--border);
+  /* Its own margins hang outside, so its text lines up with the page. The
+     white shows as a sheet only where the page itself isn't white. */
+  margin-inline: -20px;
 }
 .mailFrame iframe {
   display: block;
@@ -2015,10 +2011,10 @@ select:focus {
   background: #fff;
   color-scheme: light;
 }
-/* Plain mail sits in the card in the app's own colours. */
-.mailFrame[data-adaptive] {
+/* Plain mail sits on the page in the app's own colours. */
+.mailFrame:is([data-adaptive], [aria-busy='true']) {
+  margin-inline: 0;
   background: none;
-  border: 0;
   border-radius: 0;
 }
 .mailFrame[data-adaptive] iframe {
@@ -3678,9 +3674,9 @@ select:focus {
   .readerBody {
     padding: 0.25rem 1rem 1rem;
   }
-  .message {
-    padding: 1rem;
-    border-radius: 16px;
+  .mailFrame:not([data-adaptive], [aria-busy='true']) {
+    margin-inline: -1rem;
+    border-radius: 0;
   }
   .messageHead time {
     order: 3;
@@ -5899,9 +5895,40 @@ kbd,
   font: inherit;
   font-size: 0.8rem;
 }
+/* A conversation is one page: a thin line between messages, and no boxes. */
 .messageSlot {
+  position: relative;
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.messageSlot:not(:only-child) {
+  border-top: 1px solid var(--border);
+}
+/* The messages in between that aren't loaded yet. */
+.olderMessages {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.olderMessages::before,
+.olderMessages::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.olderMessages .button {
+  margin: 0.35rem 0;
+  border-radius: 999px;
+  color: var(--a-text);
+}
+.olderMessages + .messageSlot {
+  border-top: 0;
+}
+/* With room to spare, plain mail lines up under its sender's name. */
+@media (min-width: 1280px) {
+  .message:has(> .mailFrame[data-adaptive]) > :not(.messageHead) {
+    margin-left: calc(40px + 0.75rem);
+  }
 }
 .messageToggle {
   flex: 1;
@@ -5927,28 +5954,66 @@ kbd,
   display: flex;
   gap: 0.1rem;
 }
+/* A folded message is one line: who, how it starts, and when. */
 .message.folded {
-  padding: 0.7rem 1.25rem;
-  gap: 0;
-  box-shadow: none;
+  margin: 0 -0.75rem;
+  padding: 0;
+  border-radius: 10px;
+  transition: background 0.12s;
+}
+.message.folded:hover {
+  background: var(--hover);
 }
 .message.folded .messageToggle {
   width: 100%;
+  min-height: 48px;
+  padding: 0 0.75rem;
+  border-radius: inherit;
+}
+.message.folded .avatar {
+  --size: 28px;
+  width: var(--size);
+  height: var(--size);
+  margin: 0 calc((40px - var(--size)) / 2);
+  font-size: 0.68rem;
+}
+.message.folded .messageWho {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+}
+.message.folded .messageWho b {
+  flex-shrink: 0;
+  /* One width for the names, so the lines start level. A tag adds to it. */
+  min-width: 10rem;
+  max-width: 50%;
+}
+.message.folded .messageWho .messageName {
+  flex-shrink: 1;
+  max-width: 10rem;
+}
+.message.folded .messageWho > span {
+  flex: 1;
+  min-width: 0;
 }
 /* A message that arrived while you were reading. The mark fades once seen. */
 .messageSlot {
   scroll-margin-top: 76px;
 }
-.message {
-  transition:
-    border-color 0.6s ease,
-    box-shadow 0.6s ease;
+.messageSlot::before {
+  content: '';
+  position: absolute;
+  inset: 0.9rem auto 0.9rem -0.9rem;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--a);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.messageSlot[data-new]::before {
+  opacity: 1;
 }
 [data-new] > .message {
-  border-color: var(--a);
-  box-shadow:
-    0 0 0 1px var(--a),
-    0 0 0 5px color-mix(in oklch, var(--a) 14%, transparent);
   animation: rise 0.28s ease-out;
 }
 .pill.newPill {
@@ -5989,6 +6054,7 @@ kbd,
   border-bottom: 1px solid var(--border);
   border-radius: 18px;
   box-shadow: var(--shadow-sm);
+  margin: 0.25rem 0 1rem;
 }
 .composeInline .editorBody {
   min-height: 180px;
@@ -6156,8 +6222,14 @@ kbd,
     width: 44px;
     height: 44px;
   }
-  .message.folded {
-    padding: 0.65rem 1rem;
+  .message.folded .messageWho {
+    gap: 0.6rem;
+  }
+  .message.folded .messageWho b {
+    min-width: 0;
+  }
+  .messageSlot::before {
+    left: -0.65rem;
   }
   .messageHead .messageTools {
     margin-left: auto;
