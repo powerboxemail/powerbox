@@ -16,6 +16,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppAuthorizeRouteImport } from './routes/_app.authorize'
 import { Route as AppComposeRouteImport } from './routes/_app.compose'
+import { Route as AppHomeRouteImport } from './routes/_app.home'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as PrintThreadRouteImport } from './routes/print.$thread'
 import { Route as AppAppsIndexRouteImport } from './routes/_app.apps.index'
@@ -64,6 +65,11 @@ const AppAuthorizeRoute = AppAuthorizeRouteImport.update({
 const AppComposeRoute = AppComposeRouteImport.update({
   id: '/compose',
   path: '/compose',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHomeRoute = AppHomeRouteImport.update({
+  id: '/home',
+  path: '/home',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -151,6 +157,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/authorize': typeof AppAuthorizeRoute
   '/compose': typeof AppComposeRoute
+  '/home': typeof AppHomeRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/print/$thread': typeof PrintThreadRoute
   '/apps/$app': typeof AppAppsAppRoute
@@ -174,6 +181,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/authorize': typeof AppAuthorizeRoute
   '/compose': typeof AppComposeRoute
+  '/home': typeof AppHomeRoute
   '/print/$thread': typeof PrintThreadRoute
   '/apps/$app': typeof AppAppsAppRoute
   '/apps/build': typeof AppAppsBuildRoute
@@ -198,6 +206,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/_app/authorize': typeof AppAuthorizeRoute
   '/_app/compose': typeof AppComposeRoute
+  '/_app/home': typeof AppHomeRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/print/$thread': typeof PrintThreadRoute
   '/_app/apps/$app': typeof AppAppsAppRoute
@@ -223,6 +232,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/authorize'
     | '/compose'
+    | '/home'
     | '/settings'
     | '/print/$thread'
     | '/apps/$app'
@@ -246,6 +256,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/authorize'
     | '/compose'
+    | '/home'
     | '/print/$thread'
     | '/apps/$app'
     | '/apps/build'
@@ -269,6 +280,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/_app/authorize'
     | '/_app/compose'
+    | '/_app/home'
     | '/_app/settings'
     | '/print/$thread'
     | '/_app/apps/$app'
@@ -344,6 +356,13 @@ declare module '@tanstack/react-router' {
       path: '/compose'
       fullPath: '/compose'
       preLoaderRoute: typeof AppComposeRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/home': {
+      id: '/_app/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof AppHomeRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -491,6 +510,7 @@ const AppMailFolderRouteWithChildren = AppMailFolderRoute._addFileChildren(
 interface AppRouteChildren {
   AppAuthorizeRoute: typeof AppAuthorizeRoute
   AppComposeRoute: typeof AppComposeRoute
+  AppHomeRoute: typeof AppHomeRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppAppsAppRoute: typeof AppAppsAppRoute
   AppAppsBuildRoute: typeof AppAppsBuildRoute
@@ -503,6 +523,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAuthorizeRoute: AppAuthorizeRoute,
   AppComposeRoute: AppComposeRoute,
+  AppHomeRoute: AppHomeRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppAppsAppRoute: AppAppsAppRoute,
   AppAppsBuildRoute: AppAppsBuildRoute,

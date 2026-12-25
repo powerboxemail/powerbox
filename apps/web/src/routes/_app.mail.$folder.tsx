@@ -53,7 +53,7 @@ import { oneAddress } from '../inbox-scope'
 import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
-import { RowLabels } from '../ui/app-cards'
+import { AppChips, RowLabels } from '../ui/app-cards'
 import { DomainIcon } from '../ui/domain-icon'
 import { ScopeMenu } from '../ui/scope'
 import {
@@ -1237,6 +1237,12 @@ function MailList() {
                           {showVia && <Via address={m.address} />}
                         </span>
                       </span>
+                      {/* On their own line, so the preview keeps its room. */}
+                      {session.apps && !!m.chips?.length && (
+                        <span className="rowChips">
+                          <AppChips chips={m.chips} />
+                        </span>
+                      )}
                     </span>
                   </Link>
                   <span className="rowCheck">

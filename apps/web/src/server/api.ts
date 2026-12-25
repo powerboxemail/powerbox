@@ -116,7 +116,7 @@ import {
   type DomainRow,
 } from './domains'
 import type { Mail } from '../model'
-import { appsApi, uploadSource } from './apps/routes'
+import { appChange, appsApi, uploadSource } from './apps/routes'
 import { appsRuntime } from './apps/runtime'
 import { beforeSend, wants } from './apps/dispatch'
 import { appsEnabled } from './apps/enabled'
@@ -394,10 +394,16 @@ async function dispatch(
     if (!warnings.length) return null
     return Response.json(
       {
-        error:
-          warnings.length === 1
-            ? `${warnings[0].name}: ${warnings[0].message}`
-            : 'Your apps flagged this message.',
+        // Each app once, with everything it has to say.
+        error: [...new Set(warnings.map((w) => w.name))]
+          .map(
+            (name) =>
+              `${name}: ${warnings
+                .filter((w) => w.name === name)
+                .map((w) => w.message)
+                .join('\n')}`,
+          )
+          .join('\n'),
         warnings,
       },
       { status: 409 },
@@ -1607,7 +1613,7 @@ async function dispatch(
       ? ((await request
           .clone()
           .json()
-          .catch(() => null)) as { id?: unknown; template?: unknown } | null)
+          .catch(() => null)) as Record<string, unknown> | null)
       : null
     const handled = await appsApi(apps, request, {
       email: actor.email,
@@ -1627,6 +1633,7 @@ async function dispatch(
         // /api/app/source/upload becomes app.source.upload.
         action: path.slice('/api/'.length).replace(/^apps/, 'app').replaceAll('/', '.'),
         target: typeof target === 'string' ? target : null,
+        detail: named && appChange(named),
       })
     }
     if (handled) return handled

@@ -4,6 +4,12 @@ import { EyeOff, ImageIcon, ShieldCheck } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Mail, RenderedMail } from '../model'
 import { api } from '../mail-api'
+import {
+  forwardKey,
+  themePalette,
+  useThemeVersion,
+  type Palette,
+} from './frame-theme'
 import { remoteImages } from './preferences'
 import { toast } from './toast'
 import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
@@ -21,15 +27,6 @@ import { highlight, highlightStyles, searchPattern } from './search-highlight'
 const CSP =
   "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
 
-type Palette = {
-  scheme: 'light' | 'dark'
-  bg: string
-  text: string
-  muted: string
-  link: string
-  rule: string
-}
-
 /** Mail that brings its own colours keeps the white page it was designed on. */
 const PAPER: Palette = {
   scheme: 'light',
@@ -38,51 +35,6 @@ const PAPER: Palette = {
   muted: '#57606a',
   link: '#0b57d0',
   rule: '#d0d7de',
-}
-
-/** The app's current colours, resolved to concrete values for the frame. */
-function themePalette(host: HTMLElement): Palette {
-  const probe = document.createElement('span')
-  probe.style.display = 'none'
-  host.appendChild(probe)
-  const read = (value: string, prop: 'color' | 'backgroundColor' = 'color') => {
-    probe.style[prop] = value
-    return getComputedStyle(probe)[prop]
-  }
-  const palette: Palette = {
-    bg: read('var(--surface)', 'backgroundColor'),
-    text: read('var(--text)'),
-    muted: read('var(--text-2)'),
-    link: read('var(--a-text)'),
-    rule: read('var(--border-strong)'),
-    scheme: 'light',
-  }
-  probe.remove()
-  const [r = 255, g = 255, b = 255] = (palette.bg.match(/[\d.]+/g) || []).map(
-    Number,
-  )
-  palette.scheme = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 ? 'dark' : 'light'
-  return palette
-}
-
-/** Re-renders when the app theme or the system colour scheme changes. */
-function useThemeVersion() {
-  const [version, setVersion] = useState(0)
-  useEffect(() => {
-    const bump = () => setVersion((v) => v + 1)
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    media.addEventListener('change', bump)
-    const observer = new MutationObserver(bump)
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme', 'data-mode', 'class', 'style'],
-    })
-    return () => {
-      media.removeEventListener('change', bump)
-      observer.disconnect()
-    }
-  }, [])
-  return version
 }
 
 const frameDocument = (
@@ -224,25 +176,7 @@ export function MessageFrame({
     if (!el || !data || !palette) return
     let observer: ResizeObserver | null = null
     let frameDoc: Document | null = null
-    // Keys pressed inside the frame never reach the app (the mail has no
-    // scripts to pass them on), so forward them: J/K, E, R… keep working
-    // after you click into a message.
-    const forward = (e: KeyboardEvent) => {
-      const copy = new KeyboardEvent(e.type, {
-        key: e.key,
-        code: e.code,
-        location: e.location,
-        repeat: e.repeat,
-        shiftKey: e.shiftKey,
-        altKey: e.altKey,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        bubbles: true,
-        cancelable: true,
-      })
-      el.dispatchEvent(copy)
-      if (copy.defaultPrevented) e.preventDefault()
-    }
+    const forward = (e: KeyboardEvent) => forwardKey(e, el)
     const detach = () => {
       frameDoc?.removeEventListener('keydown', forward)
       frameDoc?.removeEventListener('keyup', forward)

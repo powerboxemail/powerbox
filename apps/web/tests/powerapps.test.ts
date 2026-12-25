@@ -78,7 +78,7 @@ test('apps run in Dynamic Workers: gate apps act on real mail, capabilities and 
     const apps = await req<{ templates: { id: string }[]; bindings: { loader: boolean; ai: boolean } }>('apps')
     assert.equal(apps.status, 200)
     assert.equal(apps.body.bindings.loader, true)
-    assert.equal(apps.body.templates.length, 8)
+    assert.equal(apps.body.templates.length, 17)
 
     // Inspecting code loads it in a real Dynamic Worker.
     const broken = await req<{ problem: string }>('builder/inspect', { code: 'export default { oops' })

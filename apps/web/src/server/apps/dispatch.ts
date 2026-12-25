@@ -1,15 +1,22 @@
-import type { Card, EventName, MailEvent, OutgoingDraft } from '@powerbox/powerapps'
+import type { Card, CommandArgs, EventName, MailEvent, OutgoingDraft, WritingDraft } from '@powerbox/powerapps'
 import { Problem } from '../access'
 import { purgeMessages } from '../actions'
 import { getDraft, recipients, type DraftRecord } from '../drafts'
 import { htmlToText } from '../html'
+import { announce } from '../live'
+import { ownPart } from '../../own-part'
+import type { Writing } from '../../apps-model'
 import { countAiCall } from '../limits'
-import { chat } from './ai'
+import { chat, hasAi } from './ai'
 import { config, countUsage } from './config'
 import { applyEffects, effectSchema, type Outcome } from './effects'
 import { loadMailEvents } from './events'
 import { indexSource } from './knowledge'
+import { resumePast, stepPast } from './past'
 import { GATE_MS, invoke, type AppsRuntime, type Job } from './runner'
+import { hiddenIn } from './places'
+import { messagesIn } from './view'
+import { claim, dueWork, finish, pruneWork } from './work'
 import { appRow, enabledApps, has, inScope, specOf, type AppSpec } from './store'
 
 /** Apps that handle `event` for mail to `address`, unless Powerapps are paused. */
@@ -89,6 +96,7 @@ export async function finishGate(rt: AppsRuntime, mail: MailEvent, decision: Gat
     if (effects.length) await applyEffects(rt, spec, { type: 'mail.received', mail }, effects, { initialFolder: 'inbox' })
 }
 
+/** Runs apps on one event. Work on a message is claimed, so it's done once. */
 async function runEach(
   rt: AppsRuntime,
   apps: AppSpec[],
@@ -97,6 +105,7 @@ async function runEach(
   build: (spec: AppSpec) => Promise<Record<string, unknown> | null>,
   timezone: string,
 ) {
+  let changed = false
   await Promise.all(
     // One app's failure must not make the job retry, which would run every
     // app again and repeat their replies and notifications.
@@ -104,20 +113,30 @@ async function runEach(
       try {
         const event = await build(spec)
         if (!event) return
+        const work = messageId ? { app: spec.id, event: type, message: messageId } : null
+        if (work && !(await claim(rt.db, work))) return
         const result = await invoke(rt, spec, { type, ...event } as never, { messageId, timezone })
+        // Settled before the effects apply: if this Worker stops halfway, a
+        // reply may be missing, but it's never sent twice.
+        if (work) await finish(rt, spec, work, result)
         const mail = (event.mail as MailEvent | undefined) ?? null
-        if (result.effects.length) await applyEffects(rt, spec, { type, mail }, result.effects)
+        if (!result.effects.length) return
+        const { outcomes } = await applyEffects(rt, spec, { type, mail }, result.effects)
+        changed ||= outcomes.some((o) => o.status === 'applied' || o.status === 'downgraded')
       } catch {
         console.error('powerbox app run failed', spec.id, type)
       }
     }),
   )
+  // Labels and drafts show up in open tabs now, instead of on their next refresh.
+  if (changed) await announce(rt.env, 'change')
 }
 
 /** Background work, from the queue or after a response. */
 export async function runJob(rt: AppsRuntime, job: Job) {
   switch (job.type) {
     case 'mail.received':
+    case 'mail.review':
     case 'mail.sent': {
       const [row] = await rt.db.all<{ address: string; folder: string }>(
         'SELECT address,folder FROM messages WHERE id=?',
@@ -126,14 +145,18 @@ export async function runJob(rt: AppsRuntime, job: Job) {
       if (!row) return
       // Quarantined mail is held back from every app but the gate apps that
       // checked it, so nothing drafts or replies to a likely scam.
-      if (job.type === 'mail.received' && row.folder === 'quarantine') return
+      if (job.type !== 'mail.sent' && row.folder === 'quarantine') return
       const { apps, settings } = await appsFor(rt, job.type, row.address)
-      const targets = job.type === 'mail.received' ? apps.filter((a) => !a.manifest.gate) : apps
+      const targets = apps.filter(
+        (a) => (job.type !== 'mail.received' || !a.manifest.gate) && (!job.appId || a.id === job.appId),
+      )
       await runEach(rt, targets, job.type, job.messageId, async (spec) => {
         const mail = await mailFor(rt, spec, job.messageId)
+        // A second try doesn't know the draft any more (see work.ts).
+        if (mail && job.type === 'mail.sent' && job.draftId !== job.messageId) mail.draftId = job.draftId
         return mail ? { mail } : null
       }, settings.timezone)
-      if (job.type === 'mail.sent')
+      if (job.type === 'mail.sent' && !job.appId)
         await learnFromSend(rt, job.draftId, job.messageId).catch(() => console.error('powerbox could not learn from a sent draft'))
       return
     }
@@ -144,6 +167,9 @@ export async function runJob(rt: AppsRuntime, job: Job) {
       await runEach(rt, [spec], 'schedule', null, async () => ({}), settings.timezone)
       return
     }
+    case 'past':
+      await stepPast(rt, job.id)
+      return
     case 'knowledge':
       await indexSource(rt.env, rt.db, job.sourceId)
       return
@@ -195,7 +221,7 @@ export async function learn(rt: AppsRuntime, draftId: string, sent: string) {
   const final = sent.split(/\n\s*On .{5,120} wrote:\s*\n/)[0].trim()
   if (changeRatio(draft.original, final) < 0.08) return
   const row = await appRow(db, draft.app_id).catch(() => null)
-  if (!row || !rt.env.AI) return
+  if (!row || !hasAi(rt.env)) return
   const spec = await specOf(rt.env, row)
   if (!has(spec, 'ai')) return
   const { 'model.text': model } = await config(db)
@@ -267,6 +293,7 @@ async function outgoingFor(
   const found = draft.parent ? await mailFor(rt, spec, draft.parent) : null
   const parent = found && inScope(spec.addresses, found.address) ? found : null
   const list = strict ? recipients : typedRecipients
+  const reads = has(spec, 'mail.read')
   return {
     draftId,
     from: draft.from,
@@ -274,7 +301,8 @@ async function outgoingFor(
     cc: list(draft.cc),
     bcc: list(draft.bcc),
     subject: draft.subject,
-    text: has(spec, 'mail.read') ? htmlToText(draft.html).slice(0, 20_000) : '',
+    text: reads ? htmlToText(draft.html).slice(0, 20_000) : '',
+    written: reads ? htmlToText(ownPart(draft.html)).slice(0, 20_000) : '',
     attachments: draft.attachments.map((a) => a.name),
     parent: parent ? forApp(spec, parent) : null,
   }
@@ -283,6 +311,24 @@ async function outgoingFor(
 /** One of `owner`'s drafts as `spec` sees it, while it's still being written. */
 export async function appDraft(rt: AppsRuntime, spec: AppSpec, owner: string, draftId: string) {
   return outgoingFor(rt, spec, await getDraft(rt.db, owner, draftId), draftId, false)
+}
+
+/** What `spec` sees of a message on screen: its text only with `mail.read`. */
+async function writingFor(rt: AppsRuntime, spec: AppSpec, w: Writing): Promise<WritingDraft> {
+  const found = w.parent ? await mailFor(rt, spec, w.parent) : null
+  const reads = has(spec, 'mail.read')
+  return {
+    draftId: w.id,
+    from: w.from,
+    to: typedRecipients(w.to),
+    cc: typedRecipients(w.cc),
+    bcc: typedRecipients(w.bcc),
+    subject: w.subject,
+    written: reads ? htmlToText(ownPart(w.written)).slice(0, 20_000) : '',
+    selection: reads ? htmlToText(w.selection).slice(0, 20_000) : '',
+    attachments: w.attachments,
+    parent: found && inScope(spec.addresses, found.address) ? found : null,
+  }
 }
 
 /** Runs beforeSend apps on a draft. Returns warnings that should stop the send. */
@@ -302,9 +348,16 @@ export async function beforeSend(rt: AppsRuntime, owner: string, draftId: string
   return warnings
 }
 
-/** Queues schedule events for apps that are due. Called by the cron trigger. */
+/**
+ * Queues what's due: apps' schedules, work to try again, and runs on past
+ * mail that paused. Called by the cron trigger.
+ */
 export async function dueSchedules(rt: AppsRuntime, now = Date.now()) {
-  const { apps } = await appsFor(rt, 'schedule')
+  const { apps, settings } = await appsFor(rt, 'schedule')
+  if (settings.paused !== '1' && rt.env.LOADER) {
+    await dueWork(rt, now)
+    await resumePast(rt, now)
+  }
   for (const spec of apps) {
     const every = (spec.manifest.schedule?.every ?? 60) * 60_000
     const [row] = await rt.db.all<{ at: number | null }>(
@@ -318,7 +371,14 @@ export async function dueSchedules(rt: AppsRuntime, now = Date.now()) {
 }
 
 /** Runs one command. Effects apply; cards come back for the owner to see. */
-export async function runCommand(rt: AppsRuntime, appId: string, commandId: string, messageId: string | null) {
+export async function runCommand(
+  rt: AppsRuntime,
+  appId: string,
+  commandId: string,
+  messageId: string | null,
+  args: CommandArgs = {},
+  writing: Writing | null = null,
+) {
   const spec = await specOf(rt.env, await appRow(rt.db, appId))
   if (spec.mode === 'off') throw new Problem(409, `${spec.name} is off. Turn it on to use its commands.`)
   const command = spec.manifest.commands?.find((c) => c.id === commandId)
@@ -328,37 +388,115 @@ export async function runCommand(rt: AppsRuntime, appId: string, commandId: stri
     mail = await mailFor(rt, spec, messageId)
     if (!mail || !inScope(spec.addresses, mail.address)) throw new Problem(403, `${spec.name} can’t act on this address.`)
   } else if (command.context === 'message') throw new Problem(400, 'Open a conversation to run this command.')
+  if (writing && !inScope(spec.addresses, writing.from)) throw new Problem(403, `${spec.name} isn’t set up for ${writing.from || 'this address'}.`)
+  if (!writing && command.context === 'compose') throw new Problem(400, 'Run this from a message you’re writing.')
+  const draft = writing && (await writingFor(rt, spec, writing))
   const { timezone } = await config(rt.db)
-  const result = await invoke(rt, spec, { type: 'command', command: { id: commandId, mail } }, { messageId, timezone })
-  const applied = await applyEffects(rt, spec, { type: 'command', mail }, result.effects)
-  return { cards: applied.cards, outcomes: applied.outcomes.map(summarize), error: result.error ?? null }
+  const result = await invoke(rt, spec, { type: 'command', command: { id: commandId, mail, args, draft } }, { messageId, timezone })
+  const applied = await applyEffects(rt, spec, { type: 'command', mail, writing: !!draft }, result.effects)
+  // Commands may also write to storage as they run.
+  await rt.db.run('DELETE FROM app_panel_cache WHERE app_id=?', spec.id)
+  return { cards: applied.cards, outcomes: applied.outcomes.map(summarize), writes: applied.writes, error: result.error ?? null }
 }
 
 export const summarize = (o: Outcome) => ({ type: o.effect.type, status: o.status, detail: o.detail })
 
+type Links = Record<string, { threadId: string; folder: string }>
+
+/**
+ * Where the rows of an app's cards lead: the conversation of each message
+ * that's still there and in the app's addresses.
+ */
+async function linksOf(rt: AppsRuntime, spec: AppSpec, cards: Card[]) {
+  const links: Links = {}
+  const ids = [
+    ...new Set(
+      cards.flatMap((c) => [...[...(c.table?.rows ?? []), ...(c.list?.items ?? [])].flatMap((r) => (r.messageId ? [r.messageId] : [])), ...(c.view ? messagesIn(c.view.html) : [])]),
+    ),
+  ]
+  for (let i = 0; i < ids.length; i += 80) {
+    const batch = ids.slice(i, i + 80)
+    for (const m of await rt.db.all<{ id: string; thread_id: string; folder: string; address: string }>(
+      `SELECT id,thread_id,folder,address FROM messages WHERE id IN (${batch.map(() => '?').join(',')})`,
+      ...batch,
+    ))
+      if (inScope(spec.addresses, m.address)) links[m.id] = { threadId: m.thread_id, folder: m.folder }
+  }
+  return links
+}
+
+/** What one of the app's widgets shows, on Home or floating. */
+export async function widgetCards(rt: AppsRuntime, appId: string, widget: string) {
+  const spec = await specOf(rt.env, await appRow(rt.db, appId))
+  if (!spec.manifest.widgets?.some((w) => w.id === widget)) throw new Problem(404, `${spec.name} doesn’t have this widget any more.`)
+  if (spec.mode === 'off') throw new Problem(409, `${spec.name} is off.`)
+  if (!rt.env.LOADER) return { cards: [] as Card[], links: {}, error: null }
+  const { timezone } = await config(rt.db)
+  const result = await invoke(rt, spec, { type: 'widget', widget: { id: widget } }, { timezone, quiet: true })
+  const { cards } = await applyEffects(rt, spec, { type: 'widget' }, result.effects, { record: false, dryRun: true })
+  return { cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
+}
+
+/**
+ * What apps show while someone writes. They only see the message once its
+ * Apps menu is opened, not while it's typed.
+ */
+export async function composeCards(rt: AppsRuntime, writing: Writing, email: string) {
+  const [{ apps, settings }, hidden] = await Promise.all([appsFor(rt, 'compose', writing.from.toLowerCase()), hiddenIn(rt.db, email, 'compose')])
+  const items = await Promise.all(
+    apps
+      .filter((spec) => !hidden.has(spec.id))
+      .map(async (spec): Promise<PanelItem> => {
+        const draft = await writingFor(rt, spec, writing)
+        const result = await invoke(rt, spec, { type: 'compose', draft }, { timezone: settings.timezone, quiet: true })
+        const { cards } = await applyEffects(rt, spec, { type: 'compose' }, result.effects, { record: false, dryRun: true })
+        return { ...about(spec), cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
+      }),
+  )
+  return items.filter((i) => i.cards.length || i.error)
+}
+
+/** What the app shows on its own page. */
+export async function homeCards(rt: AppsRuntime, appId: string) {
+  const spec = await specOf(rt.env, await appRow(rt.db, appId))
+  if (!spec.manifest.events.includes('home') || spec.mode === 'off' || !rt.env.LOADER) return { cards: [] as Card[], links: {}, error: null }
+  const { timezone } = await config(rt.db)
+  const result = await invoke(rt, spec, { type: 'home' }, { timezone, quiet: true })
+  const { cards } = await applyEffects(rt, spec, { type: 'home' }, result.effects, { record: false, dryRun: true })
+  return { cards, links: await linksOf(rt, spec, cards), error: result.error ?? null }
+}
+
 const PANEL_TTL_MS = 10 * 60_000
 
-/** Cards apps show beside a conversation, cached briefly per message. */
 /** Who a panel group is from, as the reader shows it. */
 const about = (spec: AppSpec) => ({ app: spec.id, name: spec.name, icon: spec.manifest.icon ?? null, gate: !!spec.manifest.gate })
 
-export async function panelCards(rt: AppsRuntime, messageId: string) {
+type PanelItem = ReturnType<typeof about> & { cards: Card[]; links: Links; error: string | null }
+
+/**
+ * Cards apps show beside a message, cached briefly. Apps `email` hid there
+ * don't run.
+ */
+export async function panelCards(rt: AppsRuntime, messageId: string, email?: string) {
   const [row] = await rt.db.all<{ address: string }>('SELECT address FROM messages WHERE id=?', messageId)
   if (!row) throw new Problem(404, 'Message unavailable.')
-  const { apps, settings } = await appsFor(rt, 'panel', row.address)
-  const out: { app: string; name: string; icon: string | null; gate: boolean; cards: Card[]; error: string | null }[] = []
+  const [{ apps, settings }, hidden] = await Promise.all([
+    appsFor(rt, 'panel', row.address),
+    email ? hiddenIn(rt.db, email, 'side') : new Set<string>(),
+  ])
+  const out: PanelItem[] = []
   await Promise.all(
     apps.map(async (spec) => {
+      if (hidden.has(spec.id)) return
+      const add = async (cards: Card[], error: string | null) => {
+        if (cards.length || error) out.push({ ...about(spec), cards, links: await linksOf(rt, spec, cards), error })
+      }
       const [cached] = await rt.db.all<{ cards: string; hash: string; at: number }>(
         'SELECT cards,hash,at FROM app_panel_cache WHERE app_id=? AND message_id=?',
         spec.id,
         messageId,
       )
-      if (cached && cached.hash === spec.hash && Date.now() - cached.at < PANEL_TTL_MS) {
-        const cards = JSON.parse(cached.cards) as Card[]
-        if (cards.length) out.push({ ...about(spec), cards, error: null })
-        return
-      }
+      if (cached && cached.hash === spec.hash && Date.now() - cached.at < PANEL_TTL_MS) return add(JSON.parse(cached.cards) as Card[], null)
       const mail = await mailFor(rt, spec, messageId)
       if (!mail) return
       const result = await invoke(rt, spec, { type: 'panel', mail }, { messageId, timezone: settings.timezone })
@@ -372,8 +510,7 @@ export async function panelCards(rt: AppsRuntime, messageId: string) {
         JSON.stringify(result.error ? [] : applied.cards),
         Date.now(),
       )
-      if (applied.cards.length || result.error)
-        out.push({ ...about(spec), cards: applied.cards, error: result.error ?? null })
+      await add(applied.cards, result.error ?? null)
     }),
   )
   return out.sort((a, b) => a.name.localeCompare(b.name))
@@ -394,6 +531,7 @@ export async function housekeeping(rt: AppsRuntime, now = Date.now()) {
   await db.run('DELETE FROM app_activity WHERE at<?', now - 90 * 86_400_000)
   await db.run('DELETE FROM app_notifications WHERE at<?', now - 60 * 86_400_000)
   await db.run('DELETE FROM app_panel_cache WHERE at<?', now - PANEL_TTL_MS)
+  await pruneWork(db, now)
   await db.run('DELETE FROM app_storage WHERE expires_at IS NOT NULL AND expires_at<?', now)
   await db.run('DELETE FROM app_usage WHERE day<?', new Date(now - 120 * 86_400_000).toISOString().slice(0, 10))
   await db.run('DELETE FROM app_drafts WHERE created_at<? AND draft_id NOT IN (SELECT id FROM drafts)', now - 86_400_000)

@@ -14,8 +14,11 @@ export type Runner = (spec: AppSpec, event: AppEvent) => Promise<AppResult>
 
 /** Background work: a queue message, or the same work run after the response. */
 export type Job =
-  | { type: 'mail.received'; messageId: string }
-  | { type: 'mail.sent'; messageId: string; draftId: string }
+  // With `appId`, only that app: a second try, or a review it asked for.
+  | { type: 'mail.received'; messageId: string; appId?: string }
+  | { type: 'mail.review'; messageId: string; appId: string }
+  | { type: 'mail.sent'; messageId: string; draftId: string; appId?: string }
+  | { type: 'past'; id: string }
   | { type: 'schedule'; appId: string }
   | { type: 'knowledge'; sourceId: string }
   | { type: 'learn'; draftId: string; sent: string }
@@ -34,12 +37,17 @@ export type AppsRuntime = {
 export const COMPATIBILITY_DATE = '2026-11-27'
 
 const WALL_MS: Record<EventName | 'inspect' | 'edition', number> = {
-  'mail.received': 25_000,
+  // Background work: nobody is waiting, and an app may ask a slow model twice.
+  'mail.received': 90_000,
+  'mail.review': 90_000,
+  'mail.sent': 90_000,
+  schedule: 90_000,
   'mail.beforeSend': 6_000,
-  'mail.sent': 25_000,
-  schedule: 25_000,
-  command: 25_000,
+  command: 45_000,
   panel: 8_000,
+  home: 10_000,
+  widget: 8_000,
+  compose: 8_000,
   inspect: 5_000,
   // Someone is waiting on screen for these.
   edition: 10_000,
@@ -109,12 +117,14 @@ export function limiter(max = 4) {
   const waiting: (() => void)[] = []
   return async <T>(work: () => Promise<T>) => {
     if (active >= max) await new Promise<void>((resolve) => waiting.push(resolve))
-    active++
+    else active++
     try {
       return await work()
     } finally {
-      active--
-      waiting.shift()?.()
+      // Handed straight to the next in line, so nobody slips in between.
+      const next = waiting.shift()
+      if (next) next()
+      else active--
     }
   }
 }
@@ -148,7 +158,13 @@ export async function invoke(
   rt: AppsRuntime,
   spec: AppSpec,
   event: EventInput,
-  options: { timeoutMs?: number; messageId?: string | null; timezone?: string } = {},
+  options: {
+    timeoutMs?: number
+    messageId?: string | null
+    timezone?: string
+    /** Opening the app's page isn't work it did, so it isn't logged. */
+    quiet?: boolean
+  } = {},
 ): Promise<Invocation> {
   const start = Date.now()
   const full = {
@@ -169,7 +185,7 @@ export async function invoke(
     }
   }
   const durationMs = Date.now() - start
-  if (spec.preview || event.type === 'inspect') return { ...result, durationMs }
+  if (spec.preview || event.type === 'inspect' || (options.quiet && !result.error)) return { ...result, durationMs }
   const { db } = rt
   await db.run(
     'INSERT INTO app_runs(app_id,at,event,message_id,duration_ms,effects,error,logs) VALUES (?,?,?,?,?,?,?,?)',
@@ -183,7 +199,10 @@ export async function invoke(
     JSON.stringify((result.logs ?? []).slice(0, 50)),
   )
   await countUsage(db, spec.id, { events: 1 })
-  if (result.error) {
+  // A busy model or a used-up allowance isn't the app's fault, so it doesn't
+  // count toward switching the app off.
+  if (result.cause) await db.run('UPDATE apps SET last_run_at=? WHERE id=?', start, spec.id)
+  else if (result.error) {
     await db.run(
       'UPDATE apps SET last_run_at=?, last_error=?, last_error_at=?, failures=failures+1 WHERE id=?',
       start,

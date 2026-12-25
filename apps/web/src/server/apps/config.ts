@@ -4,8 +4,12 @@ import type { Store } from '@powerbox/storage'
 const CORE = {
   /** Writes replies, classifies and summarizes. */
   'model.text': '@cf/openai/gpt-oss-120b',
-  /** Writes app code in the builder. */
-  'model.code': '@cf/openai/gpt-oss-120b',
+  /**
+   * Writes app code in the builder. It needs the Workers Paid plan, as apps
+   * do. Its limit of 20 requests a minute is plenty for building, but not for
+   * reading mail, so `model.text` is another one.
+   */
+  'model.code': '@cf/deepseek-ai/deepseek-v4.1-flash-1214',
   /** Turns knowledge and questions into vectors. */
   'model.embedding': '@cf/baai/bge-m3',
   timezone: 'UTC',

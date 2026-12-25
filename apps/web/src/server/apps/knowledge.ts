@@ -2,7 +2,7 @@ import type { Store } from '@powerbox/storage'
 import type { KnowledgeHit } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
 import { htmlToText } from '../html'
-import { embed } from './ai'
+import { documentText, embed } from './ai'
 import { config } from './config'
 
 export type SourceRow = {
@@ -89,20 +89,6 @@ async function readLimited(response: Response) {
   return out
 }
 
-/** Converts a document (PDF, Office, HTML…) to text with Workers AI. */
-async function toText(env: Settings, name: string, type: string, bytes: Uint8Array) {
-  if (/^text\/(plain|markdown|csv)/.test(type) || /\.(txt|md|csv)$/i.test(name)) return new TextDecoder().decode(bytes)
-  if (/html/.test(type) || /\.html?$/i.test(name)) return htmlToText(new TextDecoder().decode(bytes))
-  if (!env.AI) throw new Problem(503, 'Reading this kind of file needs Workers AI.')
-  const [result] = (await env.AI.toMarkdown([{ name, blob: new Blob([new Uint8Array(bytes)], { type }) }])) as unknown as (
-    | { format: 'markdown' | 'text'; data: string }
-    | { format: 'error'; error: string }
-  )[]
-  if (!result || result.format === 'error')
-    throw new Problem(422, 'Couldn’t read ' + name + (result && 'error' in result ? ': ' + result.error : '.'))
-  return result.data
-}
-
 type Page = { url: string; title: string; text: string; links: string[] }
 
 async function fetchPage(env: Settings, url: string): Promise<Page | null> {
@@ -130,7 +116,7 @@ async function fetchPage(env: Settings, url: string): Promise<Page | null> {
     return { url: final, title: title.slice(0, 200), text: htmlToText(body), links }
   }
   const name = decodeURIComponent(new URL(final).pathname.split('/').pop() || 'document')
-  return { url: final, title: name, text: await toText(env, name, type, bytes), links: [] }
+  return { url: final, title: name, text: await documentText(env, name, type, bytes), links: [] }
 }
 
 /** Reads a page, or crawls a site from it, staying on the same host. */
@@ -182,7 +168,19 @@ async function textOf(env: Settings, db: Store, source: SourceRow) {
   if (!object) throw new Problem(404, 'The stored copy of this source is missing.')
   const bytes = new Uint8Array(await object.arrayBuffer())
   if (source.kind === 'text') return [{ label: source.title, text: new TextDecoder().decode(bytes) }]
-  return [{ label: source.title, text: await toText(env, source.title, object.httpMetadata?.contentType ?? '', bytes) }]
+  return [{ label: source.title, text: await documentText(env, source.title, object.httpMetadata?.contentType ?? '', bytes) }]
+}
+
+/**
+ * Where an app's vectors are kept. One index can serve many workspaces, so
+ * theirs are kept apart: otherwise the nearest neighbours of a question
+ * would mostly be other workspaces' text, which is never shown and leaves
+ * no room for the app's own. Vectorize takes names up to 64 bytes.
+ */
+async function namespaceOf(env: Settings, app: string) {
+  if (!env.WORKSPACE_ID) return app
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.WORKSPACE_ID + ':' + app))
+  return Array.from(new Uint8Array(digest, 0, 20), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 async function dropChunks(env: Settings, db: Store, source: SourceRow) {
@@ -219,12 +217,13 @@ export async function indexSource(env: Settings, db: Store, id: string) {
     if (env.VECTORIZE && env.AI)
       try {
         const { 'model.embedding': model } = await config(db)
+        const namespace = await namespaceOf(env, source.app_id)
         for (let i = 0; i < rows.length; i += 50) {
           const batch = rows.slice(i, i + 50)
           const vectors = await embed(env, model, batch.map((r) => r.text))
           if (vectors)
             await env.VECTORIZE.upsert(
-              batch.map((r, j) => ({ id: r.id, values: vectors[j], namespace: source.app_id, metadata: { source: source.id } })),
+              batch.map((r, j) => ({ id: r.id, values: vectors[j], namespace, metadata: { source: source.id } })),
             )
         }
       } catch {
@@ -283,13 +282,17 @@ export async function searchKnowledge(env: Settings, db: Store, app: string, que
       const { 'model.embedding': model } = await config(db)
       const [vector] = (await embed(env, model, [query])) ?? []
       if (vector) {
-        const found = await env.VECTORIZE.query(vector, { topK: k * 2, namespace: app })
+        const found = await env.VECTORIZE.query(vector, { topK: k * 2, namespace: await namespaceOf(env, app) })
         add(found.matches.map((m) => m.id))
       }
     } catch {
       console.error('powerbox knowledge vector search failed', app)
     }
   }
+  // When it all fits, the app gets all of it: a question in another
+  // language, or in other words, shares none with the answer.
+  const every = await db.all<{ id: string }>('SELECT id FROM app_chunks WHERE app_id=? ORDER BY rowid LIMIT ?', app, k + 1)
+  if (every.length <= k) for (const { id } of every) if (!scores.has(id)) scores.set(id, 0)
   const ids = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, k)
   if (!ids.length) return []
   const rows = await db.all<{ id: string; text: string; title: string; url: string | null }>(

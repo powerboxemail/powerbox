@@ -47,6 +47,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3000 --strictPort",
     "build": "vite build && node scripts/clean-build.mjs",
+    "dev:llm": "node scripts/dev-llm.mjs",
+    "eval:apps": "tsx evals/apps.ts",
+    "preview:apps": "tsx evals/preview.ts",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "db:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",

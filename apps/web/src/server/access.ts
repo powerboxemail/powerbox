@@ -20,6 +20,10 @@ export type Settings = Env &
       | 'WORKER_NAME'
       | 'WORKSPACE_ID'
       | 'APPS'
+      // A chat model for apps in place of Workers AI (docs/configuration.md).
+      | 'LLM_URL'
+      | 'LLM_API_KEY'
+      | 'LLM_MODEL'
       | 'VAPID_PUBLIC_KEY'
       | 'VAPID_PRIVATE_KEY'
       | 'VAPID_SUBJECT',

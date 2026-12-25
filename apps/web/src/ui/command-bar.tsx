@@ -16,7 +16,14 @@ import {
   DialogContent,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { Blocks, Keyboard, Pencil, Search, type LucideIcon } from 'lucide-react'
+import {
+  Blocks,
+  House,
+  Keyboard,
+  Pencil,
+  Search,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import clientEdition from '#edition/client'
 import type { Session } from '../model'
@@ -93,6 +100,13 @@ export function CommandBar({
         })),
         ...(session.apps
           ? [
+              {
+                value: 'home',
+                label: 'Home',
+                keywords: ['dashboard', 'widgets', 'today'],
+                Icon: House,
+                run: () => navigate({ to: '/home' }),
+              },
               {
                 value: 'apps',
                 label: 'Apps',

@@ -10,6 +10,7 @@ import {
   type Mode,
   type Permission,
   type SettingField,
+  type Tone,
 } from '@powerbox/powerapps'
 import { Problem, type Settings } from '../access'
 import { open, seal } from '../vault'
@@ -36,6 +37,8 @@ export type AppRow = {
   last_error: string | null
   last_error_at: number | null
   failures: number
+  badge: number
+  badge_tone: Tone | null
   created_at: number
   updated_at: number
 }
@@ -101,6 +104,7 @@ export const manifestSchema = z
     // Empty only for apps that just contribute to powerbox's screens (see parseManifest).
     events: z.array(z.enum(EVENTS)).max(EVENTS.length).default([]),
     gate: z.boolean().optional(),
+    past: z.boolean().optional(),
     permissions: permissionList(),
     network: z
       .array(z.string().toLowerCase().regex(host, 'Network entries are hostnames, like api.example.com.'))
@@ -112,11 +116,23 @@ export const manifestSchema = z
         z.object({
           id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
           label: z.string().min(1).max(80),
-          context: z.enum(['message', 'global']),
+          context: z.enum(['message', 'global', 'compose', 'card']),
+          needs: z.enum(['text', 'reply', 'new']).optional(),
         }),
       )
       .max(20)
       .optional(),
+    widgets: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+          title: z.string().trim().min(1).max(40),
+          size: z.enum(['small', 'wide']).optional(),
+        }),
+      )
+      .max(8)
+      .optional(),
+    chips: z.boolean().optional(),
     settings: z.array(field).max(40).optional(),
     contributes: z.unknown().optional(),
   })
@@ -125,10 +141,18 @@ export const manifestSchema = z
       ctx.addIssue({ code: 'custom', message: `The app id ${m.id} is reserved.` })
     if (m.gate && !m.events.includes('mail.received'))
       ctx.addIssue({ code: 'custom', message: 'A gate app must handle mail.received.' })
+    if (m.events.includes('mail.review') && !m.gate)
+      ctx.addIssue({ code: 'custom', message: 'Only a gate app can handle mail.review.' })
+    if (m.past && !m.events.includes('mail.received'))
+      ctx.addIssue({ code: 'custom', message: 'An app that runs on past mail must handle mail.received.' })
     if (m.events.includes('schedule') && !m.schedule)
       ctx.addIssue({ code: 'custom', message: 'Add schedule.every for the schedule event.' })
     if (m.events.includes('command') && !m.commands?.length)
       ctx.addIssue({ code: 'custom', message: 'Add commands for the command event.' })
+    if (m.events.includes('widget') !== !!m.widgets?.length)
+      ctx.addIssue({ code: 'custom', message: 'List the widget event together with the app’s widgets.' })
+    if (new Set(m.widgets?.map((w) => w.id)).size !== (m.widgets?.length ?? 0))
+      ctx.addIssue({ code: 'custom', message: 'Two widgets have the same id.' })
     const keys = new Set<string>()
     for (const f of m.settings ?? []) {
       if (keys.has(f.key)) ctx.addIssue({ code: 'custom', message: `Setting ${f.key} appears twice.` })
@@ -284,6 +308,7 @@ export const contextOf = (spec: AppSpec): AppContext => ({
   mode: spec.mode,
   settings: spec.settings,
   addresses: spec.addresses,
+  granted: spec.granted,
 })
 
 /** Whether an app assigned `scope` may see mail for `address`. */

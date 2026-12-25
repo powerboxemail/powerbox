@@ -1,4 +1,5 @@
 import type { Store, Value } from '@powerbox/storage'
+import type { AppChip } from '../apps-model'
 import { scopeParts } from '../inbox-scope'
 import { LIST_PAGE_SIZE } from '../model'
 
@@ -243,6 +244,8 @@ export type ConversationRow = Omit<SearchRow, 'unread' | 'starred'> & {
   /** Files across the conversation. */
   files: number
   labels: string[]
+  /** What apps say about it, the newest thing each says. */
+  chips: AppChip[]
   muted: boolean
   assignee: string | null
 }
@@ -454,12 +457,18 @@ async function conversations(
     starred: number
     files: number
     labels: string
+    chips: string
+    drafted: string | null
   }>(
     `SELECT m.thread_id, m.sender, m.sender_name, m.raw_key IS NULL outgoing, m.unread, m.starred,
       json_array_length(m.attachments) files,
-      (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
+      (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels,
+      (SELECT json_group_array(json_object('app',c.app_id,'text',c.text,'tone',c.tone)) FROM message_chips c
+        WHERE c.message_id=m.id AND (c.expires_at IS NULL OR c.expires_at>?)) chips,
+      (SELECT a.app_id FROM app_drafts a JOIN drafts d ON d.id=a.draft_id WHERE a.message_id=m.id LIMIT 1) drafted
     FROM messages m WHERE m.thread_id IN (${marks}) AND m.folder ${trash ? '=' : '<>'} 'trash'
     ORDER BY m.created_at, m.id`,
+    Date.now(),
     ...threads,
   )
   const [all, mutedRows, assigned] = await Promise.all([
@@ -488,6 +497,17 @@ async function conversations(
     for (const m of messages)
       for (const l of JSON.parse(m.labels || '[]') as (string | null)[])
         if (l) labels.add(l)
+    const chips = new Map<string, AppChip>()
+    for (const m of messages) {
+      for (const c of JSON.parse(m.chips) as AppChip[]) chips.set(c.app, c)
+      // A reply an app wrote that waits in Drafts. Sent or deleted, it's gone from here.
+      if (m.drafted)
+        chips.set(m.drafted, {
+          app: m.drafted,
+          text: 'Draft ready',
+          tone: 'success',
+        })
+    }
     return {
       ...row,
       unread: messages.some((m) => m.unread) ? 1 : row.unread,
@@ -496,6 +516,7 @@ async function conversations(
       people: [...new Set(people)],
       files: messages.reduce((n, m) => n + (m.files || 0), 0),
       labels: [...labels],
+      chips: [...chips.values()],
       muted: muted.has(row.thread_id),
       assignee: assignees.get(row.thread_id) ?? null,
     }

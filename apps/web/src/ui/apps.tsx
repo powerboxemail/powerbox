@@ -512,7 +512,8 @@ export function SettingsForm({
 export const defaultsOf = (fields: SettingField[]) =>
   Object.fromEntries(fields.map((f) => [f.key, f.default ?? (f.type === 'boolean' ? false : f.type === 'list' ? [] : '')]))
 
-export function ReplayResults({ items }: { items: ReplayItem[] }) {
+/** `plain` leaves out timing and logs, for someone who’s only trying an app. */
+export function ReplayResults({ items, plain }: { items: ReplayItem[]; plain?: boolean }) {
   if (!items.length) return <p className="hint">No received mail to test on yet.</p>
   const acting = items.filter((i) => i.outcomes.length).length
   return (
@@ -526,11 +527,12 @@ export function ReplayResults({ items }: { items: ReplayItem[] }) {
             <div className="replayHead">
               <b>{i.subject}</b>
               <small>
-                {i.from} · {ago(i.at)} · {i.durationMs} ms
+                {i.from} · {ago(i.at)}
+                {!plain && ` · ${i.durationMs} ms`}
               </small>
             </div>
-            {i.error ? <p className="error">{i.error}</p> : i.outcomes.length ? <OutcomeList outcomes={i.outcomes} /> : null}
-            {i.logs.length > 0 && <pre className="logs">{i.logs.join('\n')}</pre>}
+            {i.error ? <p className="error">{i.error}</p> : i.outcomes.length ? <OutcomeList outcomes={i.outcomes} plain={plain} /> : null}
+            {!plain && i.logs.length > 0 && <pre className="logs">{i.logs.join('\n')}</pre>}
           </li>
         ))}
       </ul>

@@ -11,6 +11,7 @@ import { htmlToText } from './html'
 import { Problem, type Settings } from './access'
 import { announce } from './live'
 import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
+import { knownSender } from './apps/known'
 import { finishGate, runGate, type GateDecision } from './apps/dispatch'
 import type { AppsRuntime } from './apps/runner'
 import { appsRuntime } from './apps/runtime'
@@ -119,6 +120,10 @@ export async function ingest(
     (sender.split('@')[1] ?? '').toLowerCase(),
   )
   const meta = metaOf(parsed, sender, replyTo, !!own)
+  if (apps && !message.imported && !meta.signals.ownAddress) {
+    const name = parsed.from && 'name' in parsed.from ? (parsed.from.name ?? null) : null
+    Object.assign(meta.signals, await knownSender(db, sender, name).catch(() => ({})))
+  }
   const parsedDate =
     message.imported && parsed.date ? Date.parse(parsed.date) : NaN
   const createdAt =
