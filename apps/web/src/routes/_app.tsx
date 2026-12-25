@@ -11,11 +11,9 @@ import {
 import { Button } from '@ui-sdk/react/button'
 import {
   Blocks,
-  Inbox as Inboxes,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
-  Plus,
   RotateCw,
   Settings2,
 } from 'lucide-react'
@@ -26,12 +24,13 @@ import {
   type ComponentType,
 } from 'react'
 import clientEdition from '#edition/client'
+import { oneAddress } from '../inbox-scope'
 import { api } from '../mail-api'
 import type { Session } from '../model'
 import { Brand, LogoMark } from '../ui/brand'
-import { DomainIcon } from '../ui/domain-icon'
-import { folders, groupByDomain, loadSession } from '../ui/data'
+import { folders, isHeld, loadSession, sidebarFolders } from '../ui/data'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
+import { ScopeMenu } from '../ui/scope'
 import { Toasts } from '../ui/toast'
 import { useUpdateCheck } from '../ui/update'
 import { listen } from '../ui/live'
@@ -364,7 +363,7 @@ function Shell() {
   const folder = params.folder ?? 'inbox'
   const composing = path.startsWith('/compose')
   const reading = /^\/mail\/[^/]+\/.+/.test(path)
-  const from = scope && !scope.startsWith('@') ? scope : undefined
+  const from = oneAddress(scope)
   const startCompose = () => void composeNew(session, { from })
   useGlobalShortcuts(startCompose, scope)
   const badge = (key: string) =>
@@ -379,7 +378,6 @@ function Shell() {
             : key === 'scheduled'
               ? (counts.scheduled ?? 0)
               : 0
-  const groups = groupByDomain(session)
   return (
     <div
       className="app"
@@ -418,21 +416,25 @@ function Shell() {
             </Button>
           )}
         </div>
-        {/* Compose stays in view. */}
+        {/* Compose, and whose mail is on screen, stay in view. */}
         <div className="sidebarActions">
           <Button className="primary composeButton" onClick={startCompose}>
             <Pencil size={17} />
             <span>Compose</span>
           </Button>
+          <ScopeMenu session={session} folder={folder} icon />
         </div>
         {/* Only the middle scrolls; the logo, Compose and the account stay in place. */}
         <div className="sidebarScroll">
           <nav aria-label="Folders" className="folderNav">
-            {folders.map(({ key, name, Icon }) => (
+            {sidebarFolders.map(({ key, name, Icon }) => (
               <Link
                 key={key}
                 to="/mail/$folder"
-                params={{ folder: key }}
+                // Points at the half that's open, so it's lit up for both.
+                params={{
+                  folder: isHeld(key) && isHeld(folder) ? folder : key,
+                }}
                 search={{ in: scope }}
                 activeOptions={{ includeSearch: false }}
                 className="navItem"
@@ -446,70 +448,6 @@ function Shell() {
                 {badge(key) > 0 && <em className="count">{badge(key)}</em>}
               </Link>
             ))}
-          </nav>
-          <nav aria-label="Inboxes" className="inboxNav">
-            <p className="navHeading">Inboxes</p>
-            <Link
-              to="/mail/$folder"
-              params={{ folder }}
-              search={{}}
-              className="navItem"
-              data-current={!scope || undefined}
-            >
-              <Inboxes size={18} />
-              <span>All inboxes</span>
-              {counts.inbox > 0 && (
-                <em className="count soft">{counts.inbox}</em>
-              )}
-            </Link>
-            {groups.map(({ domain, identities }) => {
-              const n = unreadIn(counts, '@' + domain.name)
-              const attention =
-                domain.receiving === 'action' || domain.sending === 'action'
-              return (
-                <div key={domain.name} className="inboxGroup">
-                  <Link
-                    to="/mail/$folder"
-                    params={{ folder }}
-                    search={{ in: '@' + domain.name }}
-                    className="navItem"
-                    data-current={scope === '@' + domain.name || undefined}
-                    title={domain.name}
-                  >
-                    <DomainIcon domain={domain.name} />
-                    <span>{domain.name}</span>
-                    {attention && (
-                      <i className="attention" aria-label="Setup needed" />
-                    )}
-                    {n > 0 && <em className="count soft">{n}</em>}
-                  </Link>
-                  {identities.length > 1 &&
-                    identities.map((i) => {
-                      const m = unreadIn(counts, i.address)
-                      return (
-                        <Link
-                          key={i.address}
-                          to="/mail/$folder"
-                          params={{ folder }}
-                          search={{ in: i.address }}
-                          className="navItem sub"
-                          data-current={scope === i.address || undefined}
-                          title={i.address}
-                        >
-                          <span>{i.address.split('@')[0]}</span>
-                          {m > 0 && <em className="count soft">{m}</em>}
-                        </Link>
-                      )
-                    })}
-                </div>
-              )
-            })}
-            {session.admin && (
-              <Link to="/settings/domains/new" className="navItem muted">
-                <Plus size={18} />
-                <span>Connect domain</span>
-              </Link>
-            )}
           </nav>
           {clientEdition.Sidebar && (
             <clientEdition.Sidebar rail={sidebar.rail} />

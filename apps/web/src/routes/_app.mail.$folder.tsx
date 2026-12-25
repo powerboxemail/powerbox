@@ -49,6 +49,7 @@ import type {
   Folder,
   ScheduledSummary,
 } from '../model'
+import { oneAddress } from '../inbox-scope'
 import { api } from '../mail-api'
 import { openDraft } from '../ui/compose-store'
 import { LogoMark } from '../ui/brand'
@@ -59,12 +60,16 @@ import {
   counterpart,
   domainOf,
   folders,
+  HELD_NAME,
   isFolder,
+  isHeld,
   loadDrafts,
   loadMessages,
   loadScheduled,
+  scopeLabel,
   shortDate,
 } from '../ui/data'
+import { HeldSwitch } from '../ui/held-switch'
 import { SenderAvatar } from '../ui/sender-avatar'
 import {
   askDelete,
@@ -809,9 +814,15 @@ function MailList() {
   const everywhere = searched === 'all'
   const primary = primaryAction(selection.folder)
   const emptyTrash = async () => {
-    if (!(await askDelete('everything in Trash'))) return
+    // Only the inboxes on screen: the rest isn't in view to check.
+    const scope = search.in
+    const what =
+      'everything in Trash' + (scope ? ' for ' + scopeLabel(scope) : '')
+    if (!(await askDelete(what))) return
     try {
-      const { changed } = await api<{ changed: number }>('trash/empty', {})
+      const { changed } = await api<{ changed: number }>('trash/empty', {
+        scope,
+      })
       toast(
         changed === 1
           ? '1 message deleted forever'
@@ -950,12 +961,15 @@ function MailList() {
             </div>
           ) : (
             <div className="paneTitle">
-              <h1>{name}</h1>
+              <h1>{isHeld(folder) ? HELD_NAME : name}</h1>
               {folder === 'inbox' && unread > 0 && (
                 <span className="pill">{unread} new</span>
               )}
-              <ScopeMenu session={session} folder={folder} scope={search.in} />
+              <ScopeMenu session={session} folder={folder} />
             </div>
+          )}
+          {isHeld(folder) && (
+            <HeldSwitch folder={folder} scope={search.in} query={search.q} />
           )}
           {!holdsDrafts(folder) && (
             <SearchBox
@@ -1091,8 +1105,7 @@ function MailList() {
           >
             {items.map((m, i) => {
               const who = counterpart(m)
-              const showVia =
-                manyAddresses && !(search.in && !search.in.startsWith('@'))
+              const showVia = manyAddresses && !oneAddress(search.in)
               const checked = chosen.has(m.thread_id)
               const subject =
                 checked && chosen.size > 1

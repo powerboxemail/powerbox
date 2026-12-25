@@ -6,6 +6,7 @@ import type {
   ScheduledSummary,
   Session,
 } from '../model'
+import { scopeParts } from '../inbox-scope'
 import { api, ApiError } from '../mail-api'
 import { showPictures } from './pictures'
 import {
@@ -33,6 +34,18 @@ export const folders = [
   { key: 'quarantine', name: 'Quarantine', Icon: ShieldAlert },
   { key: 'trash', name: 'Trash', Icon: Trash2 },
 ] as const satisfies readonly { key: Folder; name: string; Icon: unknown }[]
+
+/** Quarantine and Trash share one page, which switches between them. */
+export const HELD_NAME = 'Quarantine & Trash'
+export const isHeld = (folder: string) =>
+  folder === 'quarantine' || folder === 'trash'
+
+/** The sidebar's entries: one for each folder, but one for the shared page. */
+export const sidebarFolders = folders
+  .filter((f) => f.key !== 'trash')
+  .map((f) =>
+    f.key === 'quarantine' ? { ...f, name: HELD_NAME, Icon: Trash2 } : f,
+  )
 
 export const isFolder = (value: string): value is Folder =>
   folders.some((f) => f.key === value)
@@ -80,8 +93,10 @@ export const loadMessages = (
 
 export const domainOf = (address: string) => address.split('@')[1] ?? ''
 export function scopeLabel(scope?: string) {
-  if (!scope) return 'All inboxes'
-  return scope.startsWith('@') ? scope.slice(1) : scope
+  const parts = scopeParts(scope)
+  if (!parts.length) return 'All inboxes'
+  if (parts.length > 1) return parts.length + ' inboxes'
+  return parts[0].replace(/^@/, '')
 }
 export function groupByDomain(session: Session) {
   return session.domains.map((d) => ({

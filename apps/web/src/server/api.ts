@@ -49,6 +49,7 @@ import {
   unschedule,
 } from './drafts'
 import { listScheduled, scheduleDraft } from './schedule'
+import { scopeParts } from '../inbox-scope'
 import { FOLDERS, searchMessages } from './search'
 import {
   ACTIONS,
@@ -1109,7 +1110,7 @@ async function dispatch(
         page,
         scope: (url.searchParams.get('scope') || '')
           .toLowerCase()
-          .slice(0, 254),
+          .slice(0, 8000),
         offsetMinutes,
         actorEmail: actor.email,
       }),
@@ -1251,11 +1252,24 @@ async function dispatch(
     return Response.json(result)
   }
   if (path === '/api/trash/empty' && !get) {
-    const changed = await emptyTrash(env, db)
+    const { scope } = z
+      .object({
+        // A scope that names no inbox is refused: it must never mean all mail.
+        scope: z
+          .string()
+          .max(8000)
+          .toLowerCase()
+          .refine((s) => scopeParts(s).length > 0)
+          .optional(),
+      })
+      .parse(await request.json())
+    const changed = await emptyTrash(env, db, scope)
     await log({
       category: 'mail',
       action: 'trash.empty',
-      detail: `${changed} deleted for good`,
+      detail:
+        `${changed} deleted for good` +
+        (scope ? ` from ${scopeParts(scope).join(', ')}`.slice(0, 300) : ''),
     })
     return Response.json({ changed })
   }

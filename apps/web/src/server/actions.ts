@@ -1,6 +1,7 @@
 import type { Store } from '@powerbox/storage'
 import { Problem } from './access'
 import { allHtmlCacheKeys, type SentContent } from './content'
+import { scopeFilter } from './search'
 import { recordSync, recordSyncBatch, syncHousekeeping } from './sync'
 
 /**
@@ -728,12 +729,14 @@ export async function assigneeOf(db: Store, thread: string): Promise<string | nu
   return row?.assignee_email ?? null
 }
 
-/** Empty Trash now: deletes everything in it for good, in batches. */
-export async function emptyTrash(env: Env, db: Store) {
+/** Empty Trash now: deletes what's in it for good, in batches. With a scope, only those inboxes' mail. */
+export async function emptyTrash(env: Env, db: Store, scope?: string) {
+  const only = scopeFilter(scope)
   let deleted = 0
   for (let round = 0; round < 20; round++) {
     const rows = await db.all<{ id: string; raw_key: string | null; content_key: string | null }>(
-      "SELECT id,raw_key,content_key FROM messages WHERE folder='trash' LIMIT 250",
+      `SELECT m.id,m.raw_key,m.content_key FROM messages m WHERE m.folder='trash' ${only ? 'AND ' + only.sql : ''} LIMIT 250`,
+      ...(only?.args ?? []),
     )
     if (!rows.length) break
     deleted += await purgeMessages(env, db, rows)
