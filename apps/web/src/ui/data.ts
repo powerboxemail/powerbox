@@ -114,6 +114,10 @@ export const loadDrafts = () =>
 export const loadScheduled = () =>
   api<{ items: ScheduledSummary[] }>('scheduled').then((r) => r.items)
 export type ThreadPage = Page<Mail> & {
+  /** How many messages the conversation has. */
+  total: number
+  /** The first message, when it isn't among the newest page's own. */
+  start?: Mail
   muted: boolean
   assignee?: string | null
 }
