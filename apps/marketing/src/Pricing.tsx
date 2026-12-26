@@ -16,7 +16,7 @@ const PLANS = [
     monthly: '$0',
     period: 'forever',
     summary: 'Zero-ops managed inbox for your first custom domain.',
-    cta: 'Start Free on Cloud',
+    cta: 'Join the waitlist',
     href: '#waitlist-root',
     featured: false,
     points: [
