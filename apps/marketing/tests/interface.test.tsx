@@ -52,27 +52,19 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
     .snapshot()
     .filter(({ offPage, component }) => !offPage && component !== 'more')
   for (const entry of entries) assert.ok(entry.label, entry.component)
-  for (const label of [
-    'Email address',
-    'Join waitlist',
-    'Billing period',
-    'Frequently asked questions',
-  ])
+  for (const label of ['Email address', 'Join waitlist', 'Frequently asked questions'])
     assert.ok(
       entries.some((entry) => entry.label === label),
       label,
     )
 
-  // Annual billing is selected by default ($29 Solo, $89 Team); switching to Monthly updates prices.
-  assert.match(document.body.textContent!, /\$29/)
-  assert.match(document.body.textContent!, /\$89/)
-  const billing = entries.find((entry) => entry.label === 'Billing period')!
-  const toggleMonthly = await agent.act({
-    steps: [{ ref: billing.ref, action: 'setValue', args: ['monthly'] }],
-  })
-  assert.ok(toggleMonthly.ok, toggleMonthly.error?.message)
-  await waitFor(() => assert.match(document.body.textContent!, /\$3\.50/))
-  assert.match(document.body.textContent!, /\$9/)
+  // powerbox cloud is free during early access: no powerbox price may be shown but $0.
+  const cloud = document.querySelector('.self-host[data-cloud]')!
+  assert.match(cloud.textContent!, /\$0in early access/)
+  assert.equal(cloud.querySelector('a')!.getAttribute('href'), '#waitlist-root')
+  const own = [...document.querySelectorAll('.self-host, tr[data-highlight]')]
+  assert.equal(own.length, 3)
+  for (const { textContent } of own) assert.doesNotMatch(textContent!, /\$[1-9]/)
 
   assert.equal(document.querySelector('video'), null)
   const watch = await agent.act({ steps: [{ ref: 'Watch demo', action: 'press' }] })
