@@ -28,7 +28,7 @@ export const sections = [
   {
     id: 'mail',
     label: 'Mail',
-    hint: 'Images, sending, signatures, blocking',
+    hint: 'Images, sending, signatures',
     Icon: Mail,
   },
   {

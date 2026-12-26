@@ -825,6 +825,8 @@ select:focus {
   font-size: var(--fs-sm);
 }
 .account.large {
+  /* Room for the camera badge, which reaches past the picture. */
+  gap: 0.9rem;
   padding: 0;
 }
 .account.large .accountEmail {
@@ -2132,6 +2134,8 @@ select:focus {
    Without it they're placed against the page and make the whole page
    scroll past the app. Popups use the top layer, so they don't move. */
 .settingsPage {
+  /* How wide the content gets; the title above it lines up with it. */
+  --page: 52rem;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -2240,11 +2244,16 @@ select:focus {
 .settingsPage .paneHeader {
   background: color-mix(in oklch, var(--bg) 86%, transparent);
 }
+@media (min-width: 761px) {
+  .settingsPage > .paneHeader {
+    padding-inline: calc(max(0px, (100% - var(--page)) / 2) + 1.25rem);
+  }
+}
 .settingsBody {
   display: grid;
   gap: 1rem;
   width: 100%;
-  max-width: 52rem;
+  max-width: var(--page);
   margin: 0 auto;
   padding: 1.25rem 1.25rem calc(2rem + var(--safe-b));
 }
@@ -3785,6 +3794,7 @@ select:focus {
     display: none !important;
   }
   .settingsBody {
+    padding-top: 0.25rem;
     padding-inline: 0.75rem;
   }
   .appRowChevron {
@@ -5308,8 +5318,8 @@ kbd,
 }
 
 /* Builder */
-.builderPage .settingsBody {
-  max-width: none;
+.builderPage {
+  --page: calc(1280px + 2.5rem);
 }
 .builder {
   display: grid;
