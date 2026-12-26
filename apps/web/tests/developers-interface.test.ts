@@ -140,10 +140,7 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
   assert.ok(!getByLabelText('MCP config').textContent!.includes(secret))
   // Straight to this server: there's no package to install.
   const config = JSON.parse(getByLabelText('MCP config').textContent!)
-  assert.equal(
-    config.mcpServers.powerbox.url,
-    'https://mail.acme.dev/api/v1/mcp',
-  )
+  assert.equal(config.mcpServers.powerbox.url, 'https://mail.acme.dev/api/v1/mcp')
   assert.match(config.mcpServers.powerbox.headers.Authorization, /^Bearer /)
   assert.equal(keys.length, 1)
   assert.deepEqual(keys[0].addresses, ['agent@acme.dev'])
