@@ -1246,17 +1246,17 @@ select:focus {
   background: var(--glass);
   backdrop-filter: var(--glass-blur);
 }
-/* Its line shows once something is scrolled under it. */
+/* Its line shows once something is scrolled under it, never when nothing scrolls. */
 @supports (animation-timeline: scroll()) {
   .readerBar {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid transparent;
     animation: barLine linear both;
     animation-timeline: scroll(nearest);
     animation-range: 0 24px;
   }
   @keyframes barLine {
-    from {
-      border-color: transparent;
+    to {
+      border-color: var(--border);
     }
   }
 }
@@ -6063,8 +6063,10 @@ kbd,
   border-radius: 10px;
   transition: background 0.12s;
 }
-.message.folded:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .message.folded:hover {
+    background: var(--hover);
+  }
 }
 .message.folded .messageToggle {
   width: 100%;
