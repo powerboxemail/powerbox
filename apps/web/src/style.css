@@ -6058,8 +6058,12 @@ kbd,
 }
 /* A folded message is one line: who, how it starts, and when. */
 .message.folded {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   margin: 0 -0.75rem;
-  padding: 0;
+  /* Its menu button sits right under the one of an open message. */
+  padding: 0 0.75rem 0 0;
   border-radius: 10px;
   transition: background 0.12s;
 }
@@ -6069,9 +6073,8 @@ kbd,
   }
 }
 .message.folded .messageToggle {
-  width: 100%;
   min-height: calc(var(--h) + 4px);
-  padding: 0 0.75rem;
+  padding: 0 0 0 0.75rem;
   border-radius: inherit;
 }
 .message.folded .avatar {

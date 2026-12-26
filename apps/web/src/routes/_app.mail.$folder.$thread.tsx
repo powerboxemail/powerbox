@@ -764,6 +764,17 @@ function Reader() {
                 </div>
               </>
             )
+            const more = (
+              <MenuTrigger
+                controller={menu}
+                payload={subject}
+                className="button ghost icon small"
+                aria-label={'More actions for the message from ' + name}
+                title="More"
+              >
+                <Ellipsis size={16} />
+              </MenuTrigger>
+            )
             return (
               <Fragment key={m.id}>
                 {hidden > 0 && m.id === recent[recent.length - 1]?.id && (
@@ -854,17 +865,7 @@ function Reader() {
                             disabled={busy}
                             onRun={(c) => void run(() => runCommand(c, m.id))}
                           />
-                          <MenuTrigger
-                            controller={menu}
-                            payload={subject}
-                            className="button ghost icon small"
-                            aria-label={
-                              'More actions for the message from ' + name
-                            }
-                            title="More"
-                          >
-                            <Ellipsis size={16} />
-                          </MenuTrigger>
+                          {more}
                         </span>
                         <span className="headBreak" aria-hidden="true" />
                         <Recipients
@@ -997,6 +998,7 @@ function Reader() {
                           {shortDate(m.created_at)}
                         </time>
                       </button>
+                      {more}
                     </MenuContextTrigger>
                   )}
                   {inline && inlineAfter === m.id && (
