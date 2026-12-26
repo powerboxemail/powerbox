@@ -15,7 +15,7 @@ const questions = [
   {
     title: 'Is powerbox free?',
     answer:
-      'Yes. Self-hosting is 100% free and open source under the Apache 2.0 license. powerbox cloud also includes a free starter tier for 1 custom domain, with indie pricing ($29/yr Solo, $89/yr Team for up to 5 seats) when you grow.',
+      'Yes. Self-hosting is free and open source under the Apache 2.0 license. powerbox cloud is free during early access, with 1 custom domain and up to 5 addresses. There are no paid plans right now.',
   },
   {
     title: 'Where is my email stored and can I leave anytime?',
@@ -25,12 +25,12 @@ const questions = [
   {
     title: 'Can I send mail from my own addresses?',
     answer:
-      'Yes. Give each address its own sender name and signature and reply from the right identity automatically. Cloud isolates Free and Paid sending IP pools to protect inbox placement.',
+      'Yes. Give each address its own sender name and signature and reply from the right identity automatically.',
   },
   {
     title: 'Can small teams share support@ and hello@ inboxes?',
     answer:
-      'Yes. Cloud Team includes up to 5 seats for $89/yr flat, with shared inboxes, admin/member roles, thread assignment, sender attribution, and live reply collision indicators.',
+      'Yes, on powerbox cloud. Invite your team to shared inboxes with admin and member roles, assign conversations, and see when someone else is already replying.',
   },
 ]
 
