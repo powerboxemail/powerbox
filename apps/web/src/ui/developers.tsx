@@ -292,11 +292,10 @@ export function DevelopersSettings({
     {
       mcpServers: {
         powerbox: {
-          command: 'npx',
-          args: ['-y', '@powerbox/mcp'],
-          env: {
-            POWERBOX_URL: baseUrl,
-            POWERBOX_API_KEY: mintedSecret ?? 'pb_live_your_scoped_key',
+          type: 'http',
+          url: `${baseUrl}/api/v1/mcp`,
+          headers: {
+            Authorization: `Bearer ${mintedSecret ?? 'pb_live_your_scoped_key'}`,
           },
         },
       },
@@ -425,8 +424,10 @@ export function DevelopersSettings({
           <Terminal size={18} /> MCP server for AI agents
         </h2>
         <p className="hint">
-          Connect Claude, Cursor, or T3 Code via local stdio (<code>@powerbox/mcp</code>) or hosted
-          HTTP at <code>{baseUrl}/api/v1/mcp</code>.
+          Connect Claude Code, T3 Code or Cursor to this inbox. There’s nothing to
+          install: create a key above, then add this to <code>.mcp.json</code> in
+          your project, or <code>.cursor/mcp.json</code> for Cursor. The file
+          holds your key, so keep it out of git.
         </p>
         <CopyBlock
           value={mcpConfig}

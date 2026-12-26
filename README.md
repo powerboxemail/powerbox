@@ -68,8 +68,8 @@ npm run dns -- acme.dev --verify
 
 Create address-scoped API keys (`read-only`, `draft-only`, or `send-guarded` with recipient allowlists, daily quotas, and audit logs) under **Settings → API & MCP**:
 
-- **TypeScript SDK (`@powerbox/sdk`):** Send mail now or later (`sendAt`) with `Idempotency-Key`, read/search threads, create drafts, and verify HMAC-SHA256 webhook signatures (`X-Powerbox-Signature`).
-- **MCP Server (`@powerbox/mcp` & hosted `/api/v1/mcp`):** Connect Claude, Cursor, or T3 Code to `search_messages`, `list_unread`, `read_thread`, `extract_verification_code`, `create_draft`, `reply_message`, `send_email`, `list_scheduled`, `cancel_scheduled`, and `label_or_archive`.
+- **TypeScript SDK (in `packages/sdk`, not on npm yet):** Send mail now or later (`sendAt`) with `Idempotency-Key`, read/search threads, create drafts, and verify HMAC-SHA256 webhook signatures (`X-Powerbox-Signature`).
+- **MCP server (`/api/v1/mcp` on your own powerbox):** Nothing to install. Connect Claude Code, T3 Code or Cursor to `search_messages`, `list_unread`, `read_thread`, `extract_verification_code`, `create_draft`, `reply_message`, `send_email`, `list_scheduled`, `cancel_scheduled`, and `label_or_archive`.
 
 Next steps:
 

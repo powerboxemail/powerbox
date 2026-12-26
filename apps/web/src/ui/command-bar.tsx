@@ -17,7 +17,7 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog'
 import { Blocks, Keyboard, Pencil, Search, type LucideIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import clientEdition from '#edition/client'
 import type { Session } from '../model'
 import { composeNew } from './compose-store'
@@ -55,10 +55,13 @@ export function CommandBar({
   })
   const from = oneAddress(scope)
   const [query, setQuery] = useState('')
-  // Each time it opens, it starts with an empty search.
-  useEffect(() => {
+  // Each time it opens, it starts with an empty search. Not in an effect: that
+  // runs after the box is on screen, and would clear what was typed by then.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) setQuery('')
-  }, [open])
+  }
 
   const groups: { label: string; entries: Entry[] }[] = [
     {
