@@ -1048,9 +1048,11 @@ select:focus {
 .messageList {
   list-style: none;
   margin: 0;
-  padding: 0.35rem;
+  padding: 0.5rem 0.35rem;
 }
 .row {
+  /* Moving to a row by keyboard keeps the list's own gap around it. */
+  scroll-margin-block: 0.5rem;
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
@@ -3751,7 +3753,7 @@ select:focus {
     overflow-wrap: anywhere;
   }
   .messageList {
-    padding: 0 0.25rem;
+    padding: 0.25rem;
   }
   .row {
     border-radius: 14px;
