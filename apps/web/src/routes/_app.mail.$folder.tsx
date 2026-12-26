@@ -386,6 +386,11 @@ function useListShortcuts({
   const focusRow = (i: number) => {
     const row = rowAt(i)
     row?.focus({ preventScroll: true })
+    // The sticky header covers the top of the list, so a row there isn't in
+    // view until it's below the header, however tall that is just now.
+    const pane = row?.closest<HTMLElement>('.listPane')
+    const header = pane?.querySelector<HTMLElement>('.paneHeader')
+    if (pane && header) pane.style.scrollPaddingTop = header.offsetHeight + 'px'
     row?.scrollIntoView({ block: 'nearest' })
     setCursor(i)
   }

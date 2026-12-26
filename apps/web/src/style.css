@@ -1,7 +1,6 @@
 @layer ui-sdk;
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/inter/wght-italic.css';
-@import '@fontsource-variable/plus-jakarta-sans';
+/* The slant axis comes along, so italic text is really italic. */
+@import '@fontsource-variable/google-sans-flex/slnt.css';
 
 :root,
 [data-color-scheme='system'] {
@@ -116,21 +115,94 @@
     0 8px 24px light-dark(rgb(20 16 50 / 0.08), rgb(0 0 0 / 0.35));
   --shadow-lg: 0 18px 48px light-dark(rgb(20 16 50 / 0.16), rgb(0 0 0 / 0.55));
   --font:
-    'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system,
-    'Segoe UI', sans-serif;
-  --display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', var(--font);
+    'Google Sans Flex Variable', 'Google Sans Flex', ui-sans-serif, system-ui,
+    -apple-system, 'Segoe UI', sans-serif;
+  --display: var(--font);
+  /*
+   * Density. Text and control sizes come from here, and nowhere else: these
+   * are the touch sizes, and the block below makes them compact for a mouse.
+   */
+  --fs-2xs: 0.72rem;
+  --fs-xs: 0.8rem;
+  --fs-sm: 0.9rem;
+  --fs-md: 1rem;
+  --h-2xs: 20px;
+  --h-xs: 28px;
+  --h-sm: 32px;
+  --h-md: 36px;
+  --h: 40px;
+  --h-lg: 44px;
+  --h-xl: 48px;
+  --avatar: 40px;
+  /* Mail that doesn't bring its own font (ui/message-frame.tsx). */
+  --mail-font: 0.94rem / 1.6 var(--font);
   --radius: 12px;
+  /*
+   * Bars that content scrolls under: their colour and the blur. Dark ones are
+   * more solid, so icons stay readable over a white newsletter. Write
+   * only `backdrop-filter`: the build adds Safari's prefix, and drops the
+   * standard property when the prefixed one is written after it.
+   */
+  --glass: light-dark(
+    color-mix(in oklch, var(--surface) 68%, transparent),
+    color-mix(in oklch, var(--surface) 80%, transparent)
+  );
+  --glass-page: light-dark(
+    color-mix(in oklch, var(--bg) 68%, transparent),
+    color-mix(in oklch, var(--bg) 80%, transparent)
+  );
+  --glass-blur: blur(20px) saturate(1.8);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   --tabbar: calc(64px + var(--safe-b));
   font-family: var(--font);
-  font-feature-settings: 'cv11', 'ss01';
   font-synthesis: none;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   accent-color: var(--a);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--surface);
+    --glass-page: var(--bg);
+    --glass-blur: none;
+  }
+}
+
+/* A mouse needs less room than a finger. 14px base; nothing under 11px. */
+@media (min-width: 761px) and (pointer: fine) {
+  :root {
+    font-size: 87.5%;
+    --fs-2xs: 0.786rem;
+    --fs-xs: 0.857rem;
+    --fs-sm: 0.929rem;
+    --h-2xs: 17px;
+    --h-xs: 24px;
+    --h-sm: 26px;
+    --h-md: 28px;
+    --h: 32px;
+    --h-lg: 34px;
+    --h-xl: 38px;
+    --avatar: 32px;
+    --mail-font: 1rem / 1.55 var(--font);
+    --radius: 10px;
+  }
+  /* Icons name their size in the markup; these step them down to match. */
+  :where(.lucide):where([width='16'], [width='15']) {
+    width: 14px;
+    height: 14px;
+  }
+  :where(.lucide):where([width='17'], [width='18']) {
+    width: 16px;
+    height: 16px;
+  }
+  :where(.lucide):where([width='19'], [width='20'], [width='21']) {
+    width: 17px;
+    height: 17px;
+  }
 }
 
 *,
@@ -192,8 +264,8 @@ svg {
 }
 .wordmark {
   font-family: var(--display);
-  font-weight: 800;
-  font-size: 1.32rem;
+  font-weight: 700;
+  font-size: 1.25rem;
   letter-spacing: -0.035em;
   line-height: 1;
 }
@@ -210,14 +282,14 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 40px;
+  min-height: var(--h);
   padding: 0 1rem;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
@@ -267,8 +339,8 @@ svg {
 }
 .icon {
   padding: 0;
-  width: 40px;
-  min-width: 40px;
+  width: var(--h);
+  min-width: var(--h);
   border-radius: 999px;
   color: var(--text-2);
 }
@@ -291,8 +363,8 @@ svg {
   text-decoration: underline;
 }
 .large {
-  min-height: 48px;
-  font-size: 1rem;
+  min-height: var(--h-xl);
+  font-size: var(--fs-md);
   border-radius: 12px;
 }
 
@@ -304,7 +376,7 @@ svg {
 [data-slot='label'],
 [data-slot='autocomplete-label'],
 [data-slot='field-label'] {
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -313,7 +385,7 @@ svg {
 [data-slot='textarea'],
 select {
   width: 100%;
-  min-height: 44px;
+  min-height: var(--h-lg);
   padding: 0 0.85rem;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -351,29 +423,29 @@ select:focus {
   border-radius: 10px;
   background: color-mix(in oklch, var(--danger) 12%, var(--surface));
   color: var(--danger);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .notice {
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .notice:empty {
   display: none;
 }
 .hint {
   color: var(--text-3);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .pill {
   display: inline-flex;
   align-items: center;
-  height: 22px;
+  height: calc(var(--h-2xs) + 2px);
   padding: 0 0.55rem;
   border-radius: 999px;
   background: var(--soft);
   color: var(--a-text);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   font-style: normal;
 }
@@ -385,15 +457,15 @@ select:focus {
   --h: 275;
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--avatar);
+  height: var(--avatar);
   border-radius: 999px;
   flex-shrink: 0;
   background: light-dark(oklch(0.92 0.05 var(--h)), oklch(0.34 0.07 var(--h)));
   color: light-dark(oklch(0.36 0.1 var(--h)), oklch(0.92 0.05 var(--h)));
   font-family: var(--display);
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: var(--fs-xs);
   letter-spacing: 0;
 }
 /* A sender's picture covers their initials once it has loaded. */
@@ -483,7 +555,7 @@ select:focus {
   border-top: 1px solid var(--border);
 }
 .passwordForm h3 {
-  font-size: 0.98rem;
+  font-size: var(--fs-md);
   font-weight: 700;
 }
 .passwordForm .cardActions {
@@ -495,7 +567,7 @@ select:focus {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--h-lg);
   padding-inline: 0.85rem 0.3rem;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -514,7 +586,7 @@ select:focus {
 [data-slot='password-input-control'] {
   flex: 1;
   min-width: 0;
-  height: 42px;
+  height: var(--h);
   border: 0;
   padding: 0;
   background: transparent;
@@ -529,7 +601,7 @@ select:focus {
   border-radius: 6px;
   background: color-mix(in oklch, #e8a100 18%, var(--surface));
   color: light-dark(#8a5a00, #f5c35b);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 650;
 }
 [data-slot='password-input'][data-capslock] .capsLock {
@@ -539,8 +611,8 @@ select:focus {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
+  width: var(--h-md);
+  height: var(--h-md);
   border: 0;
   border-radius: 8px;
   background: none;
@@ -563,7 +635,7 @@ select:focus {
 .authFoot a,
 .authBack {
   color: var(--a-text);
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   text-decoration: none;
 }
@@ -575,15 +647,15 @@ select:focus {
 .authIcon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: var(--h-xl);
+  height: var(--h-xl);
   border-radius: 16px;
   background: var(--soft);
   color: var(--a-text);
 }
 .authFoot {
   color: var(--text-2);
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 /* A status screen's main action, set apart from the text above it. */
 .loginForm > .button {
@@ -605,7 +677,7 @@ select:focus {
 /* App shell */
 .app {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 16.5rem minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
 }
@@ -613,7 +685,7 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 1.15rem 0.85rem 0.85rem;
+  padding: 0.85rem 0.75rem 0.75rem;
   background: var(--side);
   border-right: 1px solid var(--border);
   overflow: hidden;
@@ -627,15 +699,15 @@ select:focus {
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Reach the sidebar's edges so hover and focus rings aren't clipped. */
-  margin-inline: -0.85rem;
-  padding: 0.15rem 0.85rem;
+  margin-inline: -0.75rem;
+  padding: 0.15rem 0.75rem;
 }
 .sidebarHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding-bottom: 1rem;
+  padding-bottom: 0.7rem;
 }
 .home {
   padding: 0.35rem 0.6rem;
@@ -654,11 +726,11 @@ select:focus {
   padding-bottom: 0.75rem;
 }
 .composeButton {
-  min-height: 46px;
+  min-height: var(--h-lg);
   justify-content: flex-start;
   padding: 0 1rem;
-  border-radius: 14px;
-  font-size: 0.95rem;
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
 }
 .folderNav {
   display: grid;
@@ -667,13 +739,13 @@ select:focus {
 .navItem {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
-  min-height: 40px;
-  padding: 0 0.8rem;
+  gap: 0.7rem;
+  min-height: calc(var(--h) - 3px);
+  padding: 0 0.7rem;
   border-radius: 10px;
   color: var(--text-2);
   font-weight: 550;
-  font-size: 0.93rem;
+  font-size: var(--fs-sm);
   text-decoration: none;
   transition: background 0.12s;
 }
@@ -690,13 +762,13 @@ select:focus {
   flex: 1;
 }
 .count {
-  min-width: 22px;
-  height: 20px;
+  min-width: var(--h-2xs);
+  height: var(--h-2xs);
   padding: 0 0.4rem;
   border-radius: 999px;
   background: var(--a);
   color: var(--on-a);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   font-style: normal;
   display: inline-grid;
@@ -713,13 +785,13 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.35rem 0.25rem 0.35rem 0.35rem;
+  padding: 0.25rem 0;
   min-width: 0;
 }
 .account .avatar {
   width: 32px;
   height: 32px;
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
 }
 .account .bell {
   margin-inline-start: auto;
@@ -753,13 +825,13 @@ select:focus {
 .accountMenuHead .avatar {
   width: 36px;
   height: 36px;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .accountMenuHead b {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 .accountEmail {
   flex: 1;
@@ -767,15 +839,17 @@ select:focus {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 .account.large .avatar {
   width: 44px;
   height: 44px;
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
 }
 .account.large {
+  /* Room for the camera badge, which reaches past the picture. */
+  gap: 0.9rem;
   padding: 0;
 }
 .account.large .accountEmail {
@@ -803,7 +877,7 @@ select:focus {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr);
 }
 .listPane {
   min-height: 0;
@@ -820,22 +894,21 @@ select:focus {
   z-index: 3;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.8rem;
-  padding: 1.2rem 1.1rem 0.85rem;
-  background: color-mix(in oklch, var(--surface) 88%, transparent);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  gap: 0.6rem;
+  padding: 0.8rem 0.95rem 0.75rem;
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--border);
 }
 .paneTitle {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 34px;
+  min-height: var(--h-sm);
 }
 .paneTitle h1 {
-  font-size: 1.55rem;
-  font-weight: 800;
+  font-size: 1.3rem;
+  font-weight: 700;
 }
 .search {
   position: relative;
@@ -849,7 +922,7 @@ select:focus {
   pointer-events: none;
 }
 .search [data-slot='input'] {
-  min-height: 40px;
+  min-height: var(--h);
   padding-left: 2.35rem;
   padding-right: 2.2rem;
   border-radius: 999px;
@@ -864,8 +937,8 @@ select:focus {
   right: 0.45rem;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -932,7 +1005,7 @@ select:focus {
   background: none;
   color: var(--text-3);
   font: inherit;
-  font-size: 0.74rem;
+  font-size: var(--fs-2xs);
   text-align: start;
   cursor: pointer;
 }
@@ -941,7 +1014,7 @@ select:focus {
 }
 .searchTips code {
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .searchSummary {
@@ -951,7 +1024,7 @@ select:focus {
   gap: 0.3rem 0.6rem;
   margin: -0.3rem 0 0;
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .searchSummary button {
   border: 0;
@@ -975,14 +1048,16 @@ select:focus {
 .messageList {
   list-style: none;
   margin: 0;
-  padding: 0.35rem;
+  padding: 0.5rem 0.35rem;
 }
 .row {
+  /* Moving to a row by keyboard keeps the list's own gap around it. */
+  scroll-margin-block: 0.5rem;
   display: flex;
   align-items: flex-start;
-  gap: 0.8rem;
-  padding: 0.8rem 0.75rem;
-  border-radius: 12px;
+  gap: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
   position: relative;
@@ -1010,7 +1085,8 @@ select:focus {
   display: grid;
   /* A plain auto column grows to its widest line; this keeps it to the row. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.12rem;
+  gap: 0;
+  line-height: 1.35;
 }
 .rowTop {
   display: flex;
@@ -1024,22 +1100,21 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 550;
-  font-size: 0.94rem;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .row time {
   flex-shrink: 0;
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .subject,
 .snippet {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.89rem;
+  font-size: var(--fs-sm);
 }
 .subject {
   color: var(--text-2);
@@ -1051,7 +1126,7 @@ select:focus {
 .row[data-unread] .who,
 .row[data-unread] .subject {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 650;
 }
 .row[data-unread] time {
   color: var(--a-text);
@@ -1072,7 +1147,7 @@ select:focus {
 .unreadDot {
   --size: 6px;
   position: absolute;
-  top: calc(0.8rem + 20px - var(--size) / 2);
+  top: calc(0.55rem + var(--avatar) / 2 - var(--size) / 2);
   left: 2px;
   width: var(--size);
   height: var(--size);
@@ -1091,7 +1166,7 @@ select:focus {
   gap: 0.5rem;
   padding: 0.75rem 1rem calc(0.75rem + var(--safe-b));
   border-top: 1px solid var(--border);
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .empty {
@@ -1166,11 +1241,24 @@ select:focus {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  min-height: 60px;
-  padding: 0.6rem 1rem;
-  background: color-mix(in oklch, var(--surface) 86%, transparent);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  min-height: calc(var(--h) + 1rem);
+  padding: 0.4rem 0.8rem;
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+}
+/* Its line shows once something is scrolled under it, never when nothing scrolls. */
+@supports (animation-timeline: scroll()) {
+  .readerBar {
+    border-bottom: 1px solid transparent;
+    animation: barLine linear both;
+    animation-timeline: scroll(nearest);
+    animation-range: 0 24px;
+  }
+  @keyframes barLine {
+    to {
+      border-color: var(--border);
+    }
+  }
 }
 .readerTools {
   display: flex;
@@ -1189,8 +1277,8 @@ select:focus {
   padding: 0.25rem 1.75rem 1.5rem;
 }
 .readerSubject {
-  font-size: clamp(1.4rem, 2.2vw, 1.9rem);
-  font-weight: 800;
+  font-size: clamp(1.35rem, 1.8vw, 1.6rem);
+  font-weight: 700;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
@@ -1198,8 +1286,8 @@ select:focus {
   display: grid;
   /* A plain auto column grows to its widest line; this keeps it to the page. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  padding: 1.1rem 0 1.6rem;
+  gap: 0.8rem;
+  padding: 0.9rem 0 1.4rem;
 }
 .messageHead {
   display: flex;
@@ -1216,7 +1304,7 @@ select:focus {
   font-weight: 650;
 }
 .messageWho span {
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1238,14 +1326,14 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .messageText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
-  font-size: 0.98rem;
+  font-size: var(--fs-md);
 }
 .files {
   display: flex;
@@ -1256,13 +1344,13 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 36px;
+  min-height: var(--h-md);
   padding: 0 0.8rem;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   font-weight: 550;
   text-decoration: none;
 }
@@ -1284,7 +1372,7 @@ select:focus {
 }
 .replyBar .button {
   min-width: 160px;
-  min-height: 46px;
+  min-height: var(--h-lg);
   border-radius: 999px;
   box-shadow: var(--shadow);
 }
@@ -1302,8 +1390,8 @@ select:focus {
 }
 .composeWindow {
   pointer-events: auto;
-  width: min(560px, calc(100vw - 2.5rem));
-  height: min(640px, calc(100dvh - 5rem));
+  width: min(37.5rem, calc(100vw - 2.5rem));
+  height: min(41rem, calc(100dvh - 5rem));
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1342,14 +1430,14 @@ select:focus {
 .composeBar h2 {
   flex: 1;
   min-width: 0;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .saveState {
-  font-size: 0.76rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -1380,16 +1468,16 @@ select:focus {
   width: 56px;
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   font-weight: 550;
 }
 .composeLine > [data-slot='autocomplete-label'] {
   width: 56px;
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   font-weight: 550;
-  line-height: 42px;
+  line-height: var(--h);
 }
 .composeLine [data-slot='input'],
 .composeLine [data-slot='autocomplete-input'],
@@ -1399,17 +1487,17 @@ select:focus {
   border: 0;
   background: transparent;
   padding: 0;
-  min-height: 42px;
+  min-height: var(--h);
   border-radius: 0;
   box-shadow: none !important;
-  font-size: 0.94rem;
+  font-size: var(--fs-sm);
 }
 .composeLine.plain {
   padding: 0;
   margin-bottom: 0.75rem;
 }
 .composeLine .linkButton {
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .composeForm > .notice,
@@ -1455,7 +1543,7 @@ select:focus {
   background: color-mix(in oklch, #e8a100 14%, var(--surface));
 }
 .scheduledPanel .composeLine {
-  min-height: 40px;
+  min-height: var(--h);
 }
 .scheduledPanel > .notice p {
   display: flex;
@@ -1499,7 +1587,7 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 .attachments {
@@ -1518,12 +1606,12 @@ select:focus {
   align-items: center;
   gap: 0.4rem;
   max-width: 100%;
-  min-height: 32px;
+  min-height: var(--h-sm);
   padding: 0 0.35rem 0 0.6rem;
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--surface-2);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
 }
 .chip a,
 .chip > span {
@@ -1588,8 +1676,8 @@ select:focus {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--h-sm);
+  height: var(--h-sm);
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -1647,7 +1735,7 @@ select:focus {
   width: 6.4rem;
   padding: 0 0.5rem;
   font: inherit;
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .styleTool span {
@@ -1672,7 +1760,7 @@ select:focus {
 }
 .styleMenu [data-style='pre'] .menuText {
   font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
 }
 .emojiPicker {
   width: min(21rem, calc(100vw - 24px));
@@ -1686,7 +1774,7 @@ select:focus {
 }
 .emojiList p {
   margin: 0.5rem 0.25rem 0.25rem;
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 650;
   color: var(--text-3);
 }
@@ -1695,7 +1783,7 @@ select:focus {
   grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
 }
 .emojiGrid button {
-  height: 36px;
+  height: var(--h-md);
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -1719,7 +1807,7 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 .imagePopover {
   width: min(20rem, calc(100vw - 24px));
@@ -1768,7 +1856,7 @@ select:focus {
   min-height: 160px;
   overflow-y: auto;
   padding: 0.9rem 1rem;
-  font-size: 0.97rem;
+  font-size: var(--fs-md);
   line-height: 1.6;
   outline: none;
   overflow-wrap: anywhere;
@@ -1859,17 +1947,17 @@ select:focus {
   gap: 0.3rem;
 }
 .linkField > span {
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
 }
 .linkField [data-slot='input'] {
-  min-height: 40px;
-  font-size: 0.92rem;
+  min-height: var(--h);
+  font-size: var(--fs-sm);
 }
 .linkError {
   margin: -0.2rem 0 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--danger);
 }
 .linkActions {
@@ -1892,7 +1980,7 @@ select:focus {
   min-width: 0;
   margin-right: 0.35rem;
   color: var(--a-text);
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
   text-decoration: none;
 }
 .linkHref span {
@@ -1952,6 +2040,10 @@ select:focus {
   }
   .linkField [data-slot='input'] {
     min-height: 44px;
+  }
+  .linkField [data-slot='input'],
+  .composeLine
+    :is([data-slot='input'], [data-slot='autocomplete-input'], select) {
     font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
   }
   .linkActions .button,
@@ -1966,7 +2058,7 @@ select:focus {
     scrollbar-width: none;
   }
   .editorBody {
-    font-size: 1rem;
+    font-size: var(--fs-md);
   }
   /* The draft scrolls as one page; the formatting bar and Send stay put. */
   .dock[data-narrow] .composeForm {
@@ -2035,7 +2127,7 @@ select:focus {
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .privacyBar > span:not(.trackerBadge) {
   margin-right: auto;
@@ -2048,7 +2140,7 @@ select:focus {
   border-radius: 999px;
   background: color-mix(in oklch, var(--success) 12%, var(--surface));
   color: var(--success);
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 650;
 }
 .outboxActions p {
@@ -2079,6 +2171,8 @@ select:focus {
    Without it they're placed against the page and make the whole page
    scroll past the app. Popups use the top layer, so they don't move. */
 .settingsPage {
+  /* How wide the content gets; the title above it lines up with it. */
+  --page: 52rem;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -2088,7 +2182,7 @@ select:focus {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-columns: 17rem minmax(0, 1fr);
 }
 .settingsNav {
   position: relative;
@@ -2112,7 +2206,7 @@ select:focus {
 }
 .settingsNavHeading {
   padding: 0.9rem 0.6rem 0.3rem;
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2122,9 +2216,9 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 48px;
+  min-height: var(--h-xl);
   padding: 0.45rem 0.6rem;
-  border-radius: 12px;
+  border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
   transition: background 0.12s;
@@ -2141,8 +2235,8 @@ select:focus {
 .settingsNavIcon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--h-sm);
+  height: var(--h-sm);
   flex-shrink: 0;
   border-radius: 9px;
   background: var(--surface-2);
@@ -2158,14 +2252,14 @@ select:focus {
   flex: 1;
 }
 .settingsNavText b {
-  font-size: 0.93rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 .settingsNavText small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .settingsNavChevron {
@@ -2185,23 +2279,28 @@ select:focus {
   margin-top: 0;
 }
 .settingsPage .paneHeader {
-  background: color-mix(in oklch, var(--bg) 86%, transparent);
+  background: var(--glass-page);
+}
+@media (min-width: 761px) {
+  .settingsPage > .paneHeader {
+    padding-inline: calc(max(0px, (100% - var(--page)) / 2) + 1.25rem);
+  }
 }
 .settingsBody {
   display: grid;
   gap: 1rem;
   width: 100%;
-  max-width: 780px;
+  max-width: var(--page);
   margin: 0 auto;
   padding: 1.25rem 1.25rem calc(2rem + var(--safe-b));
 }
 .card {
   display: grid;
-  gap: 1rem;
-  padding: 1.35rem;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 14px;
   box-shadow: var(--shadow-sm);
 }
 .card > * {
@@ -2232,7 +2331,7 @@ select:focus {
 }
 .settingRow select {
   width: auto;
-  min-width: 220px;
+  min-width: 13.75rem;
 }
 .settingRow.nowrap {
   flex-wrap: nowrap;
@@ -2244,7 +2343,7 @@ select:focus {
 /* A dropdown keeps to its side of the row instead of taking a line. */
 .settingRow > .selectTrigger {
   width: auto;
-  min-width: 220px;
+  min-width: 13.75rem;
   max-width: 100%;
 }
 .settingRow.stacked {
@@ -2281,14 +2380,14 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 36px;
+  min-height: var(--h-md);
   padding: 0 0.9rem;
   border: 0;
   border-radius: 9px;
   background: transparent;
   color: var(--text-2);
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -2308,7 +2407,7 @@ select:focus {
   padding: 0.85rem 0.5rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 14px;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
   cursor: pointer;
@@ -2366,7 +2465,7 @@ select:focus {
   gap: 0.6rem;
 }
 .addressForm > [data-slot='button'] {
-  min-height: 44px;
+  min-height: var(--h-lg);
 }
 .addressInput {
   flex: 1.6;
@@ -2424,7 +2523,7 @@ select:focus {
   padding: 0.8rem 0.9rem;
   border-radius: 10px;
   background: var(--surface-2);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   overflow-wrap: anywhere;
   color: var(--text-2);
@@ -2498,7 +2597,7 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 52px;
+  min-height: var(--h-xl);
   padding: 0.55rem 0.55rem 0.55rem 1rem;
   border-radius: 14px;
   background: light-dark(
@@ -2516,7 +2615,7 @@ select:focus {
   transition-duration: 350ms;
   transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
   user-select: none;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   font-weight: 550;
 }
 [data-slot='toast']:not([data-front], [data-expanded]) {
@@ -2552,7 +2651,7 @@ select:focus {
 [data-slot='toast-description'] {
   font-weight: 400;
   opacity: 0.8;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
 }
 [data-slot='toast-action'],
 [data-slot='toast-close'] {
@@ -2561,7 +2660,7 @@ select:focus {
   color: inherit;
   cursor: pointer;
   border-radius: 9px;
-  min-height: 36px;
+  min-height: var(--h-md);
 }
 [data-slot='toast-action'] {
   padding: 0 0.8rem;
@@ -2574,7 +2673,7 @@ select:focus {
 [data-slot='toast-close'] {
   display: grid;
   place-items: center;
-  width: 36px;
+  width: var(--h-md);
   opacity: 0.7;
 }
 [data-slot='toast-action']:hover,
@@ -2602,8 +2701,8 @@ select:focus {
   margin-bottom: 2rem;
 }
 .loginForm h1 {
-  font-size: clamp(1.9rem, 3vw, 2.4rem);
-  font-weight: 800;
+  font-size: clamp(1.7rem, 2.6vw, 2.1rem);
+  font-weight: 700;
 }
 .loginForm form {
   display: grid;
@@ -2621,9 +2720,9 @@ select:focus {
 .sidebarActions .inboxPicker {
   position: relative;
   gap: 0.2rem;
-  min-height: 46px;
+  min-height: var(--h-lg);
   padding: 0 0.6rem;
-  border-radius: 14px;
+  border-radius: var(--radius);
   color: var(--text-2);
 }
 .sidebarActions .inboxPicker[data-filtered],
@@ -2642,8 +2741,10 @@ select:focus {
 
 .inboxPicker .attention {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
 }
 
 /* Scope menu: at the right end of the title row. */
@@ -2661,13 +2762,13 @@ select:focus {
   min-width: 0;
   max-width: 55%;
   margin-left: auto;
-  min-height: 30px;
+  min-height: var(--h-xs);
   padding: 0 0.7rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -2682,13 +2783,13 @@ select:focus {
 }
 .menu {
   z-index: 60;
-  min-width: 260px;
+  min-width: 16.25rem;
   max-width: min(360px, calc(100vw - 24px));
   max-height: min(70vh, var(--available-height, 70vh));
   overflow-y: auto;
   padding: 0.35rem;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-lg);
@@ -2715,7 +2816,7 @@ select:focus {
 .menu[data-presentation='sheet']::before {
   content: '';
   display: block;
-  width: 40px;
+  width: var(--h);
   height: 5px;
   margin: 0 auto 0.6rem;
   border-radius: 999px;
@@ -2730,10 +2831,10 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 40px;
+  min-height: var(--h);
   padding: 0 0.7rem;
   border-radius: 9px;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   text-decoration: none;
   cursor: pointer;
@@ -2757,7 +2858,7 @@ select:focus {
 }
 .menuSub {
   padding-left: 2.4rem !important;
-  font-size: 0.86rem !important;
+  font-size: var(--fs-xs) !important;
 }
 /* A box to tick, since more than one can be. */
 [data-slot='menu-item-indicator'].menuTick {
@@ -2786,7 +2887,7 @@ select:focus {
 }
 .menuCount {
   font-style: normal;
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--a-text);
 }
@@ -2831,7 +2932,7 @@ select:focus {
   border-radius: 6px;
   background: var(--surface-2);
   color: var(--text-3);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   line-height: 1.6;
 }
@@ -2903,8 +3004,8 @@ select:focus {
 .stepIcon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: var(--h-md);
+  height: var(--h-md);
   border-radius: 10px;
   background: var(--soft);
   color: var(--a-text);
@@ -2920,7 +3021,7 @@ select:focus {
 }
 .domainMain small {
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
 }
 .domainStates,
 .summaryPills {
@@ -2935,7 +3036,7 @@ select:focus {
   height: 26px;
   padding: 0 0.6rem;
   border-radius: 999px;
-  font-size: 0.76rem;
+  font-size: var(--fs-xs);
   font-weight: 650;
   white-space: nowrap;
   --c: var(--text-3);
@@ -2973,11 +3074,11 @@ select:focus {
 }
 .checkRow b {
   font-weight: 600;
-  font-size: 0.93rem;
+  font-size: var(--fs-sm);
 }
 .checkRow small {
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
 .step .stepHead {
@@ -3014,7 +3115,7 @@ select:focus {
   border-radius: 6px;
   background: var(--soft-strong);
   color: var(--a-text);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 800;
   letter-spacing: 0.04em;
 }
@@ -3027,12 +3128,12 @@ select:focus {
   align-items: center;
 }
 .recordLabel {
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--text-3);
 }
 .recordNote {
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 .copyValue {
@@ -3055,12 +3156,12 @@ select:focus {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .copyHint {
   display: inline-flex;
   color: var(--text-3);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 .toggleRow {
@@ -3078,13 +3179,14 @@ select:focus {
 }
 .toggleRow small {
   color: var(--text-3);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
 }
 [data-slot='switch'] {
   position: relative;
   flex-shrink: 0;
-  width: 44px;
-  height: 26px;
+  --size: calc(var(--h-xs) - 2px);
+  width: calc(var(--size) * 2 - 8px);
+  height: var(--size);
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -3103,15 +3205,15 @@ select:focus {
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 20px;
-  height: 20px;
+  width: calc(var(--size) - 6px);
+  height: calc(var(--size) - 6px);
   border-radius: 999px;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
   transition: translate 0.18s cubic-bezier(0.3, 0.7, 0.3, 1);
 }
 [data-slot='switch-thumb'][data-checked] {
-  translate: 18px 0;
+  translate: calc(var(--size) - 8px) 0;
 }
 .addressRows {
   list-style: none;
@@ -3135,9 +3237,9 @@ select:focus {
   opacity: 0.55;
 }
 .addressRow .avatar {
-  width: 36px;
-  height: 36px;
-  font-size: 0.8rem;
+  width: var(--h-md);
+  height: var(--h-md);
+  font-size: var(--fs-xs);
 }
 /* An avatar that opens the dialog for changing its picture. */
 .pictureButton {
@@ -3255,12 +3357,12 @@ select:focus {
   overflow-wrap: anywhere;
 }
 .addressMain [data-slot='input'] {
-  min-height: 34px;
+  min-height: var(--h-sm);
   padding: 0 0.5rem;
   margin-left: -0.5rem;
   border-color: transparent;
   background: transparent;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 .addressMain [data-slot='input']:hover {
@@ -3271,7 +3373,7 @@ select:focus {
   border-radius: 6px;
   background: var(--surface-2);
   color: var(--text-3);
-  font-size: 0.7rem;
+  font-size: var(--fs-2xs);
   font-style: normal;
   font-weight: 650;
 }
@@ -3289,7 +3391,7 @@ select:focus {
 }
 [data-slot='field-description'],
 .fieldNote {
-  font-size: 0.83rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .steps {
@@ -3311,7 +3413,7 @@ select:focus {
 .steps span {
   display: grid;
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .steps b {
   color: var(--text);
@@ -3339,7 +3441,7 @@ select:focus {
 }
 .domainTitle small {
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
 }
 [data-spinning] svg {
   animation: spin 0.8s linear infinite;
@@ -3392,7 +3494,7 @@ select:focus {
 }
 [data-slot='alert-dialog-description'] {
   color: var(--text-2);
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   margin: 0;
 }
 .dialogActions {
@@ -3415,19 +3517,14 @@ select:focus {
 
 /* Icon rail: chosen on wide screens, always on tablets (see useSidebar) */
 .app[data-rail] {
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: calc(var(--h-xl) + 1.6rem) minmax(0, 1fr);
 }
 .app[data-rail] .sidebar {
   align-items: center;
   padding-inline: 0.6rem;
 }
 .app[data-rail]
-  :is(
-    .inboxPicker svg + svg,
-    .wordmark,
-    .navItem span,
-    .composeButton span
-  ),
+  :is(.inboxPicker svg + svg, .wordmark, .navItem span, .composeButton span),
 .app[data-rail] .sidebar .accountEmail {
   display: none;
 }
@@ -3464,30 +3561,39 @@ select:focus {
 }
 .app[data-rail] .sidebarActions .inboxPicker,
 .app[data-rail] .composeButton {
-  width: 48px;
-  height: 48px;
+  width: var(--h-xl);
+  height: var(--h-xl);
   padding: 0;
   justify-content: center;
 }
 .app[data-rail] .navItem {
   position: relative;
-  width: 48px;
+  width: var(--h-xl);
+  min-height: var(--h);
   justify-content: center;
   padding: 0;
 }
 .app[data-rail] .navItem .count {
   position: absolute;
-  top: 2px;
+  top: 0;
   right: 0;
-  min-width: 18px;
-  height: 17px;
-  font-size: 0.65rem;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 0.25rem;
+  font-size: 10px;
 }
-/* Everything at the bottom of the rail sits in a 48px step, so items of
+.app[data-rail] .navItem .attention {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+}
+/* Everything at the bottom of the rail sits in a step of one size, so items of
    different sizes are evenly spaced. */
 .app[data-rail] .sidebar .account {
   display: grid;
-  grid-auto-rows: 48px;
+  grid-auto-rows: var(--h-xl);
   place-items: center;
   gap: 0;
   padding: 0;
@@ -3512,7 +3618,7 @@ select:focus {
 }
 @media (max-width: 1100px) {
   .mailView {
-    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
   }
 }
 
@@ -3543,9 +3649,8 @@ select:focus {
     grid-auto-columns: minmax(0, 1fr);
     height: var(--tabbar);
     padding: 0 0.25rem var(--safe-b);
-    background: color-mix(in oklch, var(--surface) 90%, transparent);
-    backdrop-filter: blur(18px) saturate(1.6);
-    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    background: var(--glass);
+    backdrop-filter: var(--glass-blur);
     border-top: 1px solid var(--border);
   }
   .tab {
@@ -3554,7 +3659,7 @@ select:focus {
     align-content: center;
     gap: 0.2rem;
     color: var(--text-3);
-    font-size: 0.7rem;
+    font-size: var(--fs-2xs);
     font-weight: 600;
     text-decoration: none;
   }
@@ -3573,7 +3678,7 @@ select:focus {
     right: 6px;
     min-width: 18px;
     height: 17px;
-    font-size: 0.64rem;
+    font-size: var(--fs-2xs);
     box-shadow: 0 0 0 2px var(--surface);
   }
   .tab[data-status='active'] {
@@ -3634,7 +3739,7 @@ select:focus {
     border-bottom-color: transparent;
   }
   .paneTitle h1 {
-    font-size: 1.85rem;
+    font-size: 1.6rem;
   }
   /* A page inside Settings shares its line with the back button, so a long
      title gets smaller and wraps instead of being cut off. */
@@ -3648,21 +3753,17 @@ select:focus {
     overflow-wrap: anywhere;
   }
   .messageList {
-    padding: 0 0.25rem;
+    padding: 0.25rem;
   }
   .row {
     border-radius: 14px;
-    padding: 0.8rem 0.7rem;
+    padding: 0.65rem 0.6rem;
   }
   .row[data-selected] {
     background: transparent;
   }
-  .row .avatar {
-    width: 44px;
-    height: 44px;
-  }
   .unreadDot {
-    top: calc(0.8rem + 22px - var(--size) / 2);
+    top: calc(0.65rem + var(--avatar) / 2 - var(--size) / 2);
     left: 1px;
   }
   .backButton {
@@ -3681,7 +3782,7 @@ select:focus {
   .messageHead time {
     order: 3;
     flex-basis: 100%;
-    padding-left: calc(40px + 0.75rem);
+    padding-left: calc(var(--avatar) + 0.75rem);
     margin-top: -0.6rem;
   }
   .reader {
@@ -3729,6 +3830,7 @@ select:focus {
     display: none !important;
   }
   .settingsBody {
+    padding-top: 0.25rem;
     padding-inline: 0.75rem;
   }
   .appRowChevron {
@@ -3754,7 +3856,7 @@ select:focus {
     background: var(--bg);
   }
   .settingsNav .paneHeader {
-    background: color-mix(in oklch, var(--bg) 86%, transparent);
+    background: var(--glass-page);
   }
   .settingsNavBody {
     padding-inline: 0.75rem;
@@ -3831,9 +3933,9 @@ select:focus {
 
 /* Cloudflare accounts */
 .button.small {
-  min-height: 32px;
+  min-height: var(--h-sm);
   padding: 0 0.7rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   gap: 0.35rem;
 }
 .button.ghost.small {
@@ -3852,7 +3954,7 @@ select:focus {
 .copyBlock pre {
   margin: 0;
   overflow-x: auto;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   white-space: pre;
 }
@@ -3883,7 +3985,7 @@ select:focus {
 }
 /* As tall as the field beside it. */
 .inlineForm > [data-slot='button'] {
-  min-height: 44px;
+  min-height: var(--h-lg);
 }
 .card.danger .cardHead + .cardHead {
   padding-top: 1rem;
@@ -3932,7 +4034,7 @@ select:focus {
 .disclosure > summary {
   cursor: pointer;
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   width: fit-content;
 }
@@ -3948,12 +4050,12 @@ select:focus {
 }
 .permissionList li {
   display: grid;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .permissionList small,
 .activityList small {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .linkButton {
   border: 0;
@@ -3978,7 +4080,7 @@ select:focus {
   justify-content: space-between;
   gap: 1rem;
   padding: 0.55rem 0;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .activityList li + li {
   border-top: 1px solid var(--border);
@@ -3990,7 +4092,7 @@ select:focus {
 }
 .activityList time {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -4008,7 +4110,7 @@ kbd,
   background: var(--surface);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   line-height: 1;
 }
@@ -4024,7 +4126,7 @@ kbd,
 .keyThen,
 .keysNone {
   color: var(--text-3);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
 }
 .shortcutDialog {
   width: min(760px, calc(100vw - 2rem));
@@ -4045,7 +4147,7 @@ kbd,
 .shortcutDialog [data-slot='dialog-description'] {
   margin: 0;
   color: var(--text-2);
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 .shortcutGroups {
   columns: 2 300px;
@@ -4059,7 +4161,7 @@ kbd,
 .shortcutGroup h3 {
   margin: 0 0 0.4rem;
   color: var(--text-3);
-  font-size: 0.74rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4073,7 +4175,7 @@ kbd,
   justify-content: space-between;
   gap: 1rem;
   padding: 0.3rem 0;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 .shortcutGroups dl > div[data-off] {
   opacity: 0.45;
@@ -4089,7 +4191,7 @@ kbd,
   display: block;
   margin-top: 0.15rem;
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
 }
 .shortcutGroup ul {
   list-style: none;
@@ -4103,14 +4205,14 @@ kbd,
   gap: 0.6rem;
   padding: 0.3rem 0;
   border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .shortcutName {
   flex: 1;
   display: grid;
 }
 .shortcutName .error {
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
 }
 .shortcutKeys {
   min-width: 9rem;
@@ -4133,7 +4235,7 @@ kbd,
 }
 .recording {
   color: var(--a-text);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 @media (hover: none) {
@@ -4145,18 +4247,18 @@ kbd,
 /* Powerapps ------------------------------------------------------------- */
 [data-slot='button'].small,
 [data-slot='dialog-close'].small {
-  min-height: 32px;
+  min-height: var(--h-sm);
   padding: 0 0.7rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   gap: 0.35rem;
 }
 .icon.small {
-  width: 32px;
-  min-width: 32px;
+  width: var(--h-sm);
+  min-width: var(--h-sm);
 }
 .lead {
   color: var(--text-2);
-  font-size: 0.98rem;
+  font-size: var(--fs-md);
   line-height: 1.55;
 }
 .settingsForm,
@@ -4184,7 +4286,7 @@ kbd,
   cursor: pointer;
   font-weight: 600;
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   width: fit-content;
 }
 /* <details> keeps its children in its own box, so its gap can't reach them. */
@@ -4199,10 +4301,10 @@ kbd,
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: var(--h-2xs);
+  height: var(--h-2xs);
   border: 1.5px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--surface);
   color: var(--on-a);
   cursor: pointer;
@@ -4246,7 +4348,7 @@ kbd,
 .grantGroup h3 {
   margin: 0 0 0.25rem;
   color: var(--text-3);
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4281,13 +4383,13 @@ kbd,
   gap: 0.5rem;
 }
 .grantText label {
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 .grantText [data-slot='field-description'],
 .grantText p {
   color: var(--text-3);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
 }
 .grantList [data-off] .grantText label {
   color: var(--text-2);
@@ -4312,7 +4414,7 @@ kbd,
 }
 .choice {
   align-items: center;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
 }
 .choice.sub {
   padding-left: 2.2rem;
@@ -4326,7 +4428,7 @@ kbd,
   justify-content: space-between;
   gap: 0.5rem;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--h-lg);
   padding: 0 0.85rem;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -4358,10 +4460,10 @@ kbd,
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 38px;
+  min-height: var(--h-md);
   padding: 0 0.7rem;
   border-radius: 9px;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
   outline: none;
 }
@@ -4399,7 +4501,7 @@ kbd,
 [data-slot='autocomplete-item'] > small {
   flex: 0 1 auto;
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 /* People to write to: a picture, their name, and the address under it. */
 .recipientMenu {
@@ -4409,13 +4511,13 @@ kbd,
 .recipientMenu [data-slot='autocomplete-item'] {
   justify-content: flex-start;
   gap: 0.65rem;
-  min-height: 46px;
+  min-height: var(--h-lg);
 }
 .recipientMenu .avatar {
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  font-size: 0.72rem;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  font-size: var(--fs-2xs);
 }
 .recipientName {
   display: grid;
@@ -4431,7 +4533,7 @@ kbd,
 }
 .recipientName small {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .numberInput [data-slot='number-input-group'] {
   display: flex;
@@ -4449,7 +4551,7 @@ kbd,
 .numberInput [data-slot='number-input-control'] {
   flex: 1;
   min-width: 0;
-  min-height: 42px;
+  min-height: var(--h);
   border: 0;
   background: none;
   color: var(--text);
@@ -4461,7 +4563,7 @@ kbd,
 .numberInput [data-slot='number-input-increment'] {
   display: grid;
   place-items: center;
-  width: 42px;
+  width: var(--h);
   border: 0;
   background: var(--surface-2);
   color: var(--text-2);
@@ -4485,14 +4587,14 @@ kbd,
 }
 [data-slot='tabs-tab'] {
   flex: 1 0 auto;
-  min-height: 36px;
+  min-height: var(--h-md);
   padding: 0 0.9rem;
   border: 0;
   border-radius: 9px;
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -4511,7 +4613,7 @@ kbd,
 @media (max-width: 760px) {
   [data-slot='tabs-tab'] {
     padding: 0 0.6rem;
-    font-size: 0.85rem;
+    font-size: var(--fs-xs);
   }
 }
 [data-slot='tabs-panel']:not([data-selected]) {
@@ -4555,7 +4657,7 @@ kbd,
 }
 .appCardBody {
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   white-space: pre-line;
 }
 .appCardFields {
@@ -4567,7 +4669,7 @@ kbd,
   display: grid;
   grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
   gap: 0.75rem;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .appCardFields dt {
   color: var(--text-3);
@@ -4600,12 +4702,12 @@ kbd,
 }
 .appNote p {
   color: var(--text-2);
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   white-space: pre-line;
 }
 .appNote small {
   color: var(--text-3);
-  font-size: 0.76rem;
+  font-size: var(--fs-xs);
 }
 .labelChips {
   display: inline-flex;
@@ -4622,7 +4724,7 @@ kbd,
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 18px;
+  line-height: calc(var(--h-2xs) - 2px);
 }
 .snippetLine .labelMore {
   flex-shrink: 0;
@@ -4634,13 +4736,13 @@ kbd,
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
-  height: 20px;
+  height: var(--h-2xs);
   padding: 0 0.5rem;
   border-radius: 6px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--text-2);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -4693,7 +4795,7 @@ kbd,
   padding: 0.6rem 0.8rem;
   border-radius: 10px;
   background: color-mix(in oklch, var(--danger) 7%, var(--surface));
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
 }
 .quarantineBar {
   display: flex;
@@ -4731,7 +4833,7 @@ kbd,
   align-items: center;
   gap: 0.6rem;
   width: calc(100% + 1rem);
-  min-height: 40px;
+  min-height: var(--h);
   margin-inline: -0.5rem;
   padding: 0.3rem 0.5rem;
   border: 0;
@@ -4739,7 +4841,7 @@ kbd,
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   text-align: start;
   cursor: pointer;
   transition: background 0.15s;
@@ -4792,7 +4894,7 @@ kbd,
 }
 .menuLabel {
   padding: 0.4rem 0.7rem 0.2rem;
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -4801,7 +4903,7 @@ kbd,
 .menuText small {
   display: block;
   color: var(--text-3);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
 }
 [data-slot='menu-item'] .menuText {
   white-space: normal;
@@ -4824,7 +4926,7 @@ kbd,
   display: flex;
   align-items: baseline;
   gap: 0.55rem;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .outcomes .status {
@@ -4835,9 +4937,9 @@ kbd,
 /* Notifications */
 .bell {
   position: relative;
-  width: 36px;
-  min-width: 36px;
-  min-height: 36px;
+  width: var(--h-md);
+  min-width: var(--h-md);
+  min-height: var(--h-md);
 }
 .bell .count {
   position: absolute;
@@ -4846,7 +4948,7 @@ kbd,
   min-width: 17px;
   height: 16px;
   padding: 0 0.25rem;
-  font-size: 0.62rem;
+  font-size: var(--fs-2xs);
 }
 .notifications {
   width: min(360px, calc(100vw - 2rem));
@@ -4861,7 +4963,7 @@ kbd,
   padding: 0.2rem 0.5rem 0.5rem;
 }
 [data-slot='popover-title'] {
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
   font-weight: 700;
 }
 .notifications ul {
@@ -4894,11 +4996,11 @@ kbd,
 }
 .notifications li span {
   color: var(--text-2);
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .notifications li small {
   color: var(--text-3);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
 }
 .notifications .hint {
   padding: 0.5rem;
@@ -4916,8 +5018,8 @@ kbd,
   --app-c: oklch(0.52 0.16 var(--app-hue, 270));
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--h);
+  height: var(--h);
   flex-shrink: 0;
   border-radius: 11px;
   color: light-dark(var(--app-c), oklch(0.82 0.12 var(--app-hue, 270)));
@@ -4928,13 +5030,13 @@ kbd,
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--app-c) 14%, transparent);
 }
 .appIcon[data-size='small'] {
-  width: 28px;
-  height: 28px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   border-radius: 8px;
 }
 .appIcon[data-size='large'] {
-  width: 52px;
-  height: 52px;
+  width: var(--h-xl);
+  height: var(--h-xl);
   border-radius: 14px;
 }
 .appIcon.draft {
@@ -4991,7 +5093,7 @@ kbd,
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
 }
 .clamp2 {
   display: -webkit-box;
@@ -5027,8 +5129,8 @@ kbd,
 .appsEmptyIcon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: var(--h-xl);
+  height: var(--h-xl);
   margin-bottom: 0.3rem;
   border-radius: 14px;
   background: var(--soft);
@@ -5091,7 +5193,7 @@ kbd,
   -webkit-line-clamp: 3;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 .galleryFoot {
@@ -5107,7 +5209,7 @@ kbd,
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-style: normal;
   font-weight: 600;
 }
@@ -5117,7 +5219,7 @@ kbd,
   gap: 0.25rem;
   margin-left: auto;
   color: var(--a-text);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   font-weight: 650;
 }
 .galleryBuild {
@@ -5199,10 +5301,10 @@ kbd,
 .activityHead small,
 .activityHead time {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .activity p {
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .activityFoot {
@@ -5211,7 +5313,7 @@ kbd,
   justify-content: space-between;
   gap: 0.6rem;
   flex-wrap: wrap;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .activity li[data-status='undone'] p {
   text-decoration: line-through;
@@ -5252,8 +5354,8 @@ kbd,
 }
 
 /* Builder */
-.builderPage .settingsBody {
-  max-width: none;
+.builderPage {
+  --page: calc(1280px + 2.5rem);
 }
 .builder {
   display: grid;
@@ -5309,7 +5411,7 @@ kbd,
   padding: 0.6rem 0.75rem;
   border-radius: 12px;
   font-weight: 500;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
   text-align: start;
   white-space: normal;
 }
@@ -5321,7 +5423,7 @@ kbd,
   max-width: 88%;
   padding: 0.65rem 0.85rem;
   border-radius: 14px;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -5371,7 +5473,7 @@ kbd,
   border-radius: 7px;
   background: none;
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -5404,7 +5506,7 @@ kbd,
   padding: 0.1rem 0 0.1rem 0.75rem;
   border-inline-start: 2px solid var(--border);
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -5437,11 +5539,11 @@ kbd,
   }
 }
 .codeChip {
-  min-height: 34px;
+  min-height: var(--h-sm);
   gap: 0.45rem;
   padding: 0 0.7rem;
   border-radius: 10px;
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .codeChip small {
@@ -5461,7 +5563,7 @@ kbd,
   align-items: center;
   gap: 0.45rem;
   color: var(--text-2);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
 }
 .turnStatus[data-tone='warn'] {
   color: light-dark(#8a5a00, #f5c35b);
@@ -5474,7 +5576,7 @@ kbd,
   align-items: center;
   gap: 0.5rem;
   color: var(--text-3);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
 }
 .turnEnd[data-tone='error'] {
   color: var(--danger);
@@ -5495,14 +5597,14 @@ kbd,
 }
 .suggestion {
   max-width: 100%;
-  min-height: 30px;
+  min-height: var(--h-xs);
   height: auto;
   padding-block: 0.3rem;
   white-space: normal;
   text-align: start;
   padding-inline: 0.75rem;
   border-radius: 16px;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   font-weight: 550;
   color: var(--text-2);
   animation: turnIn 0.22s ease-out backwards;
@@ -5543,7 +5645,7 @@ kbd,
   background: none;
   box-shadow: none;
   resize: none;
-  font-size: 0.95rem;
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 .composer [data-slot='textarea']:focus,
@@ -5559,10 +5661,10 @@ kbd,
 }
 .composerHint {
   color: var(--text-3);
-  font-size: 0.75rem;
+  font-size: var(--fs-2xs);
 }
 .composerHint kbd {
-  font-size: 0.66rem;
+  font-size: var(--fs-2xs);
 }
 @media (pointer: coarse) {
   .composerHint {
@@ -5570,8 +5672,8 @@ kbd,
   }
 }
 .composerSend {
-  width: 34px;
-  min-height: 34px;
+  width: var(--h-sm);
+  min-height: var(--h-sm);
   padding: 0;
   border-radius: 999px;
 }
@@ -5673,10 +5775,10 @@ kbd,
    always tappable, so a tap on the avatar selects on touch screens. */
 .rowCheck {
   position: absolute;
-  top: 0.8rem;
-  left: 0.75rem;
-  width: 40px;
-  height: 40px;
+  top: 0.55rem;
+  left: 0.65rem;
+  width: var(--avatar);
+  height: var(--avatar);
   display: grid;
   place-items: center;
   opacity: 0;
@@ -5713,7 +5815,7 @@ kbd,
   border-radius: 14px;
   background: var(--soft);
   color: var(--a-text);
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   font-weight: 650;
   transition:
     background 0.15s,
@@ -5780,7 +5882,7 @@ kbd,
 .threadCount {
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .row time svg {
@@ -5790,7 +5892,7 @@ kbd,
   display: flex;
   align-items: center;
   gap: 0.1rem;
-  min-height: 44px;
+  min-height: var(--h-lg);
   padding: 0 0.1rem 0 0.35rem;
 }
 /* Every action fits beside the count, on the narrowest list too. */
@@ -5822,10 +5924,10 @@ kbd,
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 40px;
+  min-height: var(--h);
   padding: 0 0.5rem 0 0.7rem;
   border-radius: 9px;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   cursor: pointer;
   outline: none;
@@ -5852,7 +5954,7 @@ kbd,
   margin-left: auto;
   padding-left: 1rem;
   color: var(--text-3);
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -5874,7 +5976,7 @@ kbd,
   gap: 0.35rem;
 }
 .sentBy {
-  font-size: 0.78rem;
+  font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--text-3);
   white-space: nowrap;
@@ -5893,7 +5995,7 @@ kbd,
   color: var(--text-2);
   padding-right: 0.6rem;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 /* A conversation is one page: a thin line between messages, and no boxes. */
 .messageSlot {
@@ -5927,7 +6029,7 @@ kbd,
 /* With room to spare, plain mail lines up under its sender's name. */
 @media (min-width: 1280px) {
   .message:has(> .mailFrame[data-adaptive]) > :not(.messageHead) {
-    margin-left: calc(40px + 0.75rem);
+    margin-left: calc(var(--avatar) + 0.75rem);
   }
 }
 .messageToggle {
@@ -5956,26 +6058,31 @@ kbd,
 }
 /* A folded message is one line: who, how it starts, and when. */
 .message.folded {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   margin: 0 -0.75rem;
-  padding: 0;
+  /* Its menu button sits right under the one of an open message. */
+  padding: 0 0.75rem 0 0;
   border-radius: 10px;
   transition: background 0.12s;
 }
-.message.folded:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .message.folded:hover {
+    background: var(--hover);
+  }
 }
 .message.folded .messageToggle {
-  width: 100%;
-  min-height: 48px;
-  padding: 0 0.75rem;
+  min-height: calc(var(--h) + 4px);
+  padding: 0 0 0 0.75rem;
   border-radius: inherit;
 }
 .message.folded .avatar {
-  --size: 28px;
+  --size: var(--h-xs);
   width: var(--size);
   height: var(--size);
-  margin: 0 calc((40px - var(--size)) / 2);
-  font-size: 0.68rem;
+  margin: 0 calc((var(--avatar) - var(--size)) / 2);
+  font-size: var(--fs-2xs);
 }
 .message.folded .messageWho {
   display: flex;
@@ -6042,11 +6149,11 @@ kbd,
 }
 .message.folded time {
   flex-shrink: 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 .message.folded .messageWho span {
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .composeInline {
   width: 100%;
@@ -6080,8 +6187,7 @@ kbd,
 }
 .threadPosition {
   padding: 0 0.35rem;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -6110,13 +6216,13 @@ kbd,
   height: 0;
 }
 .messageHead .recipients {
-  margin-left: calc(40px + 0.75rem - 0.3rem);
+  margin-left: calc(var(--avatar) + 0.75rem - 0.3rem);
 }
 .recipients {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
-  max-width: calc(100% - 40px - 0.75rem);
+  max-width: calc(100% - var(--avatar) - 0.75rem);
   width: fit-content;
   padding: 0.1rem 0.3rem;
   margin-left: -0.3rem;
@@ -6125,7 +6231,7 @@ kbd,
   background: none;
   color: var(--text-3);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 .recipients span {
@@ -6149,7 +6255,7 @@ kbd,
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.45rem 0.9rem;
   margin: 0;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .messageDetails dt {
   color: var(--text-3);
@@ -6217,8 +6323,9 @@ kbd,
     display: none;
   }
   .rowCheck {
-    top: 0.8rem;
-    left: 0.7rem;
+    /* A finger-sized target, centred on the avatar. */
+    top: calc(0.65rem - 2px);
+    left: calc(0.6rem - 2px);
     width: 44px;
     height: 44px;
   }
@@ -6250,13 +6357,13 @@ kbd,
 .dialogForm [data-slot='dialog-description'] {
   margin: 0;
   color: var(--text-2);
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
 }
 .checkLine {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
@@ -6279,7 +6386,7 @@ kbd,
 .printCount {
   margin: 0 0 1.5rem;
   color: #57606a;
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
 }
 .printBar {
   display: flex;
@@ -6296,7 +6403,7 @@ kbd,
   grid-template-columns: max-content 1fr;
   gap: 0.15rem 0.8rem;
   margin: 0 0 0.9rem;
-  font-size: 0.88rem;
+  font-size: var(--fs-sm);
 }
 .printMessage dt {
   color: #57606a;
@@ -6312,7 +6419,7 @@ kbd,
 .printFiles {
   margin: 0.6rem 0 0;
   color: #57606a;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
 }
 @media print {
   html,
@@ -6350,7 +6457,7 @@ kbd,
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  min-height: 44px;
+  min-height: var(--h-lg);
   padding: 0.35rem 0.5rem;
   border: 1px solid var(--border-strong, var(--border));
   border-radius: 12px;
@@ -6364,24 +6471,24 @@ kbd,
 .chipList input {
   flex: 1;
   min-width: 10rem;
-  height: 30px;
+  height: var(--h-xs);
   border: 0;
   outline: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 0.92rem;
+  font-size: var(--fs-sm);
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  height: 28px;
+  height: var(--h-xs);
   padding: 0 0.3rem 0 0.6rem;
   border-radius: 999px;
   background: var(--soft);
   color: var(--text);
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
 }
 .chip button {
   display: inline-grid;
@@ -6410,7 +6517,7 @@ kbd,
   gap: 0.3rem;
   margin: 0;
   color: var(--text-3);
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .saveStatus[data-status='saved'] {
@@ -6443,7 +6550,7 @@ kbd,
 }
 .appStats dt {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .appStats dd {
   margin: 0;
@@ -6460,7 +6567,7 @@ kbd,
 .fileItem .file {
   max-width: 100%;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 .fileItem.split .file:first-child {
@@ -6527,7 +6634,7 @@ kbd,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.98rem;
+  font-size: var(--fs-md);
   font-weight: 650;
 }
 .previewBar .grow {
@@ -6536,7 +6643,7 @@ kbd,
 .previewCount,
 .previewZoom span {
   flex-shrink: 0;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -6610,14 +6717,14 @@ kbd,
 .previewText pre {
   margin: 0;
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .previewText table {
   border-collapse: collapse;
-  font-size: 0.85rem;
+  font-size: var(--fs-xs);
   background: var(--surface);
 }
 .previewText :is(td, th) {
@@ -6714,7 +6821,7 @@ kbd,
 }
 .auditDays h3 {
   margin: 0 0 0.25rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   font-weight: 650;
   color: var(--text-3);
 }
@@ -6732,7 +6839,7 @@ kbd,
 }
 .auditList time {
   padding-top: 0.1rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -6747,10 +6854,10 @@ kbd,
   gap: 0.5rem;
 }
 .auditList .hint {
-  font-size: 0.82rem;
+  font-size: var(--fs-xs);
 }
 .auditDetail {
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -6763,14 +6870,14 @@ kbd,
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  height: 34px;
-  padding: 0 0.6rem;
+  gap: 0.4rem;
+  height: var(--h-sm);
+  padding: 0 0.45rem;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   color: var(--text-2);
-  font-size: 0.84rem;
+  font-size: var(--fs-xs);
   font-weight: 550;
   cursor: pointer;
   transition:
@@ -6800,9 +6907,9 @@ kbd,
 }
 .barKeys kbd {
   min-width: 1.45em;
-  font-size: 0.66rem;
+  font-size: var(--fs-2xs);
 }
-@container (max-width: 150px) {
+@container (max-width: 130px) {
   .barKeys {
     display: none;
   }
@@ -6810,9 +6917,9 @@ kbd,
 .app[data-rail] .barButton {
   flex: none;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--h-md);
+  height: var(--h-md);
+  min-height: var(--h-md);
   padding: 0;
 }
 
@@ -6867,7 +6974,7 @@ kbd,
   outline: 0;
   background: none;
   color: var(--text);
-  font-size: 1.02rem;
+  font-size: var(--fs-md);
 }
 .commandSearch input::placeholder {
   color: var(--text-3);
@@ -6886,7 +6993,7 @@ kbd,
 .commandGroupLabel {
   padding: 0.6rem 0.65rem 0.3rem;
   color: var(--text-3);
-  font-size: 0.72rem;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -6895,7 +7002,7 @@ kbd,
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 46px;
+  min-height: var(--h-lg);
   padding: 0.35rem 0.65rem;
   border-radius: 10px;
   color: var(--text-2);
@@ -6912,8 +7019,8 @@ kbd,
 .commandItemIcon {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   flex: none;
   border-radius: 9px;
   background: var(--surface-2);
@@ -6946,7 +7053,7 @@ kbd,
 }
 .commandItemText small {
   color: var(--text-3);
-  font-size: 0.8rem;
+  font-size: var(--fs-xs);
 }
 .commandEmpty {
   padding: 2.2rem 1rem;
@@ -6963,7 +7070,7 @@ kbd,
   padding: 0.6rem 1.1rem;
   border-top: 1px solid var(--border);
   color: var(--text-3);
-  font-size: 0.76rem;
+  font-size: var(--fs-xs);
 }
 .commandFoot span {
   display: inline-flex;
@@ -6994,7 +7101,7 @@ kbd,
   content: '';
   display: block;
   flex: none;
-  width: 40px;
+  width: var(--h);
   height: 5px;
   margin: 0.55rem auto 0;
   border-radius: 999px;
