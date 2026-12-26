@@ -158,6 +158,8 @@ export type Session = {
   apps: boolean
   /** Whether others can share this workspace. If not, assigning is hidden. */
   team: boolean
+  /** Where the API and MCP server answer, if not at the address on screen. */
+  apiOrigin?: string
   /** Stored bytes across messages and draft uploads in this workspace. */
   storageUsed?: number
   /** Pictures chosen for addresses and people here: each one's id, by address. */

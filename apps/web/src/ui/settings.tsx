@@ -101,6 +101,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
               admin={session.admin}
               identities={session.identities}
               domains={session.domains}
+              origin={session.apiOrigin}
             />
             {session.admin && (
               <p className="hint">
