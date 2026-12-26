@@ -183,4 +183,11 @@ export interface Edition {
    * workspace that runs its own domain a main account, and no other.
    */
   mainAccount?: boolean | ((env: Settings) => boolean)
+  /**
+   * The address a workspace's API and MCP server answer at, like
+   * `https://acme.example.com`. Set it when the page can be open at an address
+   * several workspaces share: an API key alone doesn't pick one there. Omit
+   * it and settings show the address the page is open at.
+   */
+  apiOrigin?(env: Settings): string | undefined
 }

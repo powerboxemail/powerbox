@@ -536,6 +536,7 @@ async function dispatch(
       mainAccount: main,
       apps: appsOn,
       team: !!edition.member,
+      apiOrigin: edition.apiOrigin?.(env),
       storageUsed: used,
       pictures,
     })
