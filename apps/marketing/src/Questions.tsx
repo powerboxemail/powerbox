@@ -10,17 +10,17 @@ const questions = [
   {
     title: 'What do I need to get started?',
     answer:
-      'On Powerbox Cloud, bring a custom domain from any registrar (with 1-click Cloudflare DNS setup if you use Cloudflare). To self-host, run `npm run init` with a Cloudflare account and Node.js 22+.',
+      'On powerbox cloud, bring a custom domain from any registrar (with 1-click Cloudflare DNS setup if you use Cloudflare). To self-host, run `npm run init` with a Cloudflare account and Node.js 22+.',
   },
   {
     title: 'Is powerbox free?',
     answer:
-      'Yes. Self-hosting is 100% free and open source under the Apache 2.0 license. Powerbox Cloud also includes a free starter tier for 1 custom domain, with indie pricing ($29/yr Solo, $89/yr Team for up to 5 seats) when you grow.',
+      'Yes. Self-hosting is 100% free and open source under the Apache 2.0 license. powerbox cloud also includes a free starter tier for 1 custom domain, with indie pricing ($29/yr Solo, $89/yr Team for up to 5 seats) when you grow.',
   },
   {
     title: 'Where is my email stored and can I leave anytime?',
     answer:
-      'Self-hosted mail stays in your own Cloudflare D1 database and private R2 bucket. On Powerbox Cloud, every workspace runs in isolated storage and includes 1-click full .mbox and .eml export so there is zero vendor lock-in.',
+      'Self-hosted mail stays in your own Cloudflare D1 database and private R2 bucket. On powerbox cloud, every workspace runs in isolated storage and includes 1-click full .mbox and .eml export so there is zero vendor lock-in.',
   },
   {
     title: 'Can I send mail from my own addresses?',

@@ -1151,3 +1151,7 @@ footer {
     transition: none !important;
   }
 }
+
+h3 code {
+  white-space: nowrap;
+}
