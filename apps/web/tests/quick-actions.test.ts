@@ -130,8 +130,16 @@ test('quick actions open from the button and the keyboard, and run what is chose
   const button = await screen.findByRole('button', { name: /^Quick actions/ })
   assert.equal(button.getAttribute('aria-expanded'), 'false')
 
-  await act(async () => fireEvent.click(button))
-  await waitFor(() => assert.ok(search()))
+  // Typing the moment the box appears: opening must not clear it afterwards.
+  const typed = new window.MutationObserver(() => {
+    if (!search()) return
+    typed.disconnect()
+    fireEvent.change(search()!, { target: { value: 'audit' } })
+  })
+  typed.observe(document.body, { childList: true, subtree: true })
+  fireEvent.click(button)
+  await waitFor(() => assert.deepEqual(options(), ['Audit log']))
+  await act(async () => fireEvent.change(search()!, { target: { value: '' } }))
   assert.equal(button.getAttribute('aria-expanded'), 'true')
   for (const name of ['New message', 'Inbox', 'Team', 'Audit log'])
     assert.ok(options().includes(name), name)
