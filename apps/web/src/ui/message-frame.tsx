@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Mail, RenderedMail } from '../model'
 import { api } from '../mail-api'
 import { remoteImages } from './preferences'
+import { frameFonts } from './frame-fonts'
 import { toast } from './toast'
 import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
 import { highlight, highlightStyles, searchPattern } from './search-highlight'
@@ -13,13 +14,13 @@ import { highlight, highlightStyles, searchPattern } from './search-highlight'
  * Shows a message's sanitized HTML in a sandboxed iframe. The sandbox has no
  * allow-scripts, so nothing in the mail can run, whatever slipped past the
  * server's sanitizer. Its CSP allows only same-origin images (powerbox's
- * proxy and inline images) and inline styles. Links open in a new tab.
+ * proxy and inline images), the app's own fonts and inline styles. Links open in a new tab.
  * allow-same-origin is only there so powerbox can size the frame and the
  * proxy request carries your session; without scripts it grants the mail
  * nothing.
  */
 const CSP =
-  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'"
 
 type Palette = {
   scheme: 'light' | 'dark'
@@ -28,6 +29,13 @@ type Palette = {
   muted: string
   link: string
   rule: string
+  /** The CSS `font` of text that doesn't choose its own. */
+  font: string
+  /**
+   * The @font-face rules that font needs. It slants by itself, so the browser
+   * mustn't slant italics a second time.
+   */
+  faces: string
 }
 
 /** Mail that brings its own colours keeps the white page it was designed on. */
@@ -38,6 +46,8 @@ const PAPER: Palette = {
   muted: '#57606a',
   link: '#0b57d0',
   rule: '#d0d7de',
+  font: '15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif',
+  faces: '',
 }
 
 /** The app's current colours, resolved to concrete values for the frame. */
@@ -49,7 +59,11 @@ function themePalette(host: HTMLElement): Palette {
     probe.style[prop] = value
     return getComputedStyle(probe)[prop]
   }
+  probe.style.font = 'var(--mail-font)'
+  const { fontSize, lineHeight, fontFamily } = getComputedStyle(probe)
   const palette: Palette = {
+    font: `${fontSize || '15px'}/${lineHeight || 1.6} ${fontFamily || 'sans-serif'}`,
+    faces: frameFonts(),
     bg: read('var(--surface)', 'backgroundColor'),
     text: read('var(--text)'),
     muted: read('var(--text-2)'),
@@ -96,8 +110,9 @@ const frameDocument = (
 <meta name="color-scheme" content="${p.scheme}">
 <base target="_blank">
 <style>
+${p.faces}
 html{background:${p.bg};color-scheme:${p.scheme}}
-body{display:flow-root;margin:0;padding:${inset ? '18px 20px' : '2px 0'};color:${p.text};font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+body{display:flow-root;margin:0;padding:${inset ? '18px 20px' : '2px 0'};color:${p.text};font:${p.font}${p.faces && ';font-synthesis-style:none'};overflow-wrap:anywhere}
 img{max-width:100%;height:auto}
 table{max-width:100%}
 pre{white-space:pre-wrap}
