@@ -788,7 +788,7 @@ footer {
   text-align: center;
   font-size: clamp(40px, 4.3vw, 62px);
 }
-.pricing-lede {
+.pricing .pricing-lede {
   margin: 18px auto 0;
   max-width: 600px;
   text-align: center;
