@@ -33,11 +33,13 @@ import {
 import type { Draft, Session, Upload } from './model'
 import { api, ApiError } from './mail-api'
 import {
+  arrivingDraft,
   closeDraft,
   draftStored,
   freshDraft,
   placementOf,
   popOut,
+  quoteOf,
   setMinimized,
   signatureBlock,
   useOpenDrafts,
@@ -248,6 +250,8 @@ function ComposeWindow({
   const version = useRef(0)
   const inline = useRef(new Set<string>())
   const saving = useRef<Promise<boolean> | null>(null)
+  // A reply that opened ahead of the server's version of it; never rejects.
+  const arrival = useRef<Promise<void> | null>(null)
   const dirty = useRef(false)
   const fieldsRef = useRef(fields)
   fieldsRef.current = fields
@@ -274,6 +278,31 @@ function ComposeWindow({
     setState(d.version ? 'saved' : 'new')
     setEditorKey((k) => k + 1)
   }
+  /**
+   * Takes in the server's version of a reply that opened ahead of it, around
+   * what was written meanwhile: the quote goes below, and fields you changed
+   * stay as you left them.
+   */
+  const receive = (d: Draft, opened: Draft) => {
+    const next = { ...fieldsRef.current }
+    for (const key of ['from', 'to', 'cc', 'bcc', 'subject'] as const)
+      if (next[key] === opened[key]) next[key] = d[key]
+    fieldsRef.current = next
+    setFields(next)
+    if (next.cc || next.bcc) setShowCopies(true)
+    const quote = quoteOf(d.html)
+    html.current += quote
+    editor.current?.append(quote)
+    setDraft(d)
+    setAttachments(d.attachments)
+    inline.current = new Set(
+      d.attachments
+        .filter((a) => quote.includes('/api/upload?id=' + a.id))
+        .map((a) => a.id),
+    )
+    version.current = d.version
+    setState(dirty.current ? 'dirty' : 'saved')
+  }
   const toField = useRef<HTMLInputElement>(null)
   // Before the first paint, so a draft that's already here never flashes empty.
   useLayoutEffect(() => {
@@ -281,6 +310,29 @@ function ComposeWindow({
     if (ready) {
       show(ready)
       if (ready.version) return draftStored(id)
+      let live = true
+      arrival.current =
+        arrivingDraft(id)?.then(
+          (d) => {
+            receive(d, ready)
+            // Left meanwhile: it's kept for when the conversation reopens.
+            if (!live) return
+            draftStored(id)
+            // The quote makes it taller: keep Send in view.
+            if (embedded)
+              requestAnimationFrame(() =>
+                root.current?.scrollIntoView({
+                  block: 'nearest',
+                  behavior: 'smooth',
+                }),
+              )
+          },
+          // Whoever opened it says what went wrong. What was written stays,
+          // and its first save creates the draft without the quote.
+          () => {
+            if (live && !dirty.current) closeDraft(id)
+          },
+        ) ?? null
       const frame = requestAnimationFrame(() => {
         if (!ready.to) toField.current?.focus()
         else
@@ -288,7 +340,10 @@ function ComposeWindow({
             ?.querySelector<HTMLElement>('[contenteditable="true"]')
             ?.focus()
       })
-      return () => cancelAnimationFrame(frame)
+      return () => {
+        live = false
+        cancelAnimationFrame(frame)
+      }
     }
     let live = true
     api<Draft>('draft?id=' + id)
@@ -309,6 +364,8 @@ function ComposeWindow({
 
   /** Saves the latest content. Concurrent calls share one request, then re-save if more changed. */
   const save = useCallback(async (): Promise<boolean> => {
+    if (!dirty.current && !saving.current) return true
+    await arrival.current
     if (saving.current) {
       await saving.current
       if (!dirty.current) return true
@@ -609,7 +666,8 @@ function ComposeWindow({
     setBusy('discard')
     try {
       dirty.current = false
-      // A first save on its way would bring the draft back.
+      // A draft still being made, or a first save on its way, would bring it back.
+      await arrival.current
       await saving.current
       if (version.current) await api('draft/delete', { id })
       closeDraft(id)

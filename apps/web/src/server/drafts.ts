@@ -342,6 +342,8 @@ export async function newDraft(
   db: Store,
   owner: string,
   input: {
+    /** The draft's id, when a window is already open for it. */
+    id?: string
     from?: string
     to?: string
     subject?: string
@@ -351,9 +353,30 @@ export async function newDraft(
     timeZone?: string
   },
 ) {
-  const addresses = await db.all<{ address: string; signature: string | null }>(
-    'SELECT address,signature FROM addresses WHERE active=1 ORDER BY address',
-  )
+  const { parent } = input
+  // Someone is waiting to write, so nothing here waits its turn needlessly.
+  const [all, original, details] = await Promise.all([
+    db.all<{ address: string; signature: string | null; active: number }>(
+      'SELECT address,signature,active FROM addresses ORDER BY address',
+    ),
+    parent ? messageRow(db, parent) : null,
+    parent
+      ? db.all<{
+          address: string
+          sender: string
+          sender_name: string | null
+          reply_to: string | null
+          recipient: string
+          subject: string
+          created_at: number
+          meta: string | null
+        }>(
+          'SELECT address,sender,sender_name,reply_to,recipient,subject,created_at,meta FROM messages WHERE id=?',
+          parent,
+        )
+      : [],
+  ])
+  const addresses = all.filter((a) => a.active)
   let from =
     addresses.find((a) => a.address === input.from)?.address ??
     addresses[0]?.address ??
@@ -365,41 +388,24 @@ export async function newDraft(
   let notice: string | undefined
   let link: { parent: string } | { forward: string } | {} = {}
   let files: Carried[] = []
-  if (input.parent) {
+  if (original) {
     const mode = input.mode ?? 'reply'
-    const row = await messageRow(db, input.parent)
+    const row = original
+    const meta = details[0]
+    if (!meta) throw new Problem(404, 'Message unavailable.')
     if (row.folder === 'outbox')
       throw new Problem(409, 'This message is still in the Outbox.')
-    const [meta] = await db.all<{
-      address: string
-      sender: string
-      sender_name: string | null
-      reply_to: string | null
-      recipient: string
-      subject: string
-      created_at: number
-      meta: string | null
-    }>(
-      'SELECT address,sender,sender_name,reply_to,recipient,subject,created_at,meta FROM messages WHERE id=?',
-      input.parent,
-    )
     const outgoing = !row.raw_key
     from = meta.address
-    const people = await participantsOf(env, row, meta)
-    const mine = new Set(
-      (await db.all<{ address: string }>('SELECT address FROM addresses')).map(
-        (a) => a.address.toLowerCase(),
-      ),
-    )
+    const mine = new Set(all.map((a) => a.address.toLowerCase()))
     const forward = mode === 'forward'
-    const original = await quotedContent(
-      env,
-      await loadContent(env, row),
-      forward,
-    )
-    files = original.files
-    if (original.skipped.length)
-      notice = `Left out ${original.skipped.join(', ')}: a message can carry at most ${MAX_ATTACHMENTS} files and 18 MB.`
+    const [people, quoted] = await Promise.all([
+      participantsOf(env, row, meta),
+      loadContent(env, row).then((c) => quotedContent(env, c, forward)),
+    ])
+    files = quoted.files
+    if (quoted.skipped.length)
+      notice = `Left out ${quoted.skipped.join(', ')}: a message can carry at most ${MAX_ATTACHMENTS} files and 18 MB.`
     const when = quoteDate(meta.created_at, input.timeZone)
     const who = outgoing
       ? escapeHtml(meta.address)
@@ -421,7 +427,7 @@ export async function newDraft(
           ? [`Cc: ${escapeHtml(people.cc.join(', '))}`]
           : []),
       ]
-      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">${lines.join('<br>')}<br></div><div><br></div>${original.html}</div>`
+      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">${lines.join('<br>')}<br></div><div><br></div>${quoted.html}</div>`
     } else {
       link = { parent: row.id }
       subject =
@@ -448,12 +454,12 @@ export async function newDraft(
           : []
       to = to || toList.join(', ')
       cc = ccList.join(', ')
-      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">On ${when}, ${who} wrote:<br></div><blockquote class="gmail_quote" style="${QUOTE_STYLE}">${original.html}</blockquote></div>`
+      quote = `<div><br></div><div class="gmail_quote"><div class="gmail_attr">On ${when}, ${who} wrote:<br></div><blockquote class="gmail_quote" style="${QUOTE_STYLE}">${quoted.html}</blockquote></div>`
     }
   }
   const signature = addresses.find((a) => a.address === from)?.signature ?? null
   const draft: DraftContent = {
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     from,
     to,
     cc,
@@ -462,28 +468,36 @@ export async function newDraft(
     html: `<div><br></div>${signatureBlock(signature)}${quote}`,
     ...link,
   }
-  await saveDraft(db, owner, draft, null)
-  for (const { id, part, bytes } of files) {
-    await env.MAIL.put(uploadKey(id), bytes, {
-      httpMetadata: { contentType: part.type },
-    })
-    await db.run(
-      'INSERT INTO uploads(id,owner,draft_id,name,type,size,created_at) VALUES (?,?,?,?,?,?,?)',
-      id,
-      owner,
-      draft.id,
-      cleanName(part.name),
-      /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(part.type)
-        ? part.type.toLowerCase()
-        : 'application/octet-stream',
-      bytes.byteLength,
-      Date.now(),
-    )
-  }
-  return {
-    ...(await getDraft(db, owner, draft.id)),
-    ...(notice ? { notice } : {}),
-  }
+  const saved = await saveDraft(db, owner, draft, null)
+  const attachments = await Promise.all(
+    files.map(async ({ id, part, bytes }, i) => {
+      const upload: Upload = {
+        id,
+        name: cleanName(part.name),
+        type: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(part.type)
+          ? part.type.toLowerCase()
+          : 'application/octet-stream',
+        size: bytes.byteLength,
+      }
+      await env.MAIL.put(uploadKey(id), bytes, {
+        httpMetadata: { contentType: part.type },
+      })
+      await db.run(
+        'INSERT INTO uploads(id,owner,draft_id,name,type,size,created_at) VALUES (?,?,?,?,?,?,?)',
+        id,
+        owner,
+        draft.id,
+        upload.name,
+        upload.type,
+        upload.size,
+        // They're listed by when they were added: keep the original's order.
+        saved.updatedAt + i,
+      )
+      return upload
+    }),
+  )
+  const record: DraftRecord = { ...draft, ...saved, attachments }
+  return { ...record, ...(notice ? { notice } : {}) }
 }
 
 type Part = Awaited<ReturnType<typeof loadContent>>['parts'][number]

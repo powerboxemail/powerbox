@@ -512,6 +512,8 @@ export type EditorHandle = {
   insertText(text: string): void
   /** The text selected in the editor, or ''. */
   selectedText(): string
+  /** Adds HTML at the end, leaving what's there and the cursor alone. */
+  append(html: string): void
 }
 
 export function RichEditor({
@@ -902,6 +904,14 @@ export function RichEditor({
       return range && ref.current?.contains(range.commonAncestorContainer)
         ? range.toString()
         : ''
+    },
+    append: (html) => {
+      const el = ref.current!
+      const part = document.createElement('div')
+      part.innerHTML = cleanHtml(html, false)
+      settleStyles(part, '48px')
+      for (const node of [...part.childNodes]) el.appendChild(node)
+      setEmpty(isEmpty(el))
     },
   }))
 

@@ -1,4 +1,4 @@
-import { useRouter } from '@tanstack/react-router'
+import { getRouteApi, useRouter } from '@tanstack/react-router'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -137,6 +137,8 @@ export type MailSubject = {
   sender?: { email: string; name: string; blocked: boolean }
   /** The message to reply to or forward. */
   message?: string
+  /** That message, so the reply can open before the server answers. */
+  original?: Mail
   /** Received message whose source you can view. */
   source?: string
   /** The conversation, for Print. */
@@ -146,6 +148,8 @@ export type MailSubject = {
   /** Only mail you sent. */
   outgoing: boolean
 }
+
+const appRoute = getRouteApi('/_app')
 
 const OUTGOING = ['sent', 'outbox']
 
@@ -177,6 +181,7 @@ export function rowsSubject(
           }
         : undefined,
     message: one?.folder === 'outbox' ? undefined : one?.id,
+    original: one ?? undefined,
     thread: one?.thread_id,
     outgoing,
   }
@@ -205,6 +210,7 @@ export function messageSubject(
           blocked: !!m.blocked,
         },
     message: m.folder === 'outbox' ? undefined : m.id,
+    original: m,
     source: m.outgoing ? undefined : m.id,
     thread,
     inline: thread,
@@ -696,6 +702,7 @@ export function leavesFolder(action: Action, folder: string, input?: ActInput) {
  */
 export function useMailActions() {
   const router = useRouter()
+  const session = appRoute.useRouteContext({ select: (c) => c.session })
   const perform = async (
     input: ActInput,
     subject: MailSubject,
@@ -748,15 +755,15 @@ export function useMailActions() {
     const target = subject.target
     if (value === 'reply' || value === 'replyAll' || value === 'forward') {
       if (!subject.message) return null
-      try {
-        const draft = await compose(
-          { parent: subject.message, mode: value as ComposeMode },
-          subject.inline ? { inline: subject.inline } : undefined,
-        )
-        if (draft.notice) toast(draft.notice)
-      } catch (e) {
-        toast((e as Error).message, { type: 'error' })
-      }
+      // Not waited for: the window is open, and the quote follows.
+      compose(
+        { parent: subject.message, mode: value as ComposeMode },
+        subject.inline ? { inline: subject.inline } : undefined,
+        subject.original && { original: subject.original, session },
+      ).then(
+        (draft) => draft.notice && toast(draft.notice),
+        (e) => toast((e as Error).message, { type: 'error' }),
+      )
       return null
     }
     if (value === 'print') {

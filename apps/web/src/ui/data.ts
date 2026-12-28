@@ -89,7 +89,15 @@ export const loadMessages = (
     undefined,
     {},
     signal,
-  )
+  ).then((page) => {
+    // A search shows the message it found, which may not be the newest.
+    if (!q) for (const row of page.items) listed.set(row.thread_id, row)
+    return page
+  })
+
+/** The message each listed conversation showed: what opening it shows first. */
+const listed = new Map<string, Conversation>()
+export const listedMessage = (thread: string) => listed.get(thread)
 
 export const domainOf = (address: string) => address.split('@')[1] ?? ''
 export function scopeLabel(scope?: string) {

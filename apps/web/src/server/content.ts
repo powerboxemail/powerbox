@@ -50,6 +50,8 @@ export type MessageRow = {
   body: string
   raw_key: string | null
   content_key: string | null
+  /** Whether its sender's images load without asking. */
+  trusted: number
 }
 
 const encoder = new TextEncoder()
@@ -62,7 +64,9 @@ const bareCid = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase()
 
 export async function messageRow(db: Store, id: string) {
   const [row] = await db.all<MessageRow>(
-    'SELECT id,folder,sender,body,raw_key,content_key FROM messages WHERE id=?',
+    `SELECT id,folder,sender,body,raw_key,content_key,
+      EXISTS(SELECT 1 FROM trusted_senders t WHERE t.sender=messages.sender) trusted
+    FROM messages WHERE id=?`,
     id,
   )
   if (!row) throw new Problem(404, 'Message unavailable.')
@@ -341,14 +345,6 @@ export const allHtmlCacheKeys = (id: string) =>
     Array.from({ length: SANITIZER_VERSION }, (_, i) => i + 1),
   )
 
-export async function isTrusted(db: Store, sender: string) {
-  const [row] = await db.all(
-    'SELECT 1 FROM trusted_senders WHERE sender=?',
-    sender,
-  )
-  return !!row
-}
-
 /**
  * Sanitized HTML for a message. Remote images load only when asked, when the
  * sender is trusted, or for your own sent mail. Output is cached in R2 per
@@ -356,12 +352,11 @@ export async function isTrusted(db: Store, sender: string) {
  */
 export async function renderMessage(
   env: Settings,
-  db: Store,
   row: MessageRow,
   ask: boolean,
 ): Promise<Rendered> {
   const outgoing = row.folder === 'sent' || row.folder === 'outbox'
-  const trusted = !outgoing && (await isTrusted(db, row.sender))
+  const trusted = !outgoing && !!row.trusted
   const remote = ask || trusted || outgoing
   const key = (await htmlCacheKeys(row.id))[remote ? 1 : 0]
   const cached = await env.MAIL.get(key)

@@ -135,7 +135,7 @@ test('delete forever removes rows and everything stored for them', async () => {
     assert.ok(raw.every((k) => bucket.has(k)))
     // Rendered copies too, also those an earlier sanitizer version left.
     const { id } = (await h.db.all<{ id: string }>("SELECT id FROM messages WHERE subject='Plans'"))[0]
-    await renderMessage(h.env as never, h.db, await messageRow(h.db, id), false)
+    await renderMessage(h.env as never, await messageRow(h.db, id), false)
     const cached = [...bucket.keys()].filter((k) => k.startsWith('cache/html/'))
     assert.equal(cached.length, 1)
     cached.push(cached[0].replace(/\/v\d+\//, '/v4/'))
