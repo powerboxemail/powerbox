@@ -1420,7 +1420,7 @@ async function dispatch(
     // Sanitized HTML for the reader's sandboxed frame.
     const row = await messageRow(db, url.searchParams.get('id') || '')
     return Response.json(
-      await renderMessage(env, db, row, url.searchParams.get('images') === '1'),
+      await renderMessage(env, row, url.searchParams.get('images') === '1'),
     )
   }
   if (path === '/api/inline' && get)
@@ -1460,6 +1460,8 @@ async function dispatch(
   if (path === '/api/draft/new' && !get) {
     const input = z
       .object({
+        /** Chosen by a window that's already open for it. */
+        id: z.uuid().optional(),
         from: z.string().max(254).optional(),
         to: z.string().max(4000).optional(),
         subject: z.string().max(500).optional(),

@@ -211,11 +211,17 @@ test('replies keep the original’s images in the quote; forwards carry every fi
     assert.deepEqual(new Uint8Array(await shown.arrayBuffer()), PNG)
 
     // Forward: the photo inline, and both files, the inline-marked PDF too.
+    // The answer is the draft as it's stored; a window may have picked its id.
+    const { notice: _, ...stored } = await json<Draft & { notice?: string }>('draft?id=' + reply.id)
+    assert.deepEqual(stored, reply)
+    const chosen = crypto.randomUUID()
     const forward = await json<Draft>('draft/new', {
+      id: chosen,
       parent: message.id,
       mode: 'forward',
       timeZone: 'Asia/Dhaka',
     })
+    assert.equal(forward.id, chosen)
     assert.equal(forward.subject, 'Fwd: 112233')
     assert.equal(forward.forward, message.id)
     assert.deepEqual(forward.attachments.map((a) => a.name).sort(), [

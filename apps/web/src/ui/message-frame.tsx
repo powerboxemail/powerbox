@@ -6,6 +6,13 @@ import type { Mail, RenderedMail } from '../model'
 import { api } from '../mail-api'
 import { remoteImages } from './preferences'
 import { frameFonts } from './frame-fonts'
+import {
+  forgetRendered,
+  loadRendered,
+  renderedMail,
+  renderKey,
+  showsImages,
+} from './rendered-mail'
 import { toast } from './toast'
 import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
 import { highlight, highlightStyles, searchPattern } from './search-highlight'
@@ -128,21 +135,41 @@ ${highlightStyles}
     : body
 }</body></html>`
 
+/** How long to watch for a frame's document; it's parsed long before this. */
+const PARSE_MS = 5000
+
 /**
- * Rendered mail, kept for as long as the page is open: a message's HTML never
- * changes, so reopening a conversation shows it straight away instead of
- * fetching it again. Its last measured height comes along, so the frame opens
- * at full size rather than growing into place. Oldest entries go first.
+ * Calls `run` with the frame's document as soon as it's parsed, and with any
+ * that replaces it. The frame's load event alone would be too late: it waits
+ * for every image in the mail, and the text shouldn't.
  */
-const rendered = new Map<string, { data: RenderedMail; height?: number }>()
-const RENDERED_LIMIT = 300
-const renderKey = (id: string, images: boolean) =>
-  images ? id + ':images' : id
-function remember(key: string, data: RenderedMail) {
-  rendered.delete(key)
-  rendered.set(key, { data })
-  if (rendered.size > RENDERED_LIMIT)
-    rendered.delete(rendered.keys().next().value!)
+function onDocument(el: HTMLIFrameElement, run: (doc: Document) => void) {
+  let last: Document | null = null
+  let raf = 0
+  const until = performance.now() + PARSE_MS
+  const check = (loaded: boolean) => {
+    const doc = el.contentDocument
+    if (!doc || doc === last) return
+    // Before the mail's own document there's an empty about:blank.
+    if (!loaded && (doc.URL !== 'about:srcdoc' || doc.readyState === 'loading'))
+      return
+    last = doc
+    run(doc)
+  }
+  const watch = () => {
+    check(false)
+    raf = performance.now() < until ? requestAnimationFrame(watch) : 0
+  }
+  const loaded = () => {
+    cancelAnimationFrame(raf)
+    check(true)
+  }
+  el.addEventListener('load', loaded)
+  watch()
+  return () => {
+    el.removeEventListener('load', loaded)
+    cancelAnimationFrame(raf)
+  }
 }
 
 export function MessageFrame({
@@ -156,20 +183,16 @@ export function MessageFrame({
   find?: string
   /** Always the white page, as for printing. */
   paper?: boolean
-  /** Called once the message has rendered and been sized. */
+  /** Called once the message has rendered, images included, and been sized. */
   onReady?: () => void
 }) {
   const outgoing = message.folder === 'sent' || message.folder === 'outbox'
-  // Mail held as spam always asks: loading its images tells the sender that
-  // someone reads this address.
-  const always =
-    usePreference(remoteImages).value === 'always' &&
-    message.folder !== 'quarantine'
+  const always = showsImages(usePreference(remoteImages).value, message.folder)
   const [asked, setAsked] = useState(false)
   const images = asked || always
   const key = renderKey(message.id, images)
   const [data, setData] = useState<RenderedMail | null>(
-    () => rendered.get(key)?.data ?? null,
+    () => renderedMail(key)?.data ?? null,
   )
   const [failed, setFailed] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
@@ -209,22 +232,13 @@ export function MessageFrame({
   useEffect(() => {
     let live = true
     setFailed(false)
-    const cached = rendered.get(key)
-    if (cached) {
-      setData(cached.data)
+    const kept = renderedMail(key)
+    if (kept) {
+      setData(kept.data)
       return
     }
-    api<RenderedMail>(
-      'message?' +
-        new URLSearchParams({
-          id: message.id,
-          ...(images ? { images: '1' } : {}),
-        }),
-    )
-      .then((d) => {
-        remember(key, d)
-        if (live) setData(d)
-      })
+    loadRendered(message.id, images)
+      .then((d) => live && setData(d))
       .catch(() => live && setFailed(true))
     return () => {
       live = false
@@ -262,12 +276,12 @@ export function MessageFrame({
       frameDoc?.removeEventListener('keydown', forward)
       frameDoc?.removeEventListener('keyup', forward)
     }
-    const fit = () => {
+    const fit = (doc: Document) => {
       detach()
-      frameDoc = el.contentDocument
-      frameDoc?.addEventListener('keydown', forward)
-      frameDoc?.addEventListener('keyup', forward)
-      const body = el.contentDocument?.body
+      frameDoc = doc
+      doc.addEventListener('keydown', forward)
+      doc.addEventListener('keyup', forward)
+      const body = doc.body
       if (!body) return
       const size = () => {
         // Opening or closing the quote resizes the body, so this sees it.
@@ -278,19 +292,21 @@ export function MessageFrame({
           40000,
         )
         el.style.height = height + 'px'
-        const entry = rendered.get(key)
+        const entry = renderedMail(key)
         if (entry?.data === data) entry.height = height
       }
       size()
       observer?.disconnect()
       observer = new ResizeObserver(size)
       observer.observe(body)
-      announce()
+      if (doc.readyState === 'complete') announce()
     }
-    el.addEventListener('load', fit)
-    if (el.contentDocument?.readyState === 'complete') fit()
+    const unwatch = onDocument(el, fit)
+    // After onDocument's own listener, so it's sized by then.
+    el.addEventListener('load', announce)
     return () => {
-      el.removeEventListener('load', fit)
+      unwatch()
+      el.removeEventListener('load', announce)
       detach()
       observer?.disconnect()
     }
@@ -302,9 +318,7 @@ export function MessageFrame({
     const el = frame.current
     if (!el || !srcDoc) return
     const pattern = searchPattern(find)
-    const mark = () => {
-      const doc = el.contentDocument
-      if (!doc) return
+    return onDocument(el, (doc) => {
       const found = highlight(doc, pattern, `style,[${FOLD_BAR}]`)
       const fold = doc.querySelector<HTMLDetailsElement>(`[${FOLD_BAR}]`)
       if (
@@ -315,17 +329,14 @@ export function MessageFrame({
         )
       )
         fold.open = true
-    }
-    el.addEventListener('load', mark)
-    if (el.contentDocument?.readyState === 'complete') mark()
-    return () => el.removeEventListener('load', mark)
+    })
   }, [srcDoc, find])
 
   const trust = async (trusted: boolean) => {
     try {
       await api('trust', { sender: message.sender, trusted })
       // Every cached message from this sender rendered under the old choice.
-      rendered.clear()
+      forgetRendered()
       setAsked(trusted)
       setData(null)
       toast(
@@ -400,7 +411,7 @@ export function MessageFrame({
             title={'Message: ' + (message.subject || 'no subject')}
             sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="no-referrer"
-            style={{ height: rendered.get(key)?.height }}
+            style={{ height: renderedMail(key)?.height }}
             srcDoc={srcDoc}
           />
         ) : (

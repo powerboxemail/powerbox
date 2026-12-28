@@ -65,13 +65,14 @@ import {
   fileSize,
   hue,
   initials,
+  listedMessage,
   loadThread,
   longDate,
   relativeTime,
   shortDate,
   threadSubject,
 } from '../ui/data'
-import { useArrivals } from '../ui/arrivals'
+import { openAtFirst, useArrivals } from '../ui/arrivals'
 import { FileChip, type PreviewFile } from '../ui/file-preview'
 import { OwnPicture, SenderAvatar } from '../ui/sender-avatar'
 import { toast } from '../ui/toast'
@@ -79,6 +80,7 @@ import { api } from '../mail-api'
 import { openDraft, useInlineDraft } from '../ui/compose-store'
 import { InlineCompose } from '../Compose'
 import { MessageFrame } from '../ui/message-frame'
+import { prefetchMail } from '../ui/rendered-mail'
 import { AddressWithIcon, addressesIn } from '../ui/domain-icon'
 import {
   askSnooze,
@@ -98,8 +100,24 @@ import { AssigneeMenu, PresencePill, shortPerson } from '../ui/team'
 
 const listRoute = getRouteApi('/_app/mail/$folder')
 
+/**
+ * Loads a conversation along with the messages it opens with, so their frames
+ * don't start loading only once it's here. The one the list showed doesn't
+ * even wait for the conversation.
+ */
+async function openThread(thread: string, folder: string) {
+  const row = listedMessage(thread)
+  if (row) prefetchMail(row)
+  const page = await loadThread(thread, 0, folder)
+  const open = openAtFirst(page.items)
+  for (const m of page.items) if (open.has(m.id)) prefetchMail(m)
+  return page
+}
+
 export const Route = createFileRoute('/_app/mail/$folder/$thread')({
-  loader: ({ params }) => loadThread(params.thread, 0, params.folder),
+  loader: ({ params }) => openThread(params.thread, params.folder),
+  // The placeholder goes as soon as there's something to read.
+  pendingMinMs: 0,
   // Reopening a conversation shows what it had and refreshes behind it, for
   // an hour rather than the router's default five minutes.
   gcTime: 60 * 60_000,
@@ -310,6 +328,7 @@ function Reader() {
           }
         : undefined,
     message: replyTo?.id,
+    original: replyTo,
     thread,
     inline: thread,
     outgoing: messages.every((m) => m.outgoing),

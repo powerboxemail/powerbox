@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Draft, Session } from '../model'
+import type { Draft, Mail, Session } from '../model'
 import { api } from '../mail-api'
 
 /**
@@ -31,6 +31,8 @@ const listeners = new Set<() => void>()
  * One at version 0 is only here: its first save creates it.
  */
 const fresh = new Map<string, Draft>()
+/** Replies already open while the server makes them, with the quote and files. */
+const arriving = new Map<string, Promise<Draft>>()
 
 function read<T>(key: string, valid: (value: T) => boolean): T[] {
   try {
@@ -45,13 +47,11 @@ function set(next: OpenDraft[], nextInline = inline) {
   open = next
   inline = nextInline
   for (const id of fresh.keys()) if (!isOpen(id)) fresh.delete(id)
+  // A reload couldn't bring back a draft the server doesn't have.
+  const stored = (d: { id: string }) => fresh.get(d.id)?.version !== 0
   try {
-    // A reload couldn't bring back a draft the server doesn't have.
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(open.filter((d) => fresh.get(d.id)?.version !== 0)),
-    )
-    localStorage.setItem(INLINE_KEY, JSON.stringify(inline))
+    localStorage.setItem(KEY, JSON.stringify(open.filter(stored)))
+    localStorage.setItem(INLINE_KEY, JSON.stringify(inline.filter(stored)))
   } catch {
     // Storage can be unavailable (private mode); the dock still works.
   }
@@ -152,6 +152,8 @@ export function setMinimized(id: string, minimized: boolean) {
 }
 
 export const freshDraft = (id: string) => fresh.get(id)
+/** The server's version of a reply that opened ahead of it. */
+export const arrivingDraft = (id: string) => arriving.get(id)
 
 /** The server has this draft, and may have a newer one than `fresh`. */
 export function draftStored(id: string) {
@@ -189,10 +191,82 @@ export function composeNew(
 
 export type ComposeMode = 'reply' | 'replyAll' | 'forward'
 
+const OUTGOING = ['sent', 'outbox']
+/** Addresses in a recipient field. */
+const addressesIn = (field: string) =>
+  (field.match(/[^\s<>,;"]+@[^\s<>,;"]+/g) ?? []).map((a) => a.toLowerCase())
+
+/**
+ * A reply or forward as far as it can be told from the message itself, to
+ * write in at once. The server's own (newDraft in server/drafts.ts) follows,
+ * with the quote and files, and settles who it goes to.
+ */
+export function replyDraft(
+  m: Mail,
+  mode: ComposeMode,
+  { identities }: Pick<Session, 'identities'>,
+): Draft {
+  const mine = new Set(identities.map((i) => i.address.toLowerCase()))
+  const others = (list: string[]) => list.filter((a) => !mine.has(a))
+  const outgoing = !!m.outgoing || OUTGOING.includes(m.folder)
+  const addressed = (m.to ?? []).map((a) => a.toLowerCase())
+  const copied = (m.cc ?? []).map((a) => a.toLowerCase())
+  let to: string[] = []
+  let cc: string[] = []
+  if (mode !== 'forward') {
+    const primary = !outgoing
+      ? [(m.reply_to || m.sender).toLowerCase()]
+      : addressed.length
+        ? addressed
+        : addressesIn(m.recipient)
+    to = [...new Set(others(primary).length ? others(primary) : primary)]
+    if (mode === 'replyAll')
+      cc = [
+        ...new Set(others(outgoing ? copied : [...addressed, ...copied])),
+      ].filter((a) => !to.includes(a))
+  }
+  const [prefix, has] =
+    mode === 'forward' ? ['Fwd: ', /^fwd?:/i] : ['Re: ', /^re:/i]
+  const signature = identities.find((i) => i.address === m.address)?.signature
+  return {
+    id: crypto.randomUUID(),
+    from: m.address,
+    to: to.join(', '),
+    cc: cc.join(', '),
+    bcc: '',
+    subject: (has.test(m.subject) ? m.subject : prefix + m.subject).slice(
+      0,
+      500,
+    ),
+    html: `<div><br></div>${signatureBlock(signature)}`,
+    ...(mode === 'forward' ? { forward: m.id } : { parent: m.id }),
+    version: 0,
+    updatedAt: Date.now(),
+    attachments: [],
+  }
+}
+
+/** The quoted original at the end of a reply or forward, with the blank line above it. */
+export function quoteOf(html: string) {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  const quote = body.querySelector(':scope > .gmail_quote')
+  if (!quote) return ''
+  const blank = quote.previousElementSibling
+  const from =
+    blank?.tagName === 'DIV' &&
+    !blank.textContent &&
+    !blank.hasAttribute('data-signature')
+      ? blank
+      : quote
+  while (from.previousSibling) from.previousSibling.remove()
+  return body.innerHTML
+}
+
 /**
  * Creates a reply or forward on the server (signature, quote, forwarded
  * files) and opens it: inline in a conversation when `inline` names one,
- * otherwise in the dock.
+ * otherwise in the dock. Given the message it answers, it opens at once and
+ * the rest arrives in the open window (see arrivingDraft).
  */
 export async function compose(
   input: {
@@ -203,6 +277,7 @@ export async function compose(
     mode?: ComposeMode
   },
   where?: { inline: string },
+  ahead?: { original: Mail; session: Pick<Session, 'identities'> },
 ) {
   let timeZone: string | undefined
   try {
@@ -210,13 +285,35 @@ export async function compose(
   } catch {
     // The quote's date falls back to UTC.
   }
-  const draft = await api<Draft & { notice?: string }>('draft/new', {
+  const show = (id: string) =>
+    where
+      ? openInline({ id, thread: where.inline, after: input.parent })
+      : openDraft(id)
+  const local =
+    ahead && replyDraft(ahead.original, input.mode ?? 'reply', ahead.session)
+  const request = api<Draft & { notice?: string }>('draft/new', {
     ...input,
+    ...(local ? { id: local.id } : {}),
     ...(timeZone ? { timeZone } : {}),
   })
-  fresh.set(draft.id, draft)
-  if (where)
-    openInline({ id: draft.id, thread: where.inline, after: input.parent })
-  else openDraft(draft.id)
-  return draft
+  if (!local) {
+    const draft = await request
+    fresh.set(draft.id, draft)
+    show(draft.id)
+    return draft
+  }
+  const made = request
+    .then((draft) => {
+      if (isOpen(draft.id)) {
+        fresh.set(draft.id, draft)
+        // From now on a reload can bring it back.
+        set(open)
+      }
+      return draft
+    })
+    .finally(() => arriving.delete(local.id))
+  fresh.set(local.id, local)
+  arriving.set(local.id, made)
+  show(local.id)
+  return made
 }
