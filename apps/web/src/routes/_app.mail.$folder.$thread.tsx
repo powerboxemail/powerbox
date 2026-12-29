@@ -46,11 +46,13 @@ import {
   Forward,
   Inbox,
   Mail as MailIcon,
+  Moon,
   Paperclip,
   Reply,
   ReplyAll,
   ShieldCheck,
   Star,
+  Sun,
   Trash2,
   Undo2,
 } from 'lucide-react'
@@ -171,6 +173,26 @@ function Reader() {
   const [more, setMore] = useState(first.more)
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [darkAdaptable, setDarkAdaptable] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [lightMail, setLightMail] = useState<Set<string>>(() => new Set())
+  const setAdaptable = useCallback((id: string, can: boolean) => {
+    setDarkAdaptable((prev) => {
+      if (prev.has(id) === can) return prev
+      const next = new Set(prev)
+      if (can) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+  const toggleLightMail = (id: string) =>
+    setLightMail((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const [menu] = useState(() => createMenuController<MailSubject>())
   // A reload (after an action) refreshes the newest page; keep older ones.
   useEffect(() => {
@@ -865,6 +887,28 @@ function Reader() {
                           )}
                         </time>
                         <span className="messageTools">
+                          {darkAdaptable.has(m.id) && (
+                            <Button
+                              className="ghost icon small"
+                              aria-label={
+                                lightMail.has(m.id)
+                                  ? 'View in dark mode'
+                                  : 'View in light mode'
+                              }
+                              title={
+                                lightMail.has(m.id)
+                                  ? 'View in dark mode'
+                                  : 'View in light mode'
+                              }
+                              onClick={() => toggleLightMail(m.id)}
+                            >
+                              {lightMail.has(m.id) ? (
+                                <Moon size={16} />
+                              ) : (
+                                <Sun size={16} />
+                              )}
+                            </Button>
+                          )}
                           {m.folder !== 'outbox' && (
                             <Button
                               className="ghost icon small"
@@ -907,7 +951,12 @@ function Reader() {
                           }
                         />
                       ))}
-                      <MessageFrame message={m} find={listSearch.q} />
+                      <MessageFrame
+                        message={m}
+                        find={listSearch.q}
+                        originalLight={lightMail.has(m.id)}
+                        onDarkAdaptable={(can) => setAdaptable(m.id, can)}
+                      />
                       {m.folder === 'outbox' &&
                         m.delivery === 'unconfirmed' && (
                           <div className="notice warn outboxActions">
