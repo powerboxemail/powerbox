@@ -2673,7 +2673,15 @@ select:focus {
 [data-slot='toast-action'] {
   padding: 0 0.8rem;
   font-weight: 700;
-  color: light-dark(color-mix(in oklch, var(--a) 45%, white), var(--a));
+  /* Toasts invert the surface (light card in dark mode), so dark mode needs a dark accent shade. */
+  color: light-dark(
+    color-mix(in oklch, var(--a) 45%, white),
+    color-mix(in oklch, var(--a) 30%, var(--on-a))
+  );
+  background: rgb(127 127 127 / 0.14);
+}
+[data-slot='toast'][data-type='error'] [data-slot='toast-action'] {
+  color: inherit;
 }
 [data-slot='toast-action']:empty {
   display: none;
@@ -2686,7 +2694,7 @@ select:focus {
 }
 [data-slot='toast-action']:hover,
 [data-slot='toast-close']:hover {
-  background: rgb(127 127 127 / 0.18);
+  background: rgb(127 127 127 / 0.24);
 }
 
 /* Login */
