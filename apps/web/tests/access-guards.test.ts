@@ -557,7 +557,7 @@ test('signing out a person’s devices ends their tokens and unused codes, and n
   )
 })
 
-test('contacts name who the workspace writes with, for everyone who reads its mail', async () => {
+test('contacts name who the workspace or member writes with, without leaking other mailboxes', async () => {
   const w = await workspace()
   await w.db.run(
     `INSERT INTO messages(id,address,folder,sender,sender_name,recipient,subject,body,created_at,thread_id)
@@ -570,20 +570,45 @@ test('contacts name who the workspace writes with, for everyone who reads its ma
   const maya: Actor = { email: 'maya@acme.dev', admin: false, send: true }
   let signedIn: Actor = { email: OWNER, admin: true, send: true }
   await withMembers(
-    new Map(),
+    new Map([
+      [OWNER, signedIn],
+      [maya.email, maya],
+    ]),
     () => signedIn,
     async () => {
       const { status, data } = await w.call('contacts')
       assert.equal(status, 200)
-      // Written to first, then the newest senders; none of its own, no-reply or trash.
+      // Admin (with default adminMailboxAccess='all') sees workspace contacts.
       assert.deepEqual(data.items, [
         { email: 'ada@partner.dev', name: 'Ada Lin' },
         { email: 'x@example.net', name: null },
         { email: 'board@example.net', name: null },
         { email: 'customer@example.net', name: null },
       ])
+
+      // Unassigned member sees no private external contacts (only directory addresses).
       signedIn = maya
-      assert.deepEqual((await w.call('contacts')).data, data)
+      const unassigned = (await w.call('contacts')).data
+      assert.deepEqual(
+        unassigned.items.map((c: { email: string }) => c.email),
+        [CEO, HELLO],
+      )
+
+      // Once assigned HELLO, Maya sees HELLO's contacts + coworker CEO, never CEO's private board@ contact.
+      signedIn = { email: OWNER, admin: true, send: true }
+      assert.equal(
+        (await w.call('address/members', { address: HELLO, userEmail: maya.email }))
+          .status,
+        200,
+      )
+      signedIn = maya
+      const scoped = (await w.call('contacts')).data
+      assert.deepEqual(scoped.items, [
+        { email: 'ada@partner.dev', name: 'Ada Lin' },
+        { email: CEO, name: null },
+        { email: 'x@example.net', name: null },
+        { email: 'customer@example.net', name: null },
+      ])
     },
   )
 })

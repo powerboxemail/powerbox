@@ -9,6 +9,7 @@ import {
 import { HOME } from './accounts'
 import { htmlToText } from './html'
 import { Problem, type Settings } from './access'
+import { getWorkspaceSettings } from './access-scope'
 import { announce } from './live'
 import { metaOf, toMailEvent, type MessageRecord } from './apps/events'
 import { finishGate, runGate, type GateDecision } from './apps/dispatch'
@@ -148,7 +149,9 @@ export async function ingest(
   }
   await env.MAIL.put(rawKey, raw)
   // Blocked senders' mail is kept, read, in Trash, and no app sees it.
-  const blocked = !message.imported && (await isBlocked(db, record.sender || message.from))
+  const blocked =
+    !message.imported &&
+    (await isBlocked(db, record.sender || message.from, address))
   const muted =
     !message.imported && !blocked && !!parent && (await isMuted(db, record.thread_id))
   const event = toMailEvent(record, {
@@ -200,10 +203,18 @@ export async function ingest(
   if (inserted && !message.imported && folder === 'inbox' && parent)
     await wakeSnoozed(db, record.created_at, record.thread_id)
   if (inserted) {
-    const seq = await recordSync(db, 'message', id, 'upsert', {
-      folder,
-      threadId: record.thread_id,
-    })
+    const seq = await recordSync(
+      db,
+      'message',
+      id,
+      'upsert',
+      {
+        folder,
+        threadId: record.thread_id,
+      },
+      Date.now(),
+      { address },
+    )
     // Open tabs show it now, instead of on their next refresh.
     if (!message.imported) {
       // Only mail that lands in the inbox makes a sound there.
@@ -212,9 +223,10 @@ export async function ingest(
         folder === 'inbox' ? 'mail' : 'change',
         undefined,
         seq,
+        address,
       )
       if (folder === 'inbox') {
-        await notifyWebPush(env as Settings, db).catch(() => {})
+        await notifyWebPush(env as Settings, db, address).catch(() => {})
       }
       if (!blocked) {
         await dispatchWebhookEvent(db, 'mail.received', {
@@ -343,15 +355,136 @@ export type SendInput = {
   headers?: Record<string, string>
 }
 
+const mimeEnc = new TextEncoder()
+
+function encodeBase64Lines(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk)
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  const b64 = btoa(binary)
+  const lines: string[] = []
+  for (let i = 0; i < b64.length; i += 76) lines.push(b64.slice(i, i + 76))
+  return lines.join('\r\n')
+}
+
+function encodeMimeHeader(value: string): string {
+  const clean = value.replace(/[\r\n]+/g, ' ').trim()
+  if (/^[\x20-\x7e]*$/.test(clean)) return clean
+  return `=?UTF-8?B?${encodeBase64Lines(mimeEnc.encode(clean)).replace(/\r\n/g, '')}?=`
+}
+
+/**
+ * Builds a clean RFC 5322 MIME message for direct internal delivery.
+ * Deliberately omits `Bcc` so no recipient ever sees hidden BCC recipients.
+ */
+function buildInternalMime(input: {
+  from: string
+  fromName: string | null
+  to: string[]
+  cc: string[]
+  subject: string
+  text: string
+  html?: string
+  messageId: string
+  inReplyTo?: string | null
+  references?: string[]
+  attachments?: OutgoingAttachment[]
+  headers?: Record<string, string>
+  now: number
+}): Uint8Array<ArrayBuffer> {
+  const fromHeader = input.fromName
+    ? `${encodeMimeHeader(input.fromName)} <${input.from}>`
+    : input.from
+  const headers: string[] = [
+    `From: ${fromHeader}`,
+    `To: ${input.to.join(', ')}`,
+    ...(input.cc.length ? [`Cc: ${input.cc.join(', ')}`] : []),
+    `Date: ${new Date(input.now).toUTCString().replace('GMT', '+0000')}`,
+    `Subject: ${encodeMimeHeader(input.subject)}`,
+    `Message-ID: ${input.messageId}`,
+    ...(input.inReplyTo ? [`In-Reply-To: ${input.inReplyTo}`] : []),
+    ...(input.references?.length
+      ? [`References: ${input.references.join(' ')}`]
+      : []),
+    ...Object.entries(input.headers ?? {})
+      .filter(([k]) => !/^(from|to|cc|bcc|date|subject|message-id|in-reply-to|references|mime-version|content-type)$/i.test(k))
+      .map(([k, v]) => `${k}: ${v.replace(/[\r\n]+/g, ' ').trim()}`),
+    'MIME-Version: 1.0',
+  ]
+  const stamp = crypto.randomUUID().replace(/-/g, '').slice(0, 20)
+  const altBoundary = `pb-alt-${stamp}`
+  const mixBoundary = `pb-mix-${stamp}`
+  const bodyPart = input.html
+    ? [
+        `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+        '',
+        `--${altBoundary}`,
+        'Content-Type: text/plain; charset=utf-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        encodeBase64Lines(mimeEnc.encode(input.text)),
+        `--${altBoundary}`,
+        'Content-Type: text/html; charset=utf-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        encodeBase64Lines(mimeEnc.encode(input.html)),
+        `--${altBoundary}--`,
+      ].join('\r\n')
+    : [
+        'Content-Type: text/plain; charset=utf-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        encodeBase64Lines(mimeEnc.encode(input.text)),
+      ].join('\r\n')
+
+  const attachments = input.attachments ?? []
+  if (!attachments.length) {
+    return mimeEnc.encode(
+      headers.join('\r\n') + '\r\n' + bodyPart + '\r\n',
+    ) as Uint8Array<ArrayBuffer>
+  }
+  const parts: string[] = [
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${mixBoundary}"`,
+    '',
+    `--${mixBoundary}`,
+    bodyPart,
+  ]
+  for (const att of attachments) {
+    const name = att.filename.replace(/[\r\n"\\]+/g, '_')
+    parts.push(
+      `--${mixBoundary}`,
+      `Content-Type: ${att.type || 'application/octet-stream'}; name="${name}"`,
+      `Content-Disposition: ${att.disposition}; filename="${name}"`,
+      ...(att.contentId ? [`Content-ID: <${att.contentId.replace(/^<|>$/g, '')}>`] : []),
+      'Content-Transfer-Encoding: base64',
+      '',
+      encodeBase64Lines(att.content),
+    )
+  }
+  parts.push(`--${mixBoundary}--`, '')
+  return mimeEnc.encode(parts.join('\r\n')) as Uint8Array<ArrayBuffer>
+}
+
 /**
  * Sends one draft at most once. The draft ID claims an Outbox row first, so
  * retries and concurrent requests can't submit twice. A transport that proves
  * nothing was sent releases the claim; an unclear result keeps it in Outbox.
+ *
+ * When `directInternalDelivery` is enabled in workspace settings and `options.env`
+ * is provided:
+ * - Purely internal mail (every recipient in `to`/`cc`/`bcc` is deliverable
+ *   within this workspace) is delivered directly via `ingest()` with `Bcc`
+ *   stripped — zero external SMTP round-trips.
+ * - Mixed mail strips internal `bcc` recipients from external SMTP and delivers
+ *   those BCC copies directly via `ingest()` with the same `Message-ID`.
  */
 export async function sendDraft(
   db: Store,
   email: MailTransport,
   draft: SendInput,
+  options?: { env?: Settings; apps?: AppsRuntime },
 ) {
   const [address] = await db.all<{ display_name: string | null }>(
     'SELECT display_name FROM addresses WHERE address=? AND active=1',
@@ -367,16 +500,22 @@ export async function sendDraft(
     : []
   if (draft.parent && !parent)
     throw new Problem(400, 'The reply address must match this conversation.')
+  // Only join the forwarded conversation when forwarding from the same mailbox;
+  // cross-mailbox forwards start their own thread so one thread never mixes mailboxes.
   const [forwarded] =
     draft.forward && !parent
       ? await db.all<{ thread_id: string }>(
-          'SELECT thread_id FROM messages WHERE id=?',
+          'SELECT thread_id FROM messages WHERE id=? AND address=?',
           draft.forward,
+          draft.from,
         )
       : []
   const thread = parent?.thread_id ?? forwarded?.thread_id ?? draft.id
   const to = Array.isArray(draft.to) ? draft.to : [draft.to]
+  const cc = draft.cc ?? []
+  const bcc = draft.bcc ?? []
   const recipient = to.join(', ')
+  const sentAt = Date.now()
   const claimed = await db.run(
     `INSERT INTO messages
     (id,address,folder,sender,recipient,subject,body,created_at,unread,delivery,thread_id,reply_id,content_key,raw_bytes,sent_by,attachments)
@@ -387,7 +526,7 @@ export async function sendDraft(
     recipient,
     draft.subject,
     draft.body,
-    Date.now(),
+    sentAt,
     thread,
     parent?.internet_id ?? null,
     draft.contentKey ?? null,
@@ -415,64 +554,189 @@ export async function sendDraft(
       'This send already has an outbox record. Check its status before sending again.',
     )
   }
-  let messageId: string
-  try {
-    const reference = validHeaderId(parent?.internet_id)
-    const references = reference && draft.parent ? await referencesOf(db, draft.parent) : []
-    const result = await email.send({
-      from: address.display_name
-        ? { email: draft.from, name: address.display_name }
-        : draft.from,
-      to: to.length === 1 ? to[0] : to,
-      ...(draft.cc?.length ? { cc: draft.cc } : {}),
-      ...(draft.bcc?.length ? { bcc: draft.bcc } : {}),
-      subject: draft.subject,
-      text: draft.body,
-      ...(draft.html ? { html: draft.html } : {}),
-      ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
-      ...(reference || draft.headers
-        ? {
-            headers: {
-              ...draft.headers,
-              ...(reference
-                ? { 'In-Reply-To': reference, References: references.join(' ') }
-                : {}),
-            },
+
+  // Determine whether direct internal delivery applies.
+  let directAll = false
+  let directRecipients: { address: string; accountId: string }[] = []
+  let externalBcc = bcc
+  if (options?.env) {
+    const settings = await getWorkspaceSettings(db)
+    if (settings.directInternalDelivery) {
+      const [domainRows, addressRows] = await Promise.all([
+        db.all<{ name: string; account_id: string; catch_all: number }>(
+          'SELECT lower(name) name, account_id, catch_all FROM domains',
+        ),
+        db.all<{ address: string; active: number }>(
+          'SELECT lower(address) address, active FROM addresses',
+        ),
+      ])
+      const domains = new Map(domainRows.map((d) => [d.name, d]))
+      const known = new Map(addressRows.map((a) => [a.address, !!a.active]))
+      const internalAccountOf = (addr: string): string | null => {
+        const clean = addr.trim().toLowerCase()
+        const dom = clean.split('@')[1] ?? ''
+        const d = domains.get(dom)
+        if (!d) return null
+        if (known.has(clean)) return known.get(clean) ? d.account_id : null
+        return d.catch_all ? d.account_id : null
+      }
+      const allRecipients = [...to, ...cc, ...bcc]
+      const allInternal =
+        allRecipients.length > 0 &&
+        allRecipients.every((r) => internalAccountOf(r) !== null)
+      if (allInternal) {
+        directAll = true
+        const seen = new Set<string>()
+        for (const r of allRecipients) {
+          const clean = r.trim().toLowerCase()
+          if (seen.has(clean)) continue
+          seen.add(clean)
+          directRecipients.push({
+            address: clean,
+            accountId: internalAccountOf(clean)!,
+          })
+        }
+      } else if (bcc.length) {
+        // Mixed email: keep To/Cc intact for external SMTP, but deliver internal-only BCCs directly.
+        const visibleSet = new Set(
+          [...to, ...cc].map((r) => r.trim().toLowerCase()),
+        )
+        const keptBcc: string[] = []
+        const seenBcc = new Set<string>()
+        for (const r of bcc) {
+          const clean = r.trim().toLowerCase()
+          const acct = internalAccountOf(clean)
+          if (acct && !visibleSet.has(clean)) {
+            if (!seenBcc.has(clean)) {
+              seenBcc.add(clean)
+              directRecipients.push({ address: clean, accountId: acct })
+            }
+          } else {
+            keptBcc.push(r)
           }
-        : {}),
-    })
-    messageId = result.messageId
-  } catch (error) {
-    if (error instanceof NotSent) {
-      // Nothing left powerbox, so release the claim and keep the draft.
+        }
+        externalBcc = keptBcc
+      }
+    }
+  }
+
+  let messageId: string
+  const reference = validHeaderId(parent?.internet_id)
+  const references =
+    reference && draft.parent ? await referencesOf(db, draft.parent) : []
+  if (directAll) {
+    const fromDomain = draft.from.split('@')[1] || 'powerbox.local'
+    messageId = `<${crypto.randomUUID()}@${fromDomain}>`
+  } else {
+    try {
+      const result = await email.send({
+        from: address.display_name
+          ? { email: draft.from, name: address.display_name }
+          : draft.from,
+        to: to.length === 1 ? to[0] : to,
+        ...(cc.length ? { cc } : {}),
+        ...(externalBcc.length ? { bcc: externalBcc } : {}),
+        subject: draft.subject,
+        text: draft.body,
+        ...(draft.html ? { html: draft.html } : {}),
+        ...(draft.attachments?.length
+          ? { attachments: draft.attachments }
+          : {}),
+        ...(reference || draft.headers
+          ? {
+              headers: {
+                ...draft.headers,
+                ...(reference
+                  ? {
+                      'In-Reply-To': reference,
+                      References: references.join(' '),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
+      })
+      messageId = result.messageId
+    } catch (error) {
+      if (error instanceof NotSent) {
+        // Nothing left powerbox, so release the claim and keep the draft.
+        await db.run(
+          "DELETE FROM messages WHERE id=? AND folder='outbox' AND delivery='submitting'",
+          draft.id,
+        )
+        throw new SendFailed(
+          'Not sent: ' +
+            error.message.replace(/\.?$/, '.') +
+            ' Your draft is unchanged.',
+          false,
+          error.retry,
+        )
+      }
       await db.run(
-        "DELETE FROM messages WHERE id=? AND folder='outbox' AND delivery='submitting'",
+        "UPDATE messages SET delivery='unconfirmed' WHERE id=?",
         draft.id,
       )
       throw new SendFailed(
-        'Not sent: ' +
-          error.message.replace(/\.?$/, '.') +
-          ' Your draft is unchanged.',
-        false,
-        error.retry,
+        'Submission was not confirmed. Check the Outbox and Cloudflare activity before retrying.',
+        'unknown',
       )
     }
-    await db.run(
-      "UPDATE messages SET delivery='unconfirmed' WHERE id=?",
-      draft.id,
-    )
-    throw new SendFailed(
-      'Submission was not confirmed. Check the Outbox and Cloudflare activity before retrying.',
-      'unknown',
-    )
   }
+
+  const normalizedMessageId =
+    validHeaderId(messageId) ?? validHeaderId('<' + messageId + '>')
   await db.run(
     "UPDATE messages SET folder='sent',delivery='submitted',internet_id=? WHERE id=?",
-    validHeaderId(messageId) ?? validHeaderId('<' + messageId + '>'),
+    normalizedMessageId,
     draft.id,
   )
-  await recordSync(db, 'message', draft.id, 'upsert', {
-    folder: 'sent',
-    threadId: thread,
-  })
+  await recordSync(
+    db,
+    'message',
+    draft.id,
+    'upsert',
+    {
+      folder: 'sent',
+      threadId: thread,
+    },
+    Date.now(),
+    { address: draft.from },
+  )
+
+  // Direct internal delivery: each internal recipient gets an isolated inbox copy
+  // with Bcc stripped from the MIME headers.
+  if (directRecipients.length && options?.env) {
+    const raw = buildInternalMime({
+      from: draft.from,
+      fromName: address.display_name,
+      to,
+      cc,
+      subject: draft.subject,
+      text: draft.body,
+      html: draft.html,
+      messageId:
+        normalizedMessageId ??
+        `<${crypto.randomUUID()}@${draft.from.split('@')[1] || 'powerbox.local'}>`,
+      inReplyTo: reference,
+      references,
+      attachments: draft.attachments,
+      headers: draft.headers,
+      now: sentAt,
+    })
+    for (const target of directRecipients) {
+      await ingest(
+        options.env,
+        { from: draft.from, to: target.address, raw },
+        target.accountId,
+        options.apps,
+        db,
+      ).catch((err) => {
+        console.error(
+          'powerbox direct internal delivery failed for',
+          target.address,
+          err,
+        )
+      })
+    }
+  }
 }

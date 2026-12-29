@@ -80,6 +80,13 @@ export type Identity = {
   source: string
   active: number
   signature?: string | null
+  kind?: 'personal' | 'shared'
+  canSend?: boolean
+  memberCount?: number
+}
+export type WorkspaceSettings = {
+  adminMailboxAccess: 'all' | 'assigned_only'
+  directInternalDelivery: boolean
 }
 export type Check = { ok: boolean | null; detail: string }
 export type DnsRecord = {
@@ -158,6 +165,10 @@ export type Session = {
   apps: boolean
   /** Whether others can share this workspace. If not, assigning is hidden. */
   team: boolean
+  /** The signed-in member's default sending address, if configured. */
+  primaryAddress?: string | null
+  /** Configurable workspace-level behavior (admin mailbox access, direct delivery). */
+  workspaceSettings?: WorkspaceSettings
   /** Where the API and MCP server answer, if not at the address on screen. */
   apiOrigin?: string
   /** Stored bytes across messages and draft uploads in this workspace. */

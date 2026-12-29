@@ -1,4 +1,6 @@
 import type { Store } from '@powerbox/storage'
+import type { AccessScope } from './access-scope'
+import { addressSql } from './access-scope'
 
 export type SyncEntity =
   | 'message'
@@ -29,6 +31,11 @@ export type SyncDelta = {
   changes: SyncChange[]
 }
 
+export type SyncScopeMeta = {
+  address?: string | null
+  owner?: string | null
+}
+
 export const SYNC_RETENTION_MS = 30 * 86_400_000
 export const IDEMPOTENCY_RETENTION_MS = 24 * 3_600_000
 
@@ -40,14 +47,17 @@ export async function recordSync(
   op: SyncOp = 'upsert',
   payload?: Record<string, unknown> | null,
   at = Date.now(),
+  meta?: SyncScopeMeta,
 ): Promise<number> {
   const [row] = await db.all<{ seq: number }>(
-    'INSERT INTO sync_log(entity, entity_id, op, payload, at) VALUES (?,?,?,?,?) RETURNING seq',
+    'INSERT INTO sync_log(entity, entity_id, op, payload, at, address, owner) VALUES (?,?,?,?,?,?,?) RETURNING seq',
     entity,
     entityId,
     op,
     payload ? JSON.stringify(payload) : null,
     at,
+    meta?.address ? meta.address.toLowerCase() : null,
+    meta?.owner ? meta.owner.toLowerCase() : null,
   )
   return row?.seq ?? 0
 }
@@ -60,15 +70,18 @@ export async function recordSyncBatch(
   op: SyncOp = 'upsert',
   payload?: Record<string, unknown> | null,
   at = Date.now(),
+  meta?: SyncScopeMeta,
 ): Promise<number> {
   if (!ids.length) return 0
   const rows = await db.all<{ seq: number }>(
-    `INSERT INTO sync_log(entity, entity_id, op, payload, at)
-     SELECT ?, value, ?, ?, ? FROM json_each(?) ORDER BY key RETURNING seq`,
+    `INSERT INTO sync_log(entity, entity_id, op, payload, at, address, owner)
+     SELECT ?, value, ?, ?, ?, ?, ? FROM json_each(?) ORDER BY key RETURNING seq`,
     entity,
     op,
     payload ? JSON.stringify(payload) : null,
     at,
+    meta?.address ? meta.address.toLowerCase() : null,
+    meta?.owner ? meta.owner.toLowerCase() : null,
     JSON.stringify(ids),
   )
   return rows.reduce((last, r) => Math.max(last, r.seq), 0)
@@ -91,6 +104,7 @@ export async function syncDelta(
   db: Store,
   cursor: number,
   limit = 500,
+  filter?: { scope: AccessScope; owner?: string },
 ): Promise<SyncDelta> {
   const capped = Math.max(1, Math.min(1000, Math.floor(limit)))
   const [meta] = await db.all<{ pruned_through: number }>(
@@ -107,6 +121,28 @@ export async function syncDelta(
       changes: [],
     }
   }
+  const where = ['seq > ?']
+  const args: (string | number)[] = [cursor]
+  if (filter && !filter.scope.unrestricted) {
+    const addrClause = addressSql(filter.scope, 'address')
+    const owner = filter.owner?.toLowerCase() ?? ''
+    if (addrClause) {
+      // Drafts belong to their owner; mailbox entities must match allowed addresses;
+      // workspace-level domain/blocked events with NULL address & NULL owner remain visible
+      // only if they aren't message/assignment/label/muted/draft events.
+      where.push(
+        `((entity = 'draft' AND lower(coalesce(owner,'')) = ?)
+          OR (entity <> 'draft' AND address IS NOT NULL AND ${addrClause.sql})
+          OR (entity IN ('domain','blocked') AND address IS NULL AND owner IS NULL))`,
+      )
+      args.push(owner, ...addrClause.args)
+    } else if (owner) {
+      where.push(
+        `(entity <> 'draft' OR lower(coalesce(owner,'')) = ?)`,
+      )
+      args.push(owner)
+    }
+  }
   const rows = await db.all<{
     seq: number
     entity: SyncEntity
@@ -115,13 +151,13 @@ export async function syncDelta(
     payload: string | null
     at: number
   }>(
-    'SELECT seq, entity, entity_id, op, payload, at FROM sync_log WHERE seq > ? ORDER BY seq ASC LIMIT ?',
-    cursor,
+    `SELECT seq, entity, entity_id, op, payload, at FROM sync_log WHERE ${where.join(' AND ')} ORDER BY seq ASC LIMIT ?`,
+    ...args,
     capped + 1,
   )
   const hasMore = rows.length > capped
   const page = hasMore ? rows.slice(0, capped) : rows
-  const nextCursor = page.length ? page[page.length - 1].seq : cursor
+  const nextCursor = hasMore ? page[page.length - 1].seq : latest
   return {
     cursor: nextCursor,
     latestSeq: latest,

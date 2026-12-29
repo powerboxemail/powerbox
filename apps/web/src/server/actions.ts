@@ -1,6 +1,14 @@
 import type { Store } from '@powerbox/storage'
-import { Problem } from './access'
+import edition from '#edition'
+import { Problem, type Settings } from './access'
+import {
+  addressSql,
+  assertWriteAddress,
+  canUserAccessAddress,
+  type AccessScope,
+} from './access-scope'
 import { allHtmlCacheKeys, type SentContent } from './content'
+import { currentMember } from './member'
 import { scopeFilter } from './search'
 import { recordSync, recordSyncBatch, syncHousekeeping } from './sync'
 
@@ -131,7 +139,12 @@ const snapshot = (r: Row): MessageState => ({
 type Change = Partial<Omit<MessageState, 'id'>> & { woke_at?: number | null }
 
 /** Applies one change to many messages. Outbox mail never moves. */
-async function update(db: Store, ids: string[], change: Change) {
+async function update(
+  db: Store,
+  ids: string[],
+  change: Change,
+  addressById?: Map<string, string>,
+) {
   const fields = Object.entries(change)
   if (!ids.length || !fields.length) return 0
   let changed = 0
@@ -145,7 +158,30 @@ async function update(db: Store, ids: string[], change: Change) {
         ...part,
       ),
     )
-  if (changed) await recordSyncBatch(db, 'message', ids, 'upsert', change)
+  if (changed) {
+    if (addressById?.size) {
+      const byAddress = new Map<string, string[]>()
+      for (const id of ids) {
+        const addr = addressById.get(id) ?? ''
+        const list = byAddress.get(addr) ?? []
+        list.push(id)
+        byAddress.set(addr, list)
+      }
+      for (const [addr, list] of byAddress) {
+        await recordSyncBatch(
+          db,
+          'message',
+          list,
+          'upsert',
+          change,
+          Date.now(),
+          addr ? { address: addr } : undefined,
+        )
+      }
+    } else {
+      await recordSyncBatch(db, 'message', ids, 'upsert', change)
+    }
+  }
   return changed
 }
 
@@ -157,7 +193,9 @@ async function move(
   extra: (r: Row) => Change = () => ({}),
 ) {
   const groups = new Map<string, { change: Change; ids: string[] }>()
+  const addressById = new Map<string, string>()
   for (const r of rows) {
+    addressById.set(r.id, r.address.toLowerCase())
     const change = { folder, ...extra(r) }
     const key = JSON.stringify(change)
     const group = groups.get(key) ?? { change, ids: [] }
@@ -166,7 +204,7 @@ async function move(
   }
   let changed = 0
   for (const { change, ids } of groups.values())
-    changed += await update(db, ids, change)
+    changed += await update(db, ids, change, addressById)
   return changed
 }
 
@@ -193,8 +231,12 @@ export function blockPattern(value: string) {
   return pattern
 }
 
-/** Whether mail from `sender` is blocked, by address or by domain. */
-export async function isBlocked(db: Store, sender: string) {
+/** Whether mail from `sender` is blocked, workspace-wide or for `recipientAddress`. */
+export async function isBlocked(
+  db: Store,
+  sender: string,
+  recipientAddress?: string,
+) {
   const address = sender.trim().toLowerCase()
   const domain = address.split('@')[1]
   if (!domain) return false
@@ -203,11 +245,25 @@ export async function isBlocked(db: Store, sender: string) {
     address,
     '@' + domain,
   )
-  return !!row
+  if (row) return true
+  if (recipientAddress) {
+    const [scoped] = await db.all(
+      'SELECT 1 FROM address_blocked_senders WHERE lower(address)=lower(?) AND pattern IN (?,?) LIMIT 1',
+      recipientAddress,
+      address,
+      '@' + domain,
+    )
+    if (scoped) return true
+  }
+  return false
 }
 
 /** Which of `senders` (lowercase addresses) are blocked, in one query. */
-export async function blockedAmong(db: Store, senders: string[]) {
+export async function blockedAmong(
+  db: Store,
+  senders: string[],
+  recipientAddress?: string,
+) {
   const patterns = [
     ...new Set(
       senders.flatMap((s) => {
@@ -217,14 +273,23 @@ export async function blockedAmong(db: Store, senders: string[]) {
     ),
   ]
   if (!patterns.length) return new Set<string>()
-  const hits = new Set(
-    (
-      await db.all<{ pattern: string }>(
-        `SELECT lower(pattern) pattern FROM blocked_senders WHERE pattern IN (${marks(patterns)})`,
-        ...patterns,
-      )
-    ).map((r) => r.pattern),
-  )
+  const [globalHits, scopedHits] = await Promise.all([
+    db.all<{ pattern: string }>(
+      `SELECT lower(pattern) pattern FROM blocked_senders WHERE pattern IN (${marks(patterns)})`,
+      ...patterns,
+    ),
+    recipientAddress
+      ? db.all<{ pattern: string }>(
+          `SELECT lower(pattern) pattern FROM address_blocked_senders WHERE lower(address)=lower(?) AND pattern IN (${marks(patterns)})`,
+          recipientAddress,
+          ...patterns,
+        )
+      : Promise.resolve([]),
+  ])
+  const hits = new Set([
+    ...globalHits.map((r) => r.pattern),
+    ...scopedHits.map((r) => r.pattern),
+  ])
   return new Set(
     senders.filter((s) => {
       const domain = s.split('@')[1]
@@ -233,10 +298,22 @@ export async function blockedAmong(db: Store, senders: string[]) {
   )
 }
 
-export async function blockedSenders(db: Store) {
-  return db.all<{ pattern: string; created_at: number }>(
+export async function blockedSenders(db: Store, accessScope?: AccessScope) {
+  const global = await db.all<{ pattern: string; created_at: number }>(
     'SELECT pattern,created_at FROM blocked_senders ORDER BY pattern',
   )
+  if (!accessScope || accessScope.workspaceWide) return global
+  const clause = addressSql(accessScope, 'address')
+  const scoped = clause
+    ? await db.all<{ pattern: string; created_at: number }>(
+        `SELECT pattern, max(created_at) created_at FROM address_blocked_senders WHERE ${clause.sql} GROUP BY lower(pattern) ORDER BY pattern`,
+        ...clause.args,
+      )
+    : []
+  const merged = new Map<string, { pattern: string; created_at: number }>()
+  for (const r of global) merged.set(r.pattern.toLowerCase(), r)
+  for (const r of scoped) merged.set(r.pattern.toLowerCase(), r)
+  return [...merged.values()].sort((a, b) => a.pattern.localeCompare(b.pattern))
 }
 
 async function labelled(db: Store, ids: string[], label: string) {
@@ -251,7 +328,13 @@ async function labelled(db: Store, ids: string[], label: string) {
   return out
 }
 
-async function setLabel(db: Store, ids: string[], label: string, on: boolean) {
+async function setLabel(
+  db: Store,
+  ids: string[],
+  label: string,
+  on: boolean,
+  addressById?: Map<string, string>,
+) {
   let changed = 0
   const now = Date.now()
   for (const part of chunks(ids))
@@ -267,8 +350,30 @@ async function setLabel(db: Store, ids: string[], label: string, on: boolean) {
           label,
           ...part,
         )
-  if (changed)
-    await recordSyncBatch(db, 'label', ids, on ? 'upsert' : 'delete', { label })
+  if (changed) {
+    if (addressById?.size) {
+      const byAddress = new Map<string, string[]>()
+      for (const id of ids) {
+        const addr = addressById.get(id) ?? ''
+        const list = byAddress.get(addr) ?? []
+        list.push(id)
+        byAddress.set(addr, list)
+      }
+      for (const [addr, list] of byAddress) {
+        await recordSyncBatch(
+          db,
+          'label',
+          list,
+          on ? 'upsert' : 'delete',
+          { label },
+          now,
+          addr ? { address: addr } : undefined,
+        )
+      }
+    } else {
+      await recordSyncBatch(db, 'label', ids, on ? 'upsert' : 'delete', { label })
+    }
+  }
   return changed
 }
 
@@ -281,13 +386,22 @@ export async function act(
   input: ActInput,
   now = Date.now(),
   actorEmail = '',
+  accessScope?: AccessScope,
 ): Promise<ActResult> {
   const { action } = input
-  if (action === 'block' || action === 'unblock') return block(db, input, now)
-  if (action === 'set') return restoreStates(db, input.states ?? [])
+  if (action === 'block' || action === 'unblock')
+    return block(db, input, now, actorEmail, accessScope)
+  if (action === 'set') return restoreStates(db, input.states ?? [], accessScope)
   if (!input.threads?.length && !input.ids?.length)
     throw new Problem(400, 'Choose at least one conversation.')
   const rows = await rowsFor(db, input)
+  if (accessScope && !accessScope.unrestricted) {
+    for (const r of rows) assertWriteAddress(accessScope, r.address)
+  }
+  const addressById = new Map(rows.map((r) => [r.id, r.address.toLowerCase()]))
+  const addressByThread = new Map(
+    rows.map((r) => [r.thread_id, r.address.toLowerCase()]),
+  )
   const byThread = !!input.threads
   const states = (list: Row[]): ActInput[] =>
     list.length ? [{ action: 'set', states: list.map(snapshot) }] : []
@@ -298,7 +412,10 @@ export async function act(
   switch (action) {
     case 'read': {
       const target = rows.filter((r) => r.unread)
-      return done(await update(db, target.map((r) => r.id), { unread: 0 }), states(target))
+      return done(
+        await update(db, target.map((r) => r.id), { unread: 0 }, addressById),
+        states(target),
+      )
     }
     case 'unread': {
       // A conversation is unread when its newest message you received is.
@@ -315,17 +432,26 @@ export async function act(
         ]
       }
       target = target.filter((r) => !r.unread)
-      return done(await update(db, target.map((r) => r.id), { unread: 1 }), states(target))
+      return done(
+        await update(db, target.map((r) => r.id), { unread: 1 }, addressById),
+        states(target),
+      )
     }
     case 'star': {
       const target = (byThread ? newestPerThread(rows, (r) => r.folder !== 'outbox') : rows).filter(
         (r) => !r.starred,
       )
-      return done(await update(db, target.map((r) => r.id), { starred: 1 }), states(target))
+      return done(
+        await update(db, target.map((r) => r.id), { starred: 1 }, addressById),
+        states(target),
+      )
     }
     case 'unstar': {
       const target = rows.filter((r) => r.starred)
-      return done(await update(db, target.map((r) => r.id), { starred: 0 }), states(target))
+      return done(
+        await update(db, target.map((r) => r.id), { starred: 0 }, addressById),
+        states(target),
+      )
     }
     case 'archive': {
       const target = rows.filter((r) => r.folder === 'inbox' || r.folder === 'snoozed')
@@ -446,13 +572,25 @@ export async function act(
             ...part,
           )
       const changed = threads.length
-      if (changed)
-        await recordSyncBatch(
-          db,
-          'muted',
-          threads,
-          action === 'mute' ? 'upsert' : 'delete',
-        )
+      if (changed) {
+        const byAddr = new Map<string, string[]>()
+        for (const t of threads) {
+          const addr = addressByThread.get(t) ?? ''
+          const list = byAddr.get(addr) ?? []
+          list.push(t)
+          byAddr.set(addr, list)
+        }
+        for (const [addr, list] of byAddr)
+          await recordSyncBatch(
+            db,
+            'muted',
+            list,
+            action === 'mute' ? 'upsert' : 'delete',
+            null,
+            now,
+            addr ? { address: addr } : undefined,
+          )
+      }
       if (action === 'unmute')
         return done(changed, threads.length ? [{ action: 'mute', threads }] : [])
       // Muting also takes the conversation out of the inbox.
@@ -483,8 +621,25 @@ export async function act(
             `DELETE FROM thread_assignments WHERE thread_id IN (${marks(part)})`,
             ...part,
           )
-        if (changed)
-          await recordSyncBatch(db, 'assignment', assigned, 'delete', null, now)
+        if (changed) {
+          const byAddr = new Map<string, string[]>()
+          for (const t of assigned) {
+            const addr = addressByThread.get(t) ?? ''
+            const list = byAddr.get(addr) ?? []
+            list.push(t)
+            byAddr.set(addr, list)
+          }
+          for (const [addr, list] of byAddr)
+            await recordSyncBatch(
+              db,
+              'assignment',
+              list,
+              'delete',
+              null,
+              now,
+              addr ? { address: addr } : undefined,
+            )
+        }
         const byPrior = new Map<string, string[]>()
         for (const t of assigned) {
           const prev = prior.get(t)!
@@ -503,6 +658,25 @@ export async function act(
       const assignee = (input.assignee ?? '').trim().toLowerCase()
       if (!EMAIL.test(assignee) || assignee.length > 254)
         throw new Problem(400, 'Choose a valid teammate email to assign.')
+      // In team workspaces, only workspace members who have access to this mailbox can be assigned.
+      if (edition.member) {
+        const member = await currentMember(assignee, env as Settings)
+        if (!member)
+          throw new Problem(400, `${assignee} is not a member of this workspace.`)
+        const targetAddresses = [
+          ...new Set(threads.map((t) => addressByThread.get(t)).filter((a): a is string => !!a)),
+        ]
+        for (const addr of targetAddresses) {
+          const allowed = await canUserAccessAddress(db, assignee, addr, {
+            isAdmin: member.admin,
+          })
+          if (!allowed)
+            throw new Problem(
+              403,
+              `${assignee} does not have access to ${addr}.`,
+            )
+        }
+      }
       const updated = threads.filter(
         (t) => prior.get(t)?.toLowerCase() !== assignee,
       )
@@ -517,8 +691,25 @@ export async function act(
           now,
           JSON.stringify(updated),
         )
-      if (changed)
-        await recordSyncBatch(db, 'assignment', updated, 'upsert', { assignee }, now)
+      if (changed) {
+        const byAddr = new Map<string, string[]>()
+        for (const t of updated) {
+          const addr = addressByThread.get(t) ?? ''
+          const list = byAddr.get(addr) ?? []
+          list.push(t)
+          byAddr.set(addr, list)
+        }
+        for (const [addr, list] of byAddr)
+          await recordSyncBatch(
+            db,
+            'assignment',
+            list,
+            'upsert',
+            { assignee },
+            now,
+            addr ? { address: addr } : undefined,
+          )
+      }
       const previouslyUnassigned = updated.filter((t) => !prior.has(t))
       const byPrior = new Map<string, string[]>()
       for (const t of updated) {
@@ -547,7 +738,13 @@ export async function act(
       const ids = rows.filter((r) => r.folder !== 'outbox').map((r) => r.id)
       const had = await labelled(db, ids, label)
       const target = ids.filter((id) => had.has(id) !== (action === 'label'))
-      const changed = await setLabel(db, target, label, action === 'label')
+      const changed = await setLabel(
+        db,
+        target,
+        label,
+        action === 'label',
+        addressById,
+      )
       return done(
         changed,
         target.length
@@ -559,7 +756,26 @@ export async function act(
   throw new Problem(400, 'Unknown action.')
 }
 
-async function restoreStates(db: Store, list: MessageState[]): Promise<ActResult> {
+async function restoreStates(
+  db: Store,
+  list: MessageState[],
+  accessScope?: AccessScope,
+): Promise<ActResult> {
+  const targetIds = [...new Set(list.map((s) => s.id))]
+  const addressById = new Map<string, string>()
+  if (targetIds.length) {
+    for (const part of chunks(targetIds)) {
+      const rows = await db.all<{ id: string; address: string }>(
+        `SELECT id, address FROM messages WHERE id IN (${marks(part)})`,
+        ...part,
+      )
+      for (const r of rows) {
+        if (accessScope && !accessScope.unrestricted)
+          assertWriteAddress(accessScope, r.address)
+        addressById.set(r.id, r.address.toLowerCase())
+      }
+    }
+  }
   const groups = new Map<string, { change: Change; ids: string[] }>()
   for (const s of list) {
     if (!(SETTABLE as readonly string[]).includes(s.folder))
@@ -581,14 +797,43 @@ async function restoreStates(db: Store, list: MessageState[]): Promise<ActResult
     groups.set(key, group)
   }
   let changed = 0
-  for (const { change, ids } of groups.values()) changed += await update(db, ids, change)
+  for (const { change, ids } of groups.values())
+    changed += await update(db, ids, change, addressById)
   return { changed, undo: [] }
 }
 
-async function block(db: Store, input: ActInput, now: number): Promise<ActResult> {
+async function block(
+  db: Store,
+  input: ActInput,
+  now: number,
+  actorEmail = '',
+  accessScope?: AccessScope,
+): Promise<ActResult> {
   const pattern = blockPattern(input.pattern ?? '')
   const domain = pattern.startsWith('@') ? pattern.slice(1) : pattern.split('@')[1]
+  const scoped = !!accessScope && !accessScope.workspaceWide
+  const targetAddresses = scoped ? [...accessScope.write] : []
+  if (scoped && !targetAddresses.length)
+    throw new Problem(403, 'You do not have permission to block senders.')
+
   if (input.action === 'unblock') {
+    if (scoped) {
+      let changed = 0
+      for (const addr of targetAddresses) {
+        const removed = await db.run(
+          'DELETE FROM address_blocked_senders WHERE lower(address)=? AND pattern=?',
+          addr,
+          pattern,
+        )
+        if (removed) {
+          changed += removed
+          await recordSync(db, 'blocked', pattern, 'delete', null, now, {
+            address: addr,
+          })
+        }
+      }
+      return { changed, undo: changed ? [{ action: 'block', pattern }] : [] }
+    }
     const changed = await db.run('DELETE FROM blocked_senders WHERE pattern=?', pattern)
     if (changed) await recordSync(db, 'blocked', pattern, 'delete')
     return { changed, undo: changed ? [{ action: 'block', pattern }] : [] }
@@ -599,18 +844,44 @@ async function block(db: Store, input: ActInput, now: number): Promise<ActResult
     pattern,
   )
   if (own) throw new Problem(400, 'You can’t block your own addresses or domains.')
-  const added = await db.run(
-    'INSERT INTO blocked_senders(pattern,created_at) VALUES (?,?) ON CONFLICT(pattern) DO NOTHING',
-    pattern,
-    now,
-  )
-  if (added) await recordSync(db, 'blocked', pattern, 'upsert')
+  let added = 0
+  if (scoped) {
+    for (const addr of targetAddresses) {
+      const ins = await db.run(
+        'INSERT INTO address_blocked_senders(address,pattern,created_by,created_at) VALUES (?,?,?,?) ON CONFLICT(address,pattern) DO NOTHING',
+        addr,
+        pattern,
+        actorEmail,
+        now,
+      )
+      if (ins) {
+        added += ins
+        await recordSync(db, 'blocked', pattern, 'upsert', null, now, {
+          address: addr,
+        })
+      }
+    }
+  } else {
+    added = await db.run(
+      'INSERT INTO blocked_senders(pattern,created_at) VALUES (?,?) ON CONFLICT(pattern) DO NOTHING',
+      pattern,
+      now,
+    )
+    if (added) await recordSync(db, 'blocked', pattern, 'upsert')
+  }
   const undo: ActInput[] = added ? [{ action: 'unblock', pattern }] : []
   if (!input.existing) return { changed: added, undo }
+  const addrClause = scoped
+    ? {
+        sql: 'AND lower(address) IN (SELECT value FROM json_each(?))',
+        args: [JSON.stringify(targetAddresses)],
+      }
+    : { sql: '', args: [] as string[] }
   const rows = await db.all<Row>(
-    `SELECT ${ROW_COLUMNS} FROM messages WHERE raw_key IS NOT NULL AND folder NOT IN ('trash','outbox') AND ${
+    `SELECT ${ROW_COLUMNS} FROM messages WHERE raw_key IS NOT NULL AND folder NOT IN ('trash','outbox') ${addrClause.sql} AND ${
       pattern.startsWith('@') ? "lower(sender) LIKE '%' || ?" : 'lower(sender)=?'
     } LIMIT 2000`,
+    ...addrClause.args,
     pattern,
   )
   const moved = await move(db, rows, 'trash', (r) => ({
@@ -631,7 +902,7 @@ async function block(db: Store, input: ActInput, now: number): Promise<ActResult
 export async function purgeMessages(
   env: Env,
   db: Store,
-  rows: { id: string; raw_key: string | null; content_key: string | null }[],
+  rows: { id: string; address?: string; raw_key: string | null; content_key: string | null }[],
 ) {
   if (!rows.length) return 0
   const keys: string[] = []
@@ -654,13 +925,25 @@ export async function purgeMessages(
       part.length,
       await db.run(`DELETE FROM messages WHERE id IN (${marks(part)})`, ...part),
     )
-  if (deleted)
-    await recordSyncBatch(
-      db,
-      'message',
-      rows.map((r) => r.id),
-      'delete',
-    )
+  if (deleted) {
+    const byAddr = new Map<string, string[]>()
+    for (const r of rows) {
+      const addr = r.address?.toLowerCase() ?? ''
+      const list = byAddr.get(addr) ?? []
+      list.push(r.id)
+      byAddr.set(addr, list)
+    }
+    for (const [addr, ids] of byAddr)
+      await recordSyncBatch(
+        db,
+        'message',
+        ids,
+        'delete',
+        null,
+        Date.now(),
+        addr ? { address: addr } : undefined,
+      )
+  }
   return deleted
 }
 
@@ -730,12 +1013,32 @@ export async function assigneeOf(db: Store, thread: string): Promise<string | nu
 }
 
 /** Empty Trash now: deletes what's in it for good, in batches. With a scope, only those inboxes' mail. */
-export async function emptyTrash(env: Env, db: Store, scope?: string) {
+export async function emptyTrash(
+  env: Env,
+  db: Store,
+  scope?: string,
+  accessScope?: AccessScope,
+) {
   const only = scopeFilter(scope)
+  const allowed =
+    accessScope && !accessScope.unrestricted
+      ? accessScope.write.size
+        ? {
+            sql: 'lower(m.address) IN (SELECT value FROM json_each(?))',
+            args: [JSON.stringify([...accessScope.write])],
+          }
+        : { sql: '1=0', args: [] as string[] }
+      : null
   let deleted = 0
   for (let round = 0; round < 20; round++) {
-    const rows = await db.all<{ id: string; raw_key: string | null; content_key: string | null }>(
-      `SELECT m.id,m.raw_key,m.content_key FROM messages m WHERE m.folder='trash' ${only ? 'AND ' + only.sql : ''} LIMIT 250`,
+    const rows = await db.all<{
+      id: string
+      address: string
+      raw_key: string | null
+      content_key: string | null
+    }>(
+      `SELECT m.id,m.address,m.raw_key,m.content_key FROM messages m WHERE m.folder='trash' ${allowed ? 'AND ' + allowed.sql : ''} ${only ? 'AND ' + only.sql : ''} LIMIT 250`,
+      ...(allowed?.args ?? []),
       ...(only?.args ?? []),
     )
     if (!rows.length) break

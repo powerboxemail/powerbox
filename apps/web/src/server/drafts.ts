@@ -2,6 +2,13 @@ import type { Store } from '@powerbox/storage'
 import { MAX_ATTACHMENTS, MAX_RECIPIENTS } from '@powerbox/relay-protocol'
 import edition from '#edition'
 import { Problem, type Settings } from './access'
+import {
+  assertReadAddress,
+  assertSendAddress,
+  assertWriteAddress,
+  canWriteAddress,
+  type AccessScope,
+} from './access-scope'
 import type { Account } from './accounts'
 import {
   assertApiKeyAddress,
@@ -169,9 +176,13 @@ export async function saveDraft(
   owner: string,
   content: DraftContent,
   version: number | null,
+  accessScope?: AccessScope,
 ) {
   if (content.html.length > MAX_HTML)
     throw new Problem(413, 'This message is too long to save.')
+  if (accessScope && !accessScope.unrestricted && content.from.trim()) {
+    assertWriteAddress(accessScope, content.from)
+  }
   const json = JSON.stringify({ ...content, id: undefined })
   const now = Date.now()
   if (version === null) {
@@ -184,7 +195,10 @@ export async function saveDraft(
     )
     if (!created)
       throw new Problem(409, 'This draft was changed in another window.')
-    await recordSync(db, 'draft', content.id, 'upsert', { version: 1 })
+    await recordSync(db, 'draft', content.id, 'upsert', { version: 1 }, now, {
+      address: content.from || null,
+      owner,
+    })
     return { version: 1, updatedAt: now }
   }
   const changed = await db.run(
@@ -210,7 +224,15 @@ export async function saveDraft(
         : 'This draft no longer exists.',
     )
   }
-  await recordSync(db, 'draft', content.id, 'upsert', { version: version + 1 })
+  await recordSync(
+    db,
+    'draft',
+    content.id,
+    'upsert',
+    { version: version + 1 },
+    now,
+    { address: content.from || null, owner },
+  )
   return { version: version + 1, updatedAt: now }
 }
 
@@ -237,7 +259,8 @@ export async function deleteDraft(
     id,
     owner,
   )
-  if (deleted) await recordSync(db, 'draft', id, 'delete')
+  if (deleted)
+    await recordSync(db, 'draft', id, 'delete', null, Date.now(), { owner })
 }
 
 const signatureBlock = (html: string | null) =>
@@ -351,15 +374,17 @@ export async function newDraft(
     mode?: DraftMode
     /** The writer's IANA time zone, for the quote's date. */
     timeZone?: string
+    /** Enforced mailbox access scope, when present. */
+    accessScope?: AccessScope
   },
 ) {
-  const { parent } = input
+  const { parent, accessScope } = input
   // Someone is waiting to write, so nothing here waits its turn needlessly.
   const [all, original, details] = await Promise.all([
     db.all<{ address: string; signature: string | null; active: number }>(
       'SELECT address,signature,active FROM addresses ORDER BY address',
     ),
-    parent ? messageRow(db, parent) : null,
+    parent ? messageRow(db, parent, owner) : null,
     parent
       ? db.all<{
           address: string
@@ -376,9 +401,24 @@ export async function newDraft(
         )
       : [],
   ])
-  const addresses = all.filter((a) => a.active)
+  const addresses = all.filter(
+    (a) =>
+      a.active &&
+      (!accessScope ||
+        accessScope.unrestricted ||
+        canWriteAddress(accessScope, a.address)),
+  )
+  if (accessScope && !accessScope.unrestricted && input.from?.trim()) {
+    assertWriteAddress(accessScope, input.from)
+  }
+  const primaryFrom = accessScope?.primary
+    ? addresses.find((a) => a.address.toLowerCase() === accessScope.primary)
+        ?.address
+    : undefined
   let from =
-    addresses.find((a) => a.address === input.from)?.address ??
+    addresses.find((a) => a.address.toLowerCase() === input.from?.toLowerCase())
+      ?.address ??
+    primaryFrom ??
     addresses[0]?.address ??
     ''
   let to = input.to ?? ''
@@ -393,11 +433,26 @@ export async function newDraft(
     const row = original
     const meta = details[0]
     if (!meta) throw new Problem(404, 'Message unavailable.')
+    if (accessScope && !accessScope.unrestricted) {
+      assertReadAddress(accessScope, meta.address)
+      if (mode !== 'forward') assertWriteAddress(accessScope, meta.address)
+    }
     if (row.folder === 'outbox')
       throw new Problem(409, 'This message is still in the Outbox.')
     const outgoing = !row.raw_key
-    from = meta.address
-    const mine = new Set(all.map((a) => a.address.toLowerCase()))
+    from =
+      mode === 'forward' &&
+      accessScope &&
+      !accessScope.unrestricted &&
+      !canWriteAddress(accessScope, meta.address)
+        ? from
+        : meta.address
+    // In team workspaces, Reply All only omits the replying mailbox so CC'd teammates
+    // on the same domain stay included. In self-hosted single-owner mode, all workspace
+    // addresses belong to the same owner.
+    const mine = edition.member
+      ? new Set([meta.address.toLowerCase()])
+      : new Set(all.map((a) => a.address.toLowerCase()))
     const forward = mode === 'forward'
     const [people, quoted] = await Promise.all([
       participantsOf(env, row, meta),
@@ -851,11 +906,34 @@ export async function sendStoredDraft(
     account?: Account
     apiKey?: ApiKeyRecord
     scheduled?: boolean
+    accessScope?: AccessScope
   },
 ) {
   if (context?.actor && !context.actor.send)
     throw new Problem(403, 'You do not have permission to send mail.')
   const draft = await getDraft(db, owner, id)
+  const actorForScope: Actor = context?.actor ?? {
+    email: owner,
+    admin: false,
+    send: true,
+  }
+  if (context?.accessScope && !context.accessScope.unrestricted) {
+    assertSendAddress(context.accessScope, actorForScope, draft.from)
+    if (draft.parent) {
+      const [p] = await db.all<{ address: string }>(
+        'SELECT address FROM messages WHERE id=?',
+        draft.parent,
+      )
+      if (p) assertReadAddress(context.accessScope, p.address, 403)
+    }
+    if (draft.forward) {
+      const [f] = await db.all<{ address: string }>(
+        'SELECT address FROM messages WHERE id=?',
+        draft.forward,
+      )
+      if (f) assertReadAddress(context.accessScope, f.address, 403)
+    }
+  }
   const { to, cc, bcc, html, text, inline, images } = await composeDraft(
     db,
     draft,
@@ -975,7 +1053,7 @@ export async function sendStoredDraft(
   const cleanup = () =>
     env.MAIL.delete([contentKey, ...stored.map((s) => s.key)]).catch(() => {})
   try {
-    await sendDraft(db, resolvedTransport, input)
+    await sendDraft(db, resolvedTransport, input, { env: settings })
   } catch (error) {
     // Definitely not sent: drop the stored copy and keep the draft as it was.
     if (error instanceof SendFailed && error.sent === false) {
@@ -1005,6 +1083,7 @@ export async function resolveOutbox(
   owner: string,
   id: string,
   action: 'sent' | 'draft',
+  accessScope?: AccessScope,
 ) {
   const [row] = await db.all<{
     address: string
@@ -1020,12 +1099,22 @@ export async function resolveOutbox(
   )
   if (!row)
     throw new Problem(404, 'This Outbox message is gone or still sending.')
+  if (accessScope && !accessScope.unrestricted)
+    assertWriteAddress(accessScope, row.address)
   if (action === 'sent') {
     await db.run(
       "UPDATE messages SET folder='sent', delivery='confirmed' WHERE id=?",
       id,
     )
-    await recordSync(db, 'message', id, 'upsert', { folder: 'sent' })
+    await recordSync(
+      db,
+      'message',
+      id,
+      'upsert',
+      { folder: 'sent' },
+      Date.now(),
+      { address: row.address },
+    )
     return null
   }
   const copy = row.content_key

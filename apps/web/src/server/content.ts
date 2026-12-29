@@ -45,6 +45,7 @@ type Content = { html: string | null; text: string; parts: Part[] }
 
 export type MessageRow = {
   id: string
+  address: string
   folder: string
   sender: string
   body: string
@@ -62,13 +63,22 @@ const b64url = (bytes: Uint8Array) =>
     .replace(/=+$/, '')
 const bareCid = (cid: string) => cid.trim().replace(/^<|>$/g, '').toLowerCase()
 
-export async function messageRow(db: Store, id: string) {
-  const [row] = await db.all<MessageRow>(
-    `SELECT id,folder,sender,body,raw_key,content_key,
-      EXISTS(SELECT 1 FROM trusted_senders t WHERE t.sender=messages.sender) trusted
-    FROM messages WHERE id=?`,
-    id,
-  )
+export async function messageRow(db: Store, id: string, userEmail?: string) {
+  const [row] = userEmail
+    ? await db.all<MessageRow>(
+        `SELECT id,address,folder,sender,body,raw_key,content_key,
+          (EXISTS(SELECT 1 FROM member_trusted_senders mt WHERE lower(mt.user_email)=lower(?) AND lower(mt.sender)=lower(messages.sender))
+            OR EXISTS(SELECT 1 FROM trusted_senders t WHERE t.sender=messages.sender)) trusted
+        FROM messages WHERE id=?`,
+        userEmail,
+        id,
+      )
+    : await db.all<MessageRow>(
+        `SELECT id,address,folder,sender,body,raw_key,content_key,
+          EXISTS(SELECT 1 FROM trusted_senders t WHERE t.sender=messages.sender) trusted
+        FROM messages WHERE id=?`,
+        id,
+      )
   if (!row) throw new Problem(404, 'Message unavailable.')
   return row
 }
@@ -448,7 +458,28 @@ export async function previewAttachment(
   )
 }
 
-export async function setTrusted(db: Store, sender: string, trusted: boolean) {
+export async function setTrusted(
+  db: Store,
+  sender: string,
+  trusted: boolean,
+  userEmail?: string,
+) {
+  if (userEmail) {
+    if (trusted)
+      await db.run(
+        'INSERT INTO member_trusted_senders(user_email,sender,created_at) VALUES (?,?,?) ON CONFLICT(user_email,sender) DO NOTHING',
+        userEmail.toLowerCase(),
+        sender.toLowerCase(),
+        Date.now(),
+      )
+    else
+      await db.run(
+        'DELETE FROM member_trusted_senders WHERE lower(user_email)=lower(?) AND lower(sender)=lower(?)',
+        userEmail,
+        sender,
+      )
+    return
+  }
   if (trusted)
     await db.run(
       'INSERT INTO trusted_senders(sender,created_at) VALUES (?,?) ON CONFLICT(sender) DO NOTHING',

@@ -49,6 +49,7 @@ export function shortPerson(email: string, name?: string) {
 export function AssigneeMenu({
   assignee,
   myEmail,
+  address,
   teammates: provided,
   disabled,
   onAssign,
@@ -56,6 +57,7 @@ export function AssigneeMenu({
 }: {
   assignee: string | null | undefined
   myEmail: string
+  address?: string
   teammates?: readonly Teammate[]
   disabled?: boolean
   onAssign: (email: string) => void | Promise<void>
@@ -70,13 +72,33 @@ export function AssigneeMenu({
       return
     }
     let live = true
-    void loadTeammates(myEmail).then((list) => {
-      if (live) setLoaded(list)
+    void Promise.all([
+      loadTeammates(myEmail),
+      address
+        ? api<{ members?: { userEmail: string }[] }>(
+            'address/members?address=' + encodeURIComponent(address),
+          )
+            .then((r) => r.members ?? null)
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]).then(([list, addrMembers]) => {
+      if (!live) return
+      if (addrMembers && addrMembers.length > 0) {
+        const allowed = new Set(
+          addrMembers.map((m) => m.userEmail.toLowerCase()),
+        )
+        const filtered = list.filter(
+          (m) => m.role === 'admin' || allowed.has(m.email.toLowerCase()),
+        )
+        setLoaded(filtered.length ? filtered : list)
+      } else {
+        setLoaded(list)
+      }
     })
     return () => {
       live = false
     }
-  }, [myEmail, provided])
+  }, [myEmail, address, provided])
 
   const roster = provided ?? loaded
   const normalizedAssignee = assignee?.trim().toLowerCase() || null

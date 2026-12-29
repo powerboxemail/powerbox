@@ -1,5 +1,13 @@
 import type { Store } from '@powerbox/storage'
 import { Problem, type Settings } from './access'
+import {
+  addressSql,
+  assertReadAddress,
+  assertSendAddress,
+  assertWriteAddress,
+  canReadAddress,
+  type AccessScope,
+} from './access-scope'
 import { accountForAddress, transportFor } from './accounts'
 import { act } from './actions'
 import {
@@ -177,11 +185,18 @@ function escapeHtml(text: string): string {
 
 function addressScopeClause(
   key: ApiKeyRecord | undefined,
+  accessScope: AccessScope | undefined,
   requested?: string,
 ): { sql: string; params: string[] } {
   if (requested) {
     assertApiKeyAddress(key, requested)
+    if (accessScope && !accessScope.unrestricted)
+      assertReadAddress(accessScope, requested, 403)
     return { sql: 'AND lower(address) = ?', params: [requested.trim().toLowerCase()] }
+  }
+  if (accessScope) {
+    const clause = addressSql(accessScope, 'address')
+    return clause ? { sql: `AND ${clause.sql}`, params: clause.args } : { sql: '', params: [] }
   }
   if (!key?.addresses?.length) return { sql: '', params: [] }
   const placeholders = key.addresses.map(() => '?').join(',')
@@ -202,6 +217,7 @@ export async function handleMcpRpc(
     db: Store
     actor: Actor
     apiKey?: ApiKeyRecord
+    accessScope?: AccessScope
     /** Adds to the audit log as whoever is calling. */
     log: (entry: AuditEntry) => Promise<void>
   },
@@ -277,14 +293,24 @@ export async function handleMcpRpc(
 async function executeMcpTool(
   name: string,
   args: Record<string, unknown>,
-  ctx: { env: Settings; db: Store; actor: Actor; apiKey?: ApiKeyRecord },
+  ctx: {
+    env: Settings
+    db: Store
+    actor: Actor
+    apiKey?: ApiKeyRecord
+    accessScope?: AccessScope
+  },
 ): Promise<Record<string, unknown>> {
-  const { env, db, actor, apiKey } = ctx
+  const { env, db, actor, apiKey, accessScope } = ctx
 
   if (name === 'list_unread') {
     assertApiKeyMode(apiKey, 'read')
     const limit = Math.max(1, Math.min(100, Number(args.limit ?? 20) || 20))
-    const scope = addressScopeClause(apiKey, args.address ? String(args.address) : undefined)
+    const scope = addressScopeClause(
+      apiKey,
+      accessScope,
+      args.address ? String(args.address) : undefined,
+    )
     const rows = await db.all<{
       id: string
       thread_id: string
@@ -310,7 +336,7 @@ async function executeMcpTool(
     if (!q) throw new Problem(400, 'query is required.')
     const limit = Math.max(1, Math.min(100, Number(args.limit ?? 20) || 20))
     const folder = args.folder ? String(args.folder) : undefined
-    const scope = addressScopeClause(apiKey)
+    const scope = addressScopeClause(apiKey, accessScope)
     const pattern = `%${q.toLowerCase()}%`
     const folderSql = folder && folder !== 'all' ? 'AND folder = ?' : ''
     const params: (string | number)[] = [pattern, pattern, pattern, ...scope.params]
@@ -353,7 +379,7 @@ async function executeMcpTool(
     assertApiKeyMode(apiKey, 'read')
     const threadId = String(args.threadId ?? '').trim()
     if (!threadId) throw new Problem(400, 'threadId is required.')
-    const scope = addressScopeClause(apiKey)
+    const scope = addressScopeClause(apiKey, accessScope)
     const rows = await db.all<{
       id: string
       thread_id: string
@@ -381,7 +407,11 @@ async function executeMcpTool(
   if (name === 'extract_verification_code') {
     assertApiKeyMode(apiKey, 'read')
     const senderFilter = args.senderContains ? String(args.senderContains).trim().toLowerCase() : ''
-    const scope = addressScopeClause(apiKey, args.address ? String(args.address) : undefined)
+    const scope = addressScopeClause(
+      apiKey,
+      accessScope,
+      args.address ? String(args.address) : undefined,
+    )
     const rows = await db.all<{
       id: string
       sender: string
@@ -420,6 +450,8 @@ async function executeMcpTool(
     const body = String(args.body ?? '')
     const parent = args.replyToMessageId ? String(args.replyToMessageId) : undefined
     assertApiKeyAddress(apiKey, from)
+    if (accessScope && !accessScope.unrestricted)
+      assertWriteAddress(accessScope, from)
     await assertApiKeyMessage(db, apiKey, parent)
     if (apiKey?.recipientAllowlist) assertApiKeyRecipients(apiKey, recipients(to))
     const draft = await newDraft(env, db, actor.email, {
@@ -428,6 +460,7 @@ async function executeMcpTool(
       subject,
       parent,
       mode: parent ? 'reply' : undefined,
+      accessScope,
     })
     await saveDraft(
       db,
@@ -443,6 +476,7 @@ async function executeMcpTool(
         parent,
       },
       draft.version,
+      accessScope,
     )
     return { draftId: draft.id, status: 'draft_saved' }
   }
@@ -460,6 +494,10 @@ async function executeMcpTool(
     }>('SELECT id, address, sender, subject FROM messages WHERE id=?', messageId)
     if (!orig) throw new Problem(404, 'Message not found.')
     assertApiKeyAddress(apiKey, orig.address)
+    if (accessScope && !accessScope.unrestricted) {
+      if (wantSend) assertSendAddress(accessScope, actor, orig.address)
+      else assertWriteAddress(accessScope, orig.address)
+    }
     assertApiKeyRecipients(apiKey, recipients(orig.sender))
     const subject = orig.subject.toLowerCase().startsWith('re:')
       ? orig.subject
@@ -470,6 +508,7 @@ async function executeMcpTool(
       subject,
       parent: orig.id,
       mode: 'reply',
+      accessScope,
     })
     await saveDraft(
       db,
@@ -485,6 +524,7 @@ async function executeMcpTool(
         parent: orig.id,
       },
       draft.version,
+      accessScope,
     )
     if (!wantSend) return { draftId: draft.id, status: 'draft_saved' }
     const release = await consumeApiKeySendQuota(db, apiKey)
@@ -494,6 +534,7 @@ async function executeMcpTool(
         actor,
         account: owner,
         apiKey,
+        accessScope,
       })
       await dispatchWebhookEvent(db, 'mail.sent', {
         address: orig.address,
@@ -516,15 +557,23 @@ async function executeMcpTool(
     const body = String(args.body ?? '')
     const html = args.html ? String(args.html) : escapeHtml(body)
     assertApiKeyAddress(apiKey, from)
+    if (accessScope && !accessScope.unrestricted)
+      assertSendAddress(accessScope, actor, from)
     assertApiKeyRecipients(apiKey, recipients(to))
     const at = args.sendAt === undefined ? null : sendTime(args.sendAt)
     if (at !== null) {
-      const draft = await newDraft(env, db, actor.email, { from, to, subject })
+      const draft = await newDraft(env, db, actor.email, {
+        from,
+        to,
+        subject,
+        accessScope,
+      })
       await saveDraft(
         db,
         actor.email,
         { id: draft.id, from, to, cc: '', bcc: '', subject, html },
         draft.version,
+        accessScope,
       )
       const scheduled = await scheduleDraft(
         env,
@@ -532,6 +581,8 @@ async function executeMcpTool(
         actor,
         { id: draft.id, at },
         apiKey,
+        Date.now(),
+        accessScope,
       )
       return {
         ok: true,
@@ -542,18 +593,25 @@ async function executeMcpTool(
     }
     const release = await consumeApiKeySendQuota(db, apiKey)
     try {
-      const draft = await newDraft(env, db, actor.email, { from, to, subject })
+      const draft = await newDraft(env, db, actor.email, {
+        from,
+        to,
+        subject,
+        accessScope,
+      })
       await saveDraft(
         db,
         actor.email,
         { id: draft.id, from, to, cc: '', bcc: '', subject, html },
         draft.version,
+        accessScope,
       )
       const owner = await accountForAddress(db, env, from)
       await sendStoredDraft(env, db, actor.email, draft.id, transportFor(env, owner), undefined, {
         actor,
         account: owner,
         apiKey,
+        accessScope,
       })
       await dispatchWebhookEvent(db, 'mail.sent', {
         address: from,
@@ -570,11 +628,18 @@ async function executeMcpTool(
 
   if (name === 'list_scheduled') {
     assertApiKeyMode(apiKey, 'read')
-    const scope = apiKey?.addresses?.length ? apiKey.addresses : null
     const items = await listScheduled(db, actor.email)
     return {
       items: items
-        .filter((d) => !scope || scope.includes(d.from.toLowerCase()))
+        .filter(
+          (d) =>
+            (!accessScope ||
+              accessScope.unrestricted ||
+              !d.from ||
+              canReadAddress(accessScope, d.from)) &&
+            (!apiKey?.addresses?.length ||
+              apiKey.addresses.includes(d.from.toLowerCase())),
+        )
         .map((d) => ({
           id: d.id,
           from: d.from,
@@ -592,9 +657,19 @@ async function executeMcpTool(
     const id = String(args.id ?? '').trim()
     const draft = await getDraft(db, actor.email, id)
     assertApiKeyAddress(apiKey, draft.from)
+    if (accessScope && !accessScope.unrestricted)
+      assertWriteAddress(accessScope, draft.from)
     const cancelled = await unschedule(db, actor.email, id)
     if (cancelled)
-      await recordSync(db, 'draft', id, 'upsert', { scheduledAt: null })
+      await recordSync(
+        db,
+        'draft',
+        id,
+        'upsert',
+        { scheduledAt: null },
+        Date.now(),
+        { address: draft.from || null, owner: actor.email },
+      )
     return { ok: true, cancelled, draftId: id }
   }
 
@@ -608,7 +683,7 @@ async function executeMcpTool(
       | 'unread'
       | 'label'
       | 'unlabel'
-    const scope = addressScopeClause(apiKey)
+    const scope = addressScopeClause(apiKey, accessScope)
     const [exists] = await db.all<{ id: string }>(
       `SELECT id FROM messages WHERE thread_id=? ${scope.sql} LIMIT 1`,
       threadId,
@@ -620,7 +695,11 @@ async function executeMcpTool(
       'SELECT DISTINCT address FROM messages WHERE thread_id=?',
       threadId,
     )
-    for (const m of mailboxes) assertApiKeyAddress(apiKey, m.address)
+    for (const m of mailboxes) {
+      assertApiKeyAddress(apiKey, m.address)
+      if (accessScope && !accessScope.unrestricted)
+        assertWriteAddress(accessScope, m.address)
+    }
     const res = await act(
       env,
       db,
@@ -631,6 +710,7 @@ async function executeMcpTool(
       },
       Date.now(),
       actor.email,
+      accessScope,
     )
     return { ok: true, ...res }
   }

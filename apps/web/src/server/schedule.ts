@@ -1,5 +1,10 @@
 import type { Store } from '@powerbox/storage'
 import { Problem, type Settings } from './access'
+import {
+  assertSendAddress,
+  resolveAccessScope,
+  type AccessScope,
+} from './access-scope'
 import { accountForAddress, transportFor } from './accounts'
 import {
   activeApiKey,
@@ -66,6 +71,7 @@ export async function scheduleDraft(
   input: { id: string; at: number; version?: number },
   apiKey?: ApiKeyRecord,
   now = Date.now(),
+  accessScope?: AccessScope,
 ) {
   if (!actor.send)
     throw new Problem(403, 'You do not have permission to send mail.')
@@ -80,6 +86,8 @@ export async function scheduleDraft(
       409,
       'This draft was changed in another window. Reload it to continue.',
     )
+  const scope = accessScope ?? (await resolveAccessScope(db, actor, apiKey))
+  if (!scope.unrestricted) assertSendAddress(scope, actor, draft.from)
   // Anything that would stop it from going out is said now, not at 8 am.
   await composeDraft(db, draft, apiKey)
   const [waiting] = await db.all<{ n: number }>(
@@ -106,7 +114,10 @@ export async function scheduleDraft(
     now,
   )
   if (!saved) throw new Problem(409, 'This message is being sent.')
-  await recordSync(db, 'draft', input.id, 'upsert', { scheduledAt: at })
+  await recordSync(db, 'draft', input.id, 'upsert', { scheduledAt: at }, now, {
+    address: draft.from || null,
+    owner: actor.email,
+  })
   await wakeAt(env, at)
   return { id: input.id, at, moved: !!draft.scheduled }
 }
@@ -196,12 +207,13 @@ async function sendOne(
         row.error ??
           'powerbox couldn’t send this on time. Choose a new time, or send it now.',
       )
-    const { actor, apiKey } = await senderOf(env, db, row)
+    const { actor, apiKey, member } = await senderOf(env, db, row)
     const draft = await getDraft(db, row.owner, row.draft_id).catch(() => null)
     if (!draft) {
       await db.run('DELETE FROM scheduled_sends WHERE draft_id=?', row.draft_id)
       return true
     }
+    const accessScope = await resolveAccessScope(db, member, apiKey)
     to = draft.to
     const from = draft.from.toLowerCase()
     const account = await accountForAddress(db, env, from)
@@ -214,7 +226,7 @@ async function sendOne(
         row.draft_id,
         transportFor(env, account),
         undefined,
-        { actor, account, apiKey, scheduled: true },
+        { actor, account, apiKey, scheduled: true, accessScope },
       )
     } catch (error) {
       await release()
@@ -259,9 +271,17 @@ async function sendOne(
         reason,
         row.draft_id,
       )
-      await recordSync(db, 'draft', row.draft_id, 'upsert', {
-        scheduleState: again ? 'scheduled' : 'failed',
-      })
+      await recordSync(
+        db,
+        'draft',
+        row.draft_id,
+        'upsert',
+        {
+          scheduleState: again ? 'scheduled' : 'failed',
+        },
+        now(),
+        { owner: row.owner },
+      )
     }
     if (!again)
       await recordAudit(db, source, {
@@ -303,9 +323,9 @@ async function senderOf(env: Settings, db: Store, row: Row) {
       403,
       `${row.owner} no longer has access to this workspace.`,
     )
-  if (!row.key_id) return { actor: member }
+  if (!row.key_id) return { actor: member, member }
   const apiKey = await activeApiKey(db, row.key_id)
   if (!apiKey)
     throw new Problem(403, 'The API key that scheduled this was revoked.')
-  return { actor: keyActor(apiKey, member), apiKey }
+  return { actor: keyActor(apiKey, member), apiKey, member }
 }

@@ -1,6 +1,7 @@
 import type { Store } from '@powerbox/storage'
 import { MAX_MESSAGE_BYTES } from '@powerbox/relay-protocol'
 import { Problem, type Settings } from './access'
+import { addressSql, assertReadAddress, type AccessScope } from './access-scope'
 import type { SentContent } from './content'
 import { checkStorage } from './limits'
 import { ingest, parse } from './mail'
@@ -233,10 +234,25 @@ export function splitMbox(input: Uint8Array): Uint8Array[] {
 export async function exportMbox(
   env: Env,
   db: Store,
-  filters: { folder?: string; address?: string; domain?: string } = {},
+  filters: {
+    folder?: string
+    address?: string
+    domain?: string
+    accessScope?: AccessScope
+  } = {},
 ): Promise<ReadableStream<Uint8Array>> {
   const where: string[] = ["folder <> 'outbox'"]
   const params: string[] = []
+  if (filters.accessScope && !filters.accessScope.unrestricted) {
+    if (filters.address) {
+      assertReadAddress(filters.accessScope, filters.address, 403)
+    }
+    const allowed = addressSql(filters.accessScope, 'address')
+    if (allowed) {
+      where.push(allowed.sql)
+      params.push(...allowed.args)
+    }
+  }
   if (filters.folder) {
     where.push('folder = ?')
     params.push(filters.folder)

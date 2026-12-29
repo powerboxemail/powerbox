@@ -174,7 +174,7 @@ export async function verifyApiKey(
   db: Store,
   rawToken: string,
   env: Settings,
-): Promise<{ actor: Actor; key: ApiKeyRecord }> {
+): Promise<{ actor: Actor; key: ApiKeyRecord; member: Actor }> {
   const keyHash = await sha256Hex(rawToken)
   const [row] = await db.all<ApiKeyRow>(
     'SELECT * FROM api_keys WHERE key_hash=? AND revoked_at IS NULL',
@@ -190,7 +190,7 @@ export async function verifyApiKey(
   const now = Date.now()
   await db.run('UPDATE api_keys SET last_used_at=? WHERE id=?', now, row.id)
   const key = mapRow({ ...row, last_used_at: now })
-  return { actor: keyActor(key, member), key }
+  return { actor: keyActor(key, member), key, member }
 }
 
 export function assertApiKeyMode(

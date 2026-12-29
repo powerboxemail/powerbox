@@ -4,7 +4,10 @@
  * and automatically prunes expired 404/410 push endpoints.
  */
 import type { Store } from '@powerbox/storage'
+import edition from '#edition'
 import type { Settings } from './access'
+import { getWorkspaceSettings, memberEmailsForAddress } from './access-scope'
+import { currentMember } from './member'
 
 const enc = new TextEncoder()
 
@@ -95,23 +98,53 @@ export async function signVapidJwt(
   return `${unsigned}.${toBase64Url(sig)}`
 }
 
-/** Sends VAPID Web Push wake-up requests to every registered Web Push endpoint. */
+/**
+ * Sends VAPID Web Push wake-up requests to registered Web Push endpoints that
+ * have access to `address` (or all subscribers when unrestricted / self-hosted).
+ */
 export async function notifyWebPush(
   env: Settings,
   db: Store,
-  fetcher: typeof fetch = fetch,
+  addressOrFetcher?: string | typeof fetch,
+  fetcherArg?: typeof fetch,
 ): Promise<{ sent: number; pruned: number }> {
+  const address =
+    typeof addressOrFetcher === 'string' ? addressOrFetcher : undefined
+  const fetcher: typeof fetch =
+    typeof addressOrFetcher === 'function'
+      ? addressOrFetcher
+      : (fetcherArg ?? fetch)
   const config = vapidConfig(env)
   if (!config) return { sent: 0, pruned: 0 }
 
-  const subs = await db.all<{ id: string; endpoint: string }>(
-    "SELECT id, endpoint FROM push_subscriptions WHERE platform='web'",
+  const subs = await db.all<{ id: string; actor: string; endpoint: string }>(
+    "SELECT id, actor, endpoint FROM push_subscriptions WHERE platform='web'",
   )
   if (!subs.length) return { sent: 0, pruned: 0 }
+
+  let allowedActors: Set<string> | null = null
+  if (address && edition.member) {
+    const [settings, explicit] = await Promise.all([
+      getWorkspaceSettings(db),
+      memberEmailsForAddress(db, address),
+    ])
+    allowedActors = new Set(explicit)
+    if (settings.adminMailboxAccess === 'all') {
+      const checked = new Set<string>()
+      for (const sub of subs) {
+        const email = sub.actor.toLowerCase()
+        if (allowedActors.has(email) || checked.has(email)) continue
+        checked.add(email)
+        const member = await currentMember(email, env).catch(() => null)
+        if (member?.admin) allowedActors.add(email)
+      }
+    }
+  }
 
   let sent = 0
   let pruned = 0
   for (const sub of subs) {
+    if (allowedActors && !allowedActors.has(sub.actor.toLowerCase())) continue
     let origin: string
     try {
       origin = new URL(sub.endpoint).origin
