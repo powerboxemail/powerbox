@@ -3,6 +3,22 @@ import { d1Store } from '@powerbox/storage'
 import edition from '#edition'
 import { contacts } from './contacts'
 import { Problem, type Settings } from './access'
+import {
+  addressSql,
+  assertReadAddress,
+  assertSendAddress,
+  assertWriteAddress,
+  canReadAddress,
+  canSendFromAddress,
+  getWorkspaceSettings,
+  listAddressMembers,
+  listMemberAddresses,
+  migrateWorkspaceMembers,
+  removeAddressMember,
+  resolveAccessScope,
+  setAddressMember,
+  updateWorkspaceSettings,
+} from './access-scope'
 import { adminOnly, checkRole } from './roles'
 import { checkCatchAll, checkLimit, storageUsed } from './limits'
 import { latestSeq, recordSync } from './sync'
@@ -92,7 +108,7 @@ import {
   type AccountRow,
 } from './accounts'
 import { relayEndpoint } from './relay'
-import { announce, connectLive, tabOf } from './live'
+import { announce, connectLive, disconnectMemberLive, tabOf } from './live'
 import { avatar, ownAvatar } from './avatar'
 import { MAX_PICTURE_URL, pictureIds, setPicture } from './pictures'
 import { favicon, publicHost } from './favicon'
@@ -333,12 +349,13 @@ async function dispatch(
     })
     throw error
   }
+  const accessScope = await resolveAccessScope(db, actor)
   if (path === '/api/live' && get) {
     // Browsers send Origin with WebSocket handshakes; another site's page
     // can't open one with this person's cookies.
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    return connectLive(request, env, actor)
+    return connectLive(request, env, actor, accessScope)
   }
   const apps = appsRuntime(env, ctx)
   if (path.startsWith('/api/edition/')) {
@@ -436,8 +453,8 @@ async function dispatch(
     return row
   }
   const identities = () =>
-    db.all<Identity>(
-      'SELECT address,display_name,source,active,signature FROM addresses ORDER BY address',
+    db.all<Identity & { kind?: 'personal' | 'shared' }>(
+      'SELECT address,display_name,source,active,signature,kind FROM addresses ORDER BY address',
     )
   const checksOf = (row: DomainRow): Checks => {
     const owner = accountRows.get(row.account_id)
@@ -508,34 +525,150 @@ async function dispatch(
       publicKey: cfg?.publicKey ?? null,
     })
   }
+  if (path === '/api/workspace/settings' && get) {
+    return Response.json(await getWorkspaceSettings(db))
+  }
+  if (path === '/api/workspace/settings' && !get) {
+    const input = z
+      .object({
+        adminMailboxAccess: z.enum(['all', 'assigned_only']).optional(),
+        directInternalDelivery: z.boolean().optional(),
+      })
+      .parse(await request.json())
+    const updated = await updateWorkspaceSettings(db, input, actor.email)
+    await log({
+      category: 'team',
+      action: 'workspace.settings.update',
+      detail: JSON.stringify(input),
+    })
+    return Response.json(updated)
+  }
+  if (path === '/api/address/members' && get) {
+    const address = url.searchParams.get('address')?.trim().toLowerCase()
+    if (address) {
+      if (!actor.admin && !canReadAddress(accessScope, address))
+        throw new Problem(403, `You do not have access to ${address}.`)
+      const members = await listAddressMembers(db, address)
+      return Response.json({ address, members })
+    }
+    const members = actor.admin
+      ? await listAddressMembers(db)
+      : await listMemberAddresses(db, actor.email)
+    return Response.json({ members })
+  }
+  if (path === '/api/address/members' && !get) {
+    const input = z
+      .object({
+        address: z.string().trim().min(1).max(254),
+        userEmail: z.email().toLowerCase().max(254),
+        access: z.enum(['full', 'read_only']).optional(),
+        isPrimary: z.boolean().optional(),
+      })
+      .parse(await request.json())
+    const member = await setAddressMember(db, input, actor.email)
+    ctx.waitUntil(disconnectMemberLive(env, member.userEmail))
+    await log({
+      category: 'team',
+      action: 'address.member.add',
+      target: `${member.address} -> ${member.userEmail}`,
+      detail: `${member.access}${member.isPrimary ? ', primary' : ''}`,
+    })
+    return Response.json({ ok: true, member })
+  }
+  if (path === '/api/address/members/remove' && !get) {
+    const input = z
+      .object({
+        address: z.string().trim().min(1).max(254),
+        userEmail: z.email().toLowerCase().max(254),
+      })
+      .parse(await request.json())
+    const result = await removeAddressMember(db, input.address, input.userEmail)
+    ctx.waitUntil(disconnectMemberLive(env, input.userEmail))
+    await log({
+      category: 'team',
+      action: 'address.member.remove',
+      target: `${input.address.toLowerCase()} -> ${input.userEmail}`,
+      detail: result.unassignedThreads
+        ? `${result.unassignedThreads} thread(s) unassigned`
+        : undefined,
+    })
+    return Response.json({ ok: true, ...result })
+  }
+  if (path === '/api/address/members/migrate' && !get) {
+    const input = z
+      .object({
+        members: z.array(z.email().toLowerCase().max(254)).max(500),
+        mode: z.enum(['existing_addresses', 'wildcard']).optional(),
+      })
+      .parse(await request.json())
+    const result = await migrateWorkspaceMembers(
+      db,
+      input.members,
+      actor.email,
+      input.mode ?? 'existing_addresses',
+    )
+    await log({
+      category: 'team',
+      action: 'address.member.migrate',
+      detail: `${result.granted} grant(s) created`,
+    })
+    return Response.json({ ok: true, ...result })
+  }
   if (path === '/api/session' && get) {
-    const [all, connected, used, pictures] = await Promise.all([
-      identities(),
-      db.all<DomainRow>('SELECT * FROM domains ORDER BY name'),
-      storageUsed(db),
-      pictureIds(db),
-    ])
+    const [all, connected, used, pictures, workspaceSettings, memberCounts] =
+      await Promise.all([
+        identities(),
+        db.all<DomainRow>('SELECT * FROM domains ORDER BY name'),
+        storageUsed(db),
+        pictureIds(db),
+        getWorkspaceSettings(db),
+        db.all<{ address: string; n: number }>(
+          'SELECT lower(address) address, count(DISTINCT lower(user_email)) n FROM address_members GROUP BY lower(address)',
+        ),
+      ])
     let rows = connected
     if (rows.some((r) => !r.checked_at)) {
       await Promise.all(rows.filter((r) => !r.checked_at).map(check))
       rows = await db.all<DomainRow>('SELECT * FROM domains ORDER BY name')
     }
+    const countsByAddr = new Map(memberCounts.map((r) => [r.address, r.n]))
+    const visibleActive = all
+      .filter((i) => i.active && canReadAddress(accessScope, i.address))
+      .map((i) => ({
+        ...i,
+        kind: i.kind ?? ('shared' as const),
+        canSend: canSendFromAddress(accessScope, actor, i.address),
+        memberCount: countsByAddr.get(i.address.toLowerCase()) ?? 0,
+      }))
+    const visibleDomains = actor.admin
+      ? rows
+      : rows.filter((d) =>
+          visibleActive.some((a) =>
+            a.address.toLowerCase().endsWith('@' + d.name.toLowerCase()),
+          ),
+        )
     return Response.json({
       ...actor,
-      addresses: all.filter((i) => i.active).map((i) => i.address),
-      identities: all.filter((i) => i.active),
-      domains: rows.map(domainSummary),
-      accounts: [...accountRows.values()].map((a) =>
-        accountSummary(
-          env,
-          a,
-          rows.filter((r) => r.account_id === a.id).length,
-        ),
-      ),
-      cloudflare: !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN,
+      addresses: visibleActive.map((i) => i.address),
+      identities: visibleActive,
+      primaryAddress: accessScope.primary,
+      domains: visibleDomains.map(domainSummary),
+      accounts: actor.admin
+        ? [...accountRows.values()].map((a) =>
+            accountSummary(
+              env,
+              a,
+              rows.filter((r) => r.account_id === a.id).length,
+            ),
+          )
+        : [],
+      cloudflare: actor.admin
+        ? !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN
+        : false,
       mainAccount: main,
       apps: appsOn,
       team: !!edition.member,
+      workspaceSettings,
       apiOrigin: edition.apiOrigin?.(env),
       storageUsed: used,
       pictures,
@@ -721,10 +854,12 @@ async function dispatch(
     return Response.json(await domainDetail(await domainRow(row.name)))
   }
   if (path === '/api/address' && !get) {
-    const { address, name } = z
+    const { address, name, kind, members } = z
       .object({
         address: z.email().toLowerCase().max(254),
         name: z.string().trim().max(120).optional(),
+        kind: z.enum(['personal', 'shared']).optional(),
+        members: z.array(z.email().toLowerCase().max(254)).max(200).optional(),
       })
       .parse(await request.json())
     const row = await domainRow(address.split('@')[1])
@@ -733,14 +868,16 @@ async function dispatch(
       address,
     )
     if (!added) await checkLimit(env, db, 'addresses')
+    const resolvedKind = kind ?? 'shared'
     await changeConfiguration(db, 'address:' + address, async () => {
       await db.run(
-        `INSERT INTO addresses(address,created_by,created_at,display_name,source,active) VALUES (?,?,?,?,'manual',1)
-        ON CONFLICT(address) DO UPDATE SET active=1, source='manual', display_name=coalesce(excluded.display_name, addresses.display_name)`,
+        `INSERT INTO addresses(address,created_by,created_at,display_name,source,active,kind) VALUES (?,?,?,?,'manual',1,?)
+        ON CONFLICT(address) DO UPDATE SET active=1, source='manual', display_name=coalesce(excluded.display_name, addresses.display_name), kind=excluded.kind`,
         address,
         actor.email,
         Date.now(),
         name || null,
+        resolvedKind,
       )
       if (!row.catch_all) {
         const route = await provisionRoute(
@@ -756,7 +893,19 @@ async function dispatch(
           )
       }
     })
-    await recordSync(db, 'address', address, 'upsert')
+    if (members?.length) {
+      for (const userEmail of members) {
+        await setAddressMember(
+          db,
+          { address, userEmail, access: 'full' },
+          actor.email,
+        )
+        ctx.waitUntil(disconnectMemberLive(env, userEmail))
+      }
+    }
+    await recordSync(db, 'address', address, 'upsert', null, Date.now(), {
+      address,
+    })
     await log({
       category: 'addresses',
       action: 'address.add',
@@ -769,12 +918,14 @@ async function dispatch(
       address,
       name,
       active,
+      kind,
       signature: signature_,
     } = z
       .object({
         address: z.email().toLowerCase(),
         name: z.string().trim().max(120).nullable().optional(),
         active: z.boolean().optional(),
+        kind: z.enum(['personal', 'shared']).optional(),
         // Room for a small logo, which is stored in the signature itself.
         signature: z.string().max(MAX_SIGNATURE).nullable().optional(),
       })
@@ -788,11 +939,13 @@ async function dispatch(
       `UPDATE addresses SET
         display_name = CASE WHEN ? THEN ? ELSE display_name END,
         active = coalesce(?, active),
+        kind = coalesce(?, kind),
         signature = CASE WHEN ? THEN ? ELSE signature END
       WHERE address=?`,
       name !== undefined ? 1 : 0,
       name || null,
       active === undefined ? null : active ? 1 : 0,
+      kind ?? null,
       signature_ !== undefined ? 1 : 0,
       signature && (htmlToText(signature) || /<img\b[^>]*\ssrc=/i.test(signature))
         ? signature
@@ -800,7 +953,9 @@ async function dispatch(
       address,
     )
     if (!changed) throw new Problem(404, 'Unknown address.')
-    await recordSync(db, 'address', address, 'upsert')
+    await recordSync(db, 'address', address, 'upsert', null, Date.now(), {
+      address,
+    })
     await log({
       category: 'addresses',
       action: 'address.update',
@@ -808,6 +963,7 @@ async function dispatch(
       detail: [
         name !== undefined && (name ? 'Name set to ' + name : 'Name removed'),
         active !== undefined && (active ? 'Turned on' : 'Turned off'),
+        kind !== undefined && 'Type set to ' + kind,
         signature_ !== undefined && 'Signature changed',
       ]
         .filter(Boolean)
@@ -1054,6 +1210,12 @@ async function dispatch(
     return Response.json(await accountDetail(id, notice))
   }
   if (path === '/api/counts' && get) {
+    const scopeClause = addressSql(accessScope, 'address')
+    const msgAnd = scopeClause ? `AND ${scopeClause.sql}` : ''
+    const msgArgs = scopeClause ? scopeClause.args : []
+    const notifClause = scopeClause
+      ? `AND (message_id IS NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.id = app_notifications.message_id AND ${scopeClause.sql.replace(/\baddress\b/g, 'm.address')}))`
+      : ''
     const [[row], unread] = await afterWaking(db, () =>
       Promise.all([
         db.all<{
@@ -1066,19 +1228,24 @@ async function dispatch(
           notifications: number
         }>(
           `SELECT
-        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='inbox' AND unread=1) inbox,
-        (SELECT count(*) FROM messages WHERE folder='outbox') outbox,
+        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='inbox' AND unread=1 ${msgAnd}) inbox,
+        (SELECT count(*) FROM messages WHERE folder='outbox' ${msgAnd}) outbox,
         (SELECT count(*) FROM drafts WHERE owner=? AND id NOT IN (SELECT draft_id FROM scheduled_sends)) drafts,
         (SELECT count(*) FROM scheduled_sends WHERE owner=?) scheduled,
         (SELECT count(*) FROM scheduled_sends WHERE owner=? AND state='failed') scheduledFailed,
-        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='quarantine' AND unread=1) quarantine,
-        (SELECT count(*) FROM app_notifications WHERE read=0) notifications`,
+        (SELECT count(DISTINCT thread_id) FROM messages WHERE folder='quarantine' AND unread=1 ${msgAnd}) quarantine,
+        (SELECT count(*) FROM app_notifications WHERE read=0 ${notifClause}) notifications`,
+          ...msgArgs,
+          ...msgArgs,
           actor.email,
           actor.email,
           actor.email,
+          ...msgArgs,
+          ...msgArgs,
         ),
         db.all<{ address: string; n: number }>(
-          "SELECT address, count(DISTINCT thread_id) n FROM messages WHERE folder='inbox' AND unread=1 GROUP BY address",
+          `SELECT address, count(DISTINCT thread_id) n FROM messages WHERE folder='inbox' AND unread=1 ${msgAnd} GROUP BY address`,
+          ...msgArgs,
         ),
       ]),
     )
@@ -1114,6 +1281,7 @@ async function dispatch(
           .slice(0, 8000),
         offsetMinutes,
         actorEmail: actor.email,
+        accessScope,
       }),
     )
     return Response.json(result)
@@ -1128,7 +1296,9 @@ async function dispatch(
     // Trashed messages show only when you're looking in Trash.
     const trash = url.searchParams.get('folder') === 'trash'
     const threadId = url.searchParams.get('id') || ''
-    const inThread = `thread_id=? AND folder ${trash ? '=' : '<>'} 'trash'`
+    const scopeClause = addressSql(accessScope, 'm.address')
+    const inThread = `m.thread_id=? AND m.folder ${trash ? '=' : '<>'} 'trash'${scopeClause ? ' AND ' + scopeClause.sql : ''}`
+    const threadArgs = [threadId, ...(scopeClause?.args ?? [])]
     const pageOf = (order: 'ASC' | 'DESC', limit: number, offset: number) =>
       db.all<
         Omit<Mail, 'labels' | 'outgoing'> & {
@@ -1140,8 +1310,8 @@ async function dispatch(
         }
       >(
         `SELECT m.*, m.raw_key IS NULL outgoing, (SELECT json_group_array(label) FROM message_labels l WHERE l.message_id=m.id) labels
-        FROM messages m WHERE ${inThread} ORDER BY created_at ${order},id ${order} LIMIT ? OFFSET ?`,
-        threadId,
+        FROM messages m WHERE ${inThread} ORDER BY m.created_at ${order},m.id ${order} LIMIT ? OFFSET ?`,
+        ...threadArgs,
         limit,
         offset,
       )
@@ -1151,13 +1321,16 @@ async function dispatch(
       isMuted(db, threadId),
       assigneeOf(db, threadId),
     ])
+    if (!rows.length && !accessScope.unrestricted) {
+      throw new Problem(404, 'Conversation not found.')
+    }
     const more = rows.length > 5
     // A long conversation also shows how it started, and how much is between.
     const [counted, starts] = more
       ? await Promise.all([
           db.all<{ n: number }>(
-            `SELECT count(*) n FROM messages WHERE ${inThread}`,
-            threadId,
+            `SELECT count(*) n FROM messages m WHERE ${inThread}`,
+            ...threadArgs,
           ),
           page === 0 ? pageOf('ASC', 1, 0) : [],
         ])
@@ -1185,7 +1358,7 @@ async function dispatch(
     ]
     const [notes, blocked] = await Promise.all([
       shown.length ? notesOf() : [],
-      blockedAmong(db, senders),
+      blockedAmong(db, senders, shown[0]?.address),
     ])
     const items = shown.map(
       ({ meta, raw_key: _raw, content_key: _content, ...m }) => ({
@@ -1220,12 +1393,20 @@ async function dispatch(
     const { id, field, value } = flag.parse(await request.json())
     if ((field === 'folder') !== (typeof value === 'string'))
       throw new Problem(400, 'Invalid change.')
+    const [target] = await db.all<{ address: string }>(
+      'SELECT address FROM messages WHERE id=?',
+      id,
+    )
+    if (!target) throw new Problem(404, 'Message unavailable.')
+    assertWriteAddress(accessScope, target.address)
     await db.run(
       `UPDATE messages SET ${field}=? WHERE id=? ${field === 'folder' ? "AND folder IN ('inbox','archive','quarantine')" : ''}`,
       value,
       id,
     )
-    await recordSync(db, 'message', id, 'upsert', { [field]: value })
+    await recordSync(db, 'message', id, 'upsert', { [field]: value }, Date.now(), {
+      address: target.address,
+    })
     return ok()
   }
   if (path === '/api/act' && !get) {
@@ -1255,7 +1436,14 @@ async function dispatch(
           .optional(),
       })
       .parse(await request.json())
-    const result = await act(env, db, input, Date.now(), actor.email)
+    const result = await act(
+      env,
+      db,
+      input,
+      Date.now(),
+      actor.email,
+      accessScope,
+    )
     if (input.action === 'delete')
       await log({
         category: 'mail',
@@ -1282,7 +1470,7 @@ async function dispatch(
           .optional(),
       })
       .parse(await request.json())
-    const changed = await emptyTrash(env, db, scope)
+    const changed = await emptyTrash(env, db, scope, accessScope)
     await log({
       category: 'mail',
       action: 'trash.empty',
@@ -1293,18 +1481,22 @@ async function dispatch(
     return Response.json({ changed })
   }
   if (path === '/api/contacts' && get) {
-    return Response.json({ items: await contacts(db) })
+    return Response.json({ items: await contacts(db, accessScope) })
   }
   if (path === '/api/blocked' && get)
-    return Response.json({ items: await blockedSenders(db) })
-  if (path === '/api/labels' && get)
-    return Response.json({
-      items: (
-        await db.all<{ label: string }>(
+    return Response.json({ items: await blockedSenders(db, accessScope) })
+  if (path === '/api/labels' && get) {
+    const scopeClause = addressSql(accessScope, 'm.address')
+    const rows = scopeClause
+      ? await db.all<{ label: string }>(
+          `SELECT l.label FROM message_labels l JOIN messages m ON m.id=l.message_id WHERE ${scopeClause.sql} GROUP BY l.label COLLATE NOCASE ORDER BY count(*) DESC, l.label LIMIT 100`,
+          ...scopeClause.args,
+        )
+      : await db.all<{ label: string }>(
           'SELECT label FROM message_labels GROUP BY label COLLATE NOCASE ORDER BY count(*) DESC, label LIMIT 100',
         )
-      ).map((r) => r.label),
-    })
+    return Response.json({ items: rows.map((r) => r.label) })
+  }
   if (path === '/api/label' && !get) {
     const { id, label, add } = z
       .object({
@@ -1313,6 +1505,12 @@ async function dispatch(
         add: z.boolean(),
       })
       .parse(await request.json())
+    const [target] = await db.all<{ address: string }>(
+      'SELECT address FROM messages WHERE id=?',
+      id,
+    )
+    if (!target) throw new Problem(404, 'Message unavailable.')
+    assertWriteAddress(accessScope, target.address)
     if (add)
       await db.run(
         'INSERT INTO message_labels(message_id,label,created_at) SELECT id,?,? FROM messages WHERE id=? ON CONFLICT DO NOTHING',
@@ -1326,13 +1524,26 @@ async function dispatch(
         id,
         label,
       )
-    await recordSync(db, 'label', id, add ? 'upsert' : 'delete', { label })
+    await recordSync(
+      db,
+      'label',
+      id,
+      add ? 'upsert' : 'delete',
+      { label },
+      Date.now(),
+      { address: target.address },
+    )
     return ok()
   }
   if (path === '/api/note/dismiss' && !get) {
     const { id } = z
       .object({ id: z.number().int().positive() })
       .parse(await request.json())
+    const [note] = await db.all<{ address: string }>(
+      'SELECT m.address FROM message_notes n JOIN messages m ON m.id=n.message_id WHERE n.id=?',
+      id,
+    )
+    if (note) assertWriteAddress(accessScope, note.address)
     await db.run('DELETE FROM message_notes WHERE id=?', id)
     return ok()
   }
@@ -1340,7 +1551,12 @@ async function dispatch(
     const folder = url.searchParams.get('folder') || undefined
     const address = url.searchParams.get('address') || undefined
     const domain = url.searchParams.get('domain') || undefined
-    const stream = await exportMbox(env, db, { folder, address, domain })
+    const stream = await exportMbox(env, db, {
+      folder,
+      address,
+      domain,
+      accessScope,
+    })
     await log({
       category: 'data',
       action: 'mail.export',
@@ -1378,6 +1594,7 @@ async function dispatch(
       url.searchParams.get('id') || '',
     )
     if (!row) throw new Problem(404, 'Original message unavailable.')
+    assertReadAddress(accessScope, row.address)
     let body: BodyInit | null = null
     if (row.raw_key) {
       const object = await env.MAIL.get(row.raw_key)
@@ -1411,24 +1628,37 @@ async function dispatch(
       .min(0)
       .max(255)
       .parse(url.searchParams.get('index'))
-    const row = await messageRow(db, url.searchParams.get('id') || '')
+    const row = await messageRow(
+      db,
+      url.searchParams.get('id') || '',
+      actor.email,
+    )
+    assertReadAddress(accessScope, row.address)
     return url.searchParams.get('preview') === '1'
       ? previewAttachment(env, row, index, request.headers.get('range'))
       : attachment(env, row, index)
   }
   if (path === '/api/message' && get) {
     // Sanitized HTML for the reader's sandboxed frame.
-    const row = await messageRow(db, url.searchParams.get('id') || '')
+    const row = await messageRow(
+      db,
+      url.searchParams.get('id') || '',
+      actor.email,
+    )
+    assertReadAddress(accessScope, row.address)
     return Response.json(
       await renderMessage(env, row, url.searchParams.get('images') === '1'),
     )
   }
-  if (path === '/api/inline' && get)
-    return inlineImage(
-      env,
-      await messageRow(db, url.searchParams.get('id') || ''),
-      url.searchParams.get('cid') || '',
+  if (path === '/api/inline' && get) {
+    const row = await messageRow(
+      db,
+      url.searchParams.get('id') || '',
+      actor.email,
     )
+    assertReadAddress(accessScope, row.address)
+    return inlineImage(env, row, url.searchParams.get('cid') || '')
+  }
   if (path === '/api/image' && get)
     return proxyImage(
       env,
@@ -1439,7 +1669,7 @@ async function dispatch(
     const { sender, trusted } = z
       .object({ sender: z.email().toLowerCase(), trusted: z.boolean() })
       .parse(await request.json())
-    await setTrusted(db, sender, trusted)
+    await setTrusted(db, sender, trusted, edition.member ? actor.email : undefined)
     await log({
       category: 'mail',
       action: trusted ? 'sender.trust' : 'sender.untrust',
@@ -1470,13 +1700,21 @@ async function dispatch(
         timeZone: z.string().max(64).optional(),
       })
       .parse(await request.json())
-    return Response.json(await newDraft(env, db, actor.email, input))
+    return Response.json(
+      await newDraft(env, db, actor.email, { ...input, accessScope }),
+    )
   }
   if (path === '/api/draft' && !get) {
     const { version, ...content } = draftSchema
       .extend({ version: z.number().int().min(1).nullable() })
       .parse(await request.json())
-    const saved = await saveDraft(db, actor.email, content, version)
+    const saved = await saveDraft(
+      db,
+      actor.email,
+      content,
+      version,
+      accessScope,
+    )
     // A new draft belongs in other tabs' Drafts; later autosaves stay quiet.
     if (version === null) announceChange(request, env, ctx)
     return Response.json(saved)
@@ -1518,7 +1756,15 @@ async function dispatch(
     // Asked now, since no one is there to answer when it's sent.
     const refused = force || !appsOn ? null : await appWarnings(input.id)
     if (refused) return refused
-    const result = await scheduleDraft(env, db, actor, input)
+    const result = await scheduleDraft(
+      env,
+      db,
+      actor,
+      input,
+      undefined,
+      Date.now(),
+      accessScope,
+    )
     const draft = await getDraft(db, actor.email, input.id)
     await log({
       category: 'mail',
@@ -1532,7 +1778,15 @@ async function dispatch(
     // Back to an ordinary draft.
     const { id } = z.object({ id: z.uuid() }).parse(await request.json())
     if (await unschedule(db, actor.email, id)) {
-      await recordSync(db, 'draft', id, 'upsert', { scheduledAt: null })
+      await recordSync(
+        db,
+        'draft',
+        id,
+        'upsert',
+        { scheduledAt: null },
+        Date.now(),
+        { owner: actor.email },
+      )
       await log({ category: 'mail', action: 'mail.unschedule' })
     }
     return Response.json(await getDraft(db, actor.email, id))
@@ -1559,9 +1813,16 @@ async function dispatch(
         input.id,
         actor.email,
       )
-      await saveDraft(db, actor.email, content, stored?.version ?? null)
+      await saveDraft(
+        db,
+        actor.email,
+        content,
+        stored?.version ?? null,
+        accessScope,
+      )
     }
     const draft = await getDraft(db, actor.email, input.id)
+    assertSendAddress(accessScope, actor, draft.from)
     const owner = await accountForAddress(db, env, draft.from.toLowerCase())
     const refused =
       input.force || !appsOn ? null : await appWarnings(input.id)
@@ -1575,7 +1836,7 @@ async function dispatch(
       input.id,
       transportFor(env, owner),
       undefined,
-      { actor, account: owner },
+      { actor, account: owner, accessScope },
     )
     await log({
       category: 'mail',
@@ -1595,7 +1856,7 @@ async function dispatch(
       .parse(await request.json())
     return Response.json({
       ok: true,
-      draft: await resolveOutbox(env, db, actor.email, id, action),
+      draft: await resolveOutbox(env, db, actor.email, id, action, accessScope),
     })
   }
   if (

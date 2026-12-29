@@ -15,12 +15,32 @@ export type PresenceActor = {
 type SocketMeta = {
   email: string
   name?: string
+  /** null means unrestricted; string[] is an exact lowercase address allowlist. */
+  scope?: string[] | null
   threadId?: string | null
+  threadAddress?: string | null
   state?: PresenceState
   at?: number
 }
 
 const PRESENCE_TTL_MS = 60_000
+
+function canSocketSee(
+  meta: SocketMeta | null | undefined,
+  address: string | null | undefined,
+): boolean {
+  if (!address) return true
+  if (!meta || meta.scope === undefined || meta.scope === null) return true
+  return meta.scope.includes(address.toLowerCase())
+}
+
+function addressFromThreadId(threadId: string | null | undefined): string | null {
+  if (!threadId) return null
+  const slash = threadId.indexOf('/')
+  if (slash <= 0) return null
+  const prefix = threadId.slice(0, slash).toLowerCase()
+  return prefix.includes('@') ? prefix : null
+}
 
 /**
  * One per workspace: the open tabs' WebSockets, told when something changed
@@ -49,10 +69,46 @@ export class LiveHub extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [version])
     const email = request.headers.get('x-powerbox-actor-email') || ''
     const name = request.headers.get('x-powerbox-actor-name') || undefined
+    const rawScope = request.headers.get('x-powerbox-actor-scope')
+    let scope: string[] | null = null
+    if (rawScope && rawScope !== '*') {
+      try {
+        const parsed = JSON.parse(rawScope)
+        if (Array.isArray(parsed)) {
+          scope = parsed
+            .filter((v): v is string => typeof v === 'string')
+            .map((v) => v.toLowerCase())
+        }
+      } catch {
+        scope = []
+      }
+    }
     if (email) {
-      server.serializeAttachment({ email, ...(name ? { name } : {}) } satisfies SocketMeta)
+      server.serializeAttachment({
+        email,
+        ...(name ? { name } : {}),
+        scope,
+      } satisfies SocketMeta)
     }
     return new Response(null, { status: 101, webSocket: client })
+  }
+
+  /** Closes all live sockets belonging to `userEmail` (e.g. after access change). */
+  async disconnectUser(userEmail: string) {
+    const target = userEmail.trim().toLowerCase()
+    const affectedThreads = new Map<string, string | null>()
+    for (const socket of this.ctx.getWebSockets()) {
+      const meta = socket.deserializeAttachment() as SocketMeta | null
+      if (!meta?.email || meta.email.toLowerCase() !== target) continue
+      if (meta.threadId)
+        affectedThreads.set(meta.threadId, meta.threadAddress ?? null)
+      socket.serializeAttachment({ ...meta, threadId: null, state: 'idle' })
+      try {
+        socket.close(1008, 'Access updated')
+      } catch {}
+    }
+    for (const [threadId, addr] of affectedThreads)
+      this.broadcastPresence(threadId, addr)
   }
 
   /** Wakes at `at` to send scheduled mail, unless it wakes sooner anyway. */
@@ -80,14 +136,25 @@ export class LiveHub extends DurableObject<Env> {
       await this.wakeAt(Math.max(next, Date.now() + 1000))
   }
 
-  /** Tells every open tab/device about a change. */
-  async announce(notice: { kind: string; tab?: string; seq?: number }) {
+  /** Tells open tabs authorized for `notice.address` about a change. */
+  async announce(notice: {
+    kind: string
+    tab?: string
+    seq?: number
+    address?: string
+  }) {
     const legacy = JSON.stringify({
       kind: notice.kind,
       ...(notice.tab ? { tab: notice.tab } : {}),
     })
-    const v1 = JSON.stringify(notice)
+    const v1 = JSON.stringify({
+      kind: notice.kind,
+      ...(notice.tab ? { tab: notice.tab } : {}),
+      ...(notice.seq !== undefined ? { seq: notice.seq } : {}),
+    })
     for (const socket of this.ctx.getWebSockets()) {
+      const meta = socket.deserializeAttachment() as SocketMeta | null
+      if (!canSocketSee(meta, notice.address)) continue
       const tags = this.ctx.getTags(socket)
       const message = tags.includes('v1') ? v1 : legacy
       try {
@@ -98,8 +165,9 @@ export class LiveHub extends DurableObject<Env> {
     }
   }
 
-  private broadcastPresence(threadId: string) {
+  private broadcastPresence(threadId: string, address?: string | null) {
     const now = Date.now()
+    const effectiveAddress = address ?? addressFromThreadId(threadId)
     const byEmail = new Map<string, PresenceActor>()
     for (const s of this.ctx.getWebSockets()) {
       const meta = s.deserializeAttachment() as SocketMeta | null
@@ -127,6 +195,8 @@ export class LiveHub extends DurableObject<Env> {
       actors: [...byEmail.values()],
     })
     for (const s of this.ctx.getWebSockets()) {
+      const meta = s.deserializeAttachment() as SocketMeta | null
+      if (!canSocketSee(meta, effectiveAddress)) continue
       try {
         s.send(payload)
       } catch {}
@@ -135,7 +205,12 @@ export class LiveHub extends DurableObject<Env> {
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== 'string') return
-    let parsed: { type?: unknown; threadId?: unknown; state?: unknown }
+    let parsed: {
+      type?: unknown
+      threadId?: unknown
+      address?: unknown
+      state?: unknown
+    }
     try {
       parsed = JSON.parse(message) as typeof parsed
     } catch {
@@ -152,32 +227,46 @@ export class LiveHub extends DurableObject<Env> {
         : null
     if (!state) return
     const prevThread = meta.threadId ?? null
+    const prevAddress = meta.threadAddress ?? null
     const nextThread =
       typeof parsed.threadId === 'string' && parsed.threadId.length <= 600
         ? parsed.threadId
         : null
+    const explicitAddress =
+      typeof parsed.address === 'string' && parsed.address.length <= 254
+        ? parsed.address.trim().toLowerCase()
+        : null
+    const nextAddress = explicitAddress ?? addressFromThreadId(nextThread)
+    if (state !== 'idle' && !canSocketSee(meta, nextAddress)) return
     socket.serializeAttachment({
       ...meta,
       threadId: state === 'idle' ? null : nextThread,
+      threadAddress: state === 'idle' ? null : nextAddress,
       state,
       at: Date.now(),
     } satisfies SocketMeta)
     if (prevThread && prevThread !== nextThread)
-      this.broadcastPresence(prevThread)
-    if (nextThread) this.broadcastPresence(nextThread)
+      this.broadcastPresence(prevThread, prevAddress)
+    if (nextThread) this.broadcastPresence(nextThread, nextAddress)
   }
 
   async webSocketClose(socket: WebSocket, code: number) {
     const meta = socket.deserializeAttachment() as SocketMeta | null
     const prevThread = meta?.threadId
+    const prevAddress = meta?.threadAddress ?? null
     if (meta && prevThread) {
-      socket.serializeAttachment({ ...meta, threadId: null, state: 'idle' })
+      socket.serializeAttachment({
+        ...meta,
+        threadId: null,
+        threadAddress: null,
+        state: 'idle',
+      })
     }
     try {
       socket.close(code === 1005 ? 1000 : code)
     } catch {
       // Already closed.
     }
-    if (prevThread) this.broadcastPresence(prevThread)
+    if (prevThread) this.broadcastPresence(prevThread, prevAddress)
   }
 }

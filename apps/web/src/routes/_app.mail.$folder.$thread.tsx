@@ -591,10 +591,17 @@ function Reader() {
               </MenuContent>
             </Menu>
           )}
-          {session.team && (
+          {session.team &&
+            (() => {
+              const id = session.identities.find(
+                (i) => i.address.toLowerCase() === latestAddress?.toLowerCase(),
+              )
+              return !(id?.kind === 'personal' && (id.memberCount ?? 0) <= 1)
+            })() && (
             <AssigneeMenu
               assignee={assignee}
               myEmail={session.email}
+              address={latestAddress}
               disabled={busy}
               onAssign={(email) =>
                 void perform('assign:' + email, conversation)

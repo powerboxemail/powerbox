@@ -78,6 +78,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
           <>
             <Appearance />
             <Account session={session} />
+            {session.admin && <WorkspaceAccessSettings session={session} />}
             <NewMailSound />
             <PushSettings />
             <ConnectedDevices />
@@ -126,6 +127,88 @@ export function SettingsSection({ id }: { id: SectionId }) {
         )}
       </div>
     </div>
+  )
+}
+
+function WorkspaceAccessSettings({ session }: { session: Session }) {
+  const initial = session.workspaceSettings ?? {
+    adminMailboxAccess: 'all' as const,
+    directInternalDelivery: true,
+  }
+  const [adminAccess, setAdminAccess] = useState<'all' | 'assigned_only'>(
+    initial.adminMailboxAccess,
+  )
+  const [directDelivery, setDirectDelivery] = useState(
+    initial.directInternalDelivery,
+  )
+  const [saving, setSaving] = useState(false)
+
+  const save = async (patch: {
+    adminMailboxAccess?: 'all' | 'assigned_only'
+    directInternalDelivery?: boolean
+  }) => {
+    setSaving(true)
+    try {
+      const updated = await api<{
+        adminMailboxAccess: 'all' | 'assigned_only'
+        directInternalDelivery: boolean
+      }>('workspace/settings', patch)
+      setAdminAccess(updated.adminMailboxAccess)
+      setDirectDelivery(updated.directInternalDelivery)
+      toast('Workspace settings saved')
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Workspace</h2>
+      <p className="hint">
+        Configure mailbox access and internal mail delivery for this workspace.
+      </p>
+      {session.team && (
+        <Field className="settingRow">
+          <FieldLabel>Admin mailbox access</FieldLabel>
+          <SegmentedControl
+            value={adminAccess}
+            disabled={saving}
+            onValueChange={(value) => {
+              if (value === 'all' || value === 'assigned_only') {
+                setAdminAccess(value)
+                void save({ adminMailboxAccess: value })
+              }
+            }}
+          >
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="all">All mailboxes</SegmentedControlItem>
+            <SegmentedControlItem value="assigned_only">
+              Assigned only
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </Field>
+      )}
+      <Field className="settingRow">
+        <FieldLabel>Direct internal delivery</FieldLabel>
+        <SegmentedControl
+          value={directDelivery ? 'on' : 'off'}
+          disabled={saving}
+          onValueChange={(value) => {
+            if (value === 'on' || value === 'off') {
+              const next = value === 'on'
+              setDirectDelivery(next)
+              void save({ directInternalDelivery: next })
+            }
+          }}
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="on">On</SegmentedControlItem>
+          <SegmentedControlItem value="off">Off</SegmentedControlItem>
+        </SegmentedControl>
+      </Field>
+    </section>
   )
 }
 

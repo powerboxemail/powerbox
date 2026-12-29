@@ -15,6 +15,11 @@ import {
 } from '@ui-sdk/react/alert-dialog'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import {
   ArrowLeft,
@@ -31,9 +36,14 @@ import type { DomainDetail, Identity, Readiness } from '../model'
 import { api } from '../mail-api'
 import { ago, hue, initials, loadSession } from '../ui/data'
 import { useAdmin } from '../ui/admin'
+import {
+  AddressAccessPopover,
+  type AddressMemberRow,
+} from '../ui/address-access'
 import { CheckRow, RecordsTable, StatusPill, Step } from '../ui/domains'
 import { PictureButton } from '../ui/picture-dialog'
 import { OwnPicture } from '../ui/sender-avatar'
+import { loadTeammates, type Teammate } from '../ui/team'
 import { toast } from '../ui/toast'
 
 export const Route = createFileRoute('/_app/settings/domains/$domain')({
@@ -54,11 +64,30 @@ type Action =
 function AddressRow({
   identity,
   readOnly,
+  team,
+  members,
+  teammates,
+  busy,
   onChange,
+  onAddMember,
+  onRemoveMember,
 }: {
   identity: Identity
   readOnly: boolean
-  onChange: (patch: { name?: string | null; active?: boolean }) => Promise<void>
+  team: boolean
+  members: readonly AddressMemberRow[]
+  teammates: readonly Teammate[]
+  busy?: boolean
+  onChange: (patch: {
+    name?: string | null
+    active?: boolean
+    kind?: 'personal' | 'shared'
+  }) => Promise<void>
+  onAddMember: (input: {
+    userEmail: string
+    access: 'full' | 'read_only'
+  }) => Promise<void>
+  onRemoveMember: (userEmail: string) => Promise<void>
 }) {
   const [name, setName] = useState(identity.display_name ?? '')
   useEffect(() => setName(identity.display_name ?? ''), [identity.display_name])
@@ -95,6 +124,19 @@ function AddressRow({
           }}
         />
       </div>
+      {team && (
+        <AddressAccessPopover
+          address={identity.address}
+          kind={identity.kind ?? 'shared'}
+          members={members}
+          teammates={teammates}
+          readOnly={readOnly}
+          busy={busy}
+          onKindChange={(kind) => onChange({ kind })}
+          onAdd={onAddMember}
+          onRemove={onRemoveMember}
+        />
+      )}
       <label className="switchLabel">
         <Switch
           checked={!!identity.active}
@@ -119,10 +161,30 @@ function DomainPage() {
   const [busy, setBusy] = useState('')
   const [local, setLocal] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [newKind, setNewKind] = useState<'personal' | 'shared'>('shared')
+  const [allMembers, setAllMembers] = useState<AddressMemberRow[]>([])
+  const [teammates, setTeammates] = useState<Teammate[]>([])
   useEffect(() => setDetail(loaded), [loaded])
   const d = detail
   const admin = useAdmin()
-  const { mainAccount } = useRouteContext({ from: '/_app' }).session
+  const session = useRouteContext({ from: '/_app' }).session
+  const { mainAccount } = session
+
+  const loadMembers = async () => {
+    if (!session.team) return
+    const [m, t] = await Promise.all([
+      api<{ members: AddressMemberRow[] }>('address/members')
+        .then((r) => r.members)
+        .catch(() => []),
+      loadTeammates(session.email).catch(() => []),
+    ])
+    setAllMembers(m)
+    setTeammates(t)
+  }
+
+  useEffect(() => {
+    void loadMembers()
+  }, [session.team, session.email])
   // Connected on a main account this workspace doesn't have.
   const stranded = d.homeAccount && !mainAccount && !d.simulated
   const manual = !d.automated && !d.simulated
@@ -347,6 +409,14 @@ function DomainPage() {
                   key={identity.address}
                   identity={identity}
                   readOnly={!admin}
+                  team={session.team}
+                  busy={!!busy}
+                  members={allMembers.filter(
+                    (m) =>
+                      m.address.toLowerCase() ===
+                      identity.address.toLowerCase(),
+                  )}
+                  teammates={teammates}
                   onChange={(patch) =>
                     run(
                       'address',
@@ -357,11 +427,41 @@ function DomainPage() {
                         })
                         await reload()
                       },
-                      patch.active === undefined
-                        ? 'Sender name saved'
-                        : patch.active
-                          ? 'Address turned on'
-                          : 'Address turned off',
+                      patch.kind !== undefined
+                        ? `Mailbox set to ${patch.kind}`
+                        : patch.active === undefined
+                          ? 'Sender name saved'
+                          : patch.active
+                            ? 'Address turned on'
+                            : 'Address turned off',
+                    )
+                  }
+                  onAddMember={(input) =>
+                    run(
+                      'member',
+                      async () => {
+                        await api('address/members', {
+                          address: identity.address,
+                          ...input,
+                        })
+                        await loadMembers()
+                        await refreshSession()
+                      },
+                      `${input.userEmail} assigned to ${identity.address}`,
+                    )
+                  }
+                  onRemoveMember={(userEmail) =>
+                    run(
+                      'member',
+                      async () => {
+                        await api('address/members/remove', {
+                          address: identity.address,
+                          userEmail,
+                        })
+                        await loadMembers()
+                        await refreshSession()
+                      },
+                      `${userEmail} removed from ${identity.address}`,
                     )
                   }
                 />
@@ -371,6 +471,7 @@ function DomainPage() {
           {admin && (
             <form
               className="newAddress"
+              data-team={session.team || undefined}
               onSubmit={(e) => {
                 e.preventDefault()
                 const address = local.trim().toLowerCase() + '@' + d.name
@@ -380,10 +481,12 @@ function DomainPage() {
                     await api('address', {
                       address,
                       name: displayName.trim() || undefined,
+                      kind: session.team ? newKind : undefined,
                     })
                     setLocal('')
                     setDisplayName('')
                     await reload()
+                    await loadMembers()
                   },
                   address + ' created',
                 )
@@ -408,9 +511,33 @@ function DomainPage() {
                 value={displayName}
                 onValueChange={setDisplayName}
               />
-              <Button type="submit" className="primary" disabled={!!busy}>
-                {busy === 'create' ? 'Adding…' : 'Add address'}
-              </Button>
+              {session.team ? (
+                <div className="newAddressFooter">
+                  <SegmentedControl
+                    aria-label="New mailbox type"
+                    value={newKind}
+                    onValueChange={(value) => {
+                      if (value === 'personal' || value === 'shared')
+                        setNewKind(value)
+                    }}
+                  >
+                    <SegmentedControlIndicator />
+                    <SegmentedControlItem value="personal">
+                      Personal
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="shared">
+                      Shared
+                    </SegmentedControlItem>
+                  </SegmentedControl>
+                  <Button type="submit" className="primary" disabled={!!busy}>
+                    {busy === 'create' ? 'Adding…' : 'Add address'}
+                  </Button>
+                </div>
+              ) : (
+                <Button type="submit" className="primary" disabled={!!busy}>
+                  {busy === 'create' ? 'Adding…' : 'Add address'}
+                </Button>
+              )}
             </form>
           )}
           {manual && !d.catchAll && (

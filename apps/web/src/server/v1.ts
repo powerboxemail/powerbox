@@ -2,6 +2,15 @@ import { z } from 'zod'
 import { d1Store, type Store } from '@powerbox/storage'
 import edition from '#edition'
 import { Problem, type Settings } from './access'
+import {
+  addressSql,
+  assertReadAddress,
+  assertSendAddress,
+  assertWriteAddress,
+  canReadAddress,
+  resolveAccessScope,
+  type AccessScope,
+} from './access-scope'
 import { accountForAddress, transportFor } from './accounts'
 import { ACTIONS, SETTABLE, act, blockedSenders } from './actions'
 import {
@@ -85,21 +94,28 @@ async function resolveActor(
   request: Request,
   env: Settings,
   db: Store,
-): Promise<{ actor: Actor; bearer: boolean; apiKey?: ApiKeyRecord }> {
+): Promise<{ actor: Actor; member: Actor; bearer: boolean; apiKey?: ApiKeyRecord }> {
   const token = bearerOf(request)
   if (token) {
     if (isApiKeyToken(token)) {
       const verified = await verifyApiKey(db, token, env)
-      return { actor: verified.actor, bearer: true, apiKey: verified.key }
+      return {
+        actor: verified.actor,
+        member: verified.member,
+        bearer: true,
+        apiKey: verified.key,
+      }
     }
-    return { actor: await verifyBearerToken(db, token, env), bearer: true }
+    const member = await verifyBearerToken(db, token, env)
+    return { actor: member, member, bearer: true }
   }
   if (
     request.method !== 'GET' &&
     request.headers.get('origin') !== env.BETTER_AUTH_URL
   )
     throw new Problem(403, 'Origin mismatch.')
-  return { actor: await edition.identity(request, env), bearer: false }
+  const member = await edition.identity(request, env)
+  return { actor: member, member, bearer: false }
 }
 
 async function withIdempotency(
@@ -297,7 +313,8 @@ export async function v1Api(
   }
 
   // Everything else requires either a Bearer device token, a scoped API key, or a browser session.
-  const { actor, bearer, apiKey } = await resolveActor(request, env, db)
+  const { actor, member, bearer, apiKey } = await resolveActor(request, env, db)
+  const accessScope = await resolveAccessScope(db, member, apiKey)
   const log = (entry: AuditEntry) =>
     recordAudit(
       db,
@@ -313,7 +330,7 @@ export async function v1Api(
   if (path === '/api/v1/mcp' && method === 'POST') {
     const rpc = (await readJsonBody(request)) as Record<string, unknown>
     return Response.json(
-      await handleMcpRpc(rpc, { env, db, actor, apiKey, log }),
+      await handleMcpRpc(rpc, { env, db, actor, apiKey, accessScope, log }),
     )
   }
 
@@ -441,11 +458,9 @@ export async function v1Api(
     assertApiKeyMode(apiKey, 'read')
     const threadId = decodeURIComponent(path.slice('/api/v1/threads/'.length))
     const params: (string | number)[] = [threadId]
-    let scopeSql = ''
-    if (apiKey?.addresses?.length) {
-      scopeSql = `AND lower(address) IN (${apiKey.addresses.map(() => '?').join(',')})`
-      params.push(...apiKey.addresses)
-    }
+    const scopeClause = addressSql(accessScope, 'address')
+    const scopeSql = scopeClause ? `AND ${scopeClause.sql}` : ''
+    if (scopeClause) params.push(...scopeClause.args)
     const rows = await db.all<{
       id: string
       thread_id: string
@@ -482,7 +497,7 @@ export async function v1Api(
       throw new Problem(403, 'API keys cannot open interactive live sessions.')
     if (!bearer && request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    return connectLive(request, env, actor)
+    return connectLive(request, env, actor, accessScope)
   }
 
   if (path === '/api/v1/auth/authorize' && method === 'POST') {
@@ -528,50 +543,56 @@ export async function v1Api(
         db.all<{ thread_id: string; created_at: number }>(
           'SELECT thread_id, created_at FROM muted_threads ORDER BY created_at DESC',
         ),
-        blockedSenders(db),
+        blockedSenders(db, accessScope),
         storageUsed(db),
       ])
-    // A key scoped to some addresses sees only what concerns them.
-    const scope = apiKey?.addresses?.length ? apiKey.addresses : null
-    const scopedThreads = scope
+    const scopeClause = addressSql(accessScope, 'address')
+    const scopedThreads = scopeClause
       ? new Set(
           (
             await db.all<{ thread_id: string }>(
               `SELECT DISTINCT thread_id FROM messages
                WHERE thread_id IN (SELECT thread_id FROM muted_threads)
-               AND lower(address) IN (${scope.map(() => '?').join(',')})`,
-              ...scope,
+               AND ${scopeClause.sql}`,
+              ...scopeClause.args,
             )
           ).map((r) => r.thread_id),
         )
       : null
-    const visible = <T>(list: T[], inScope: (item: T) => boolean) =>
-      scope ? list.filter(inScope) : list
+    const visibleAddresses = addresses.filter((a) =>
+      canReadAddress(accessScope, a.address),
+    )
+    const visibleDomains = accessScope.unrestricted
+      ? domains
+      : domains.filter((d) =>
+          visibleAddresses.some((a) =>
+            a.address.toLowerCase().endsWith('@' + d.name.toLowerCase()),
+          ),
+        )
     return Response.json({
       cursor,
       actor,
       storageUsed: bytes,
-      domains: visible(domains, (d) =>
-        scope!.some((a) => a.endsWith('@' + d.name.toLowerCase())),
-      ).map((d) => ({
+      domains: visibleDomains.map((d) => ({
         name: d.name,
         catchAll: !!d.catch_all,
         account: d.account_id,
       })),
-      addresses: visible(addresses, (a) =>
-        scope!.includes(a.address.toLowerCase()),
-      ).map((a) => ({
+      addresses: visibleAddresses.map((a) => ({
         address: a.address,
         displayName: a.display_name,
         source: a.source,
         active: !!a.active,
         signature: a.signature,
       })),
-      mutedThreads: visible(muted, (m) => scopedThreads!.has(m.thread_id)).map(
-        (m) => m.thread_id,
-      ),
-      // Blocks are workspace-wide, and scoped keys can't change them either.
-      blockedSenders: scope ? [] : blocked.map((b) => b.pattern),
+      mutedThreads: (scopedThreads
+        ? muted.filter((m) => scopedThreads.has(m.thread_id))
+        : muted
+      ).map((m) => m.thread_id),
+      // Address-scoped API keys don't see workspace blocks; scoped members see their scoped blocks.
+      blockedSenders: apiKey?.addresses?.length
+        ? []
+        : blocked.map((b) => b.pattern),
     })
   }
 
@@ -589,11 +610,10 @@ export async function v1Api(
       where.push('m.folder = ?')
       params.push(folder)
     }
-    if (apiKey?.addresses?.length) {
-      where.push(
-        `lower(m.address) IN (${apiKey.addresses.map(() => '?').join(',')})`,
-      )
-      params.push(...apiKey.addresses)
+    const scopeClause = addressSql(accessScope, 'm.address')
+    if (scopeClause) {
+      where.push(scopeClause.sql)
+      params.push(...scopeClause.args)
     }
     const qParam = url.searchParams.get('q')?.trim()
     if (qParam) {
@@ -670,12 +690,11 @@ export async function v1Api(
       latestSeq(db),
       listDrafts(db, actor.email),
     ])
-    const scope = apiKey?.addresses?.length ? apiKey.addresses : null
     return Response.json({
       cursor,
-      items: scope
-        ? items.filter((d) => scope.includes(d.from.toLowerCase()))
-        : items,
+      items: accessScope.unrestricted
+        ? items
+        : items.filter((d) => !d.from || canReadAddress(accessScope, d.from)),
     })
   }
 
@@ -689,7 +708,12 @@ export async function v1Api(
     if (!Number.isInteger(rawCursor) || rawCursor < 0)
       throw new Problem(400, 'Cursor must be a non-negative integer.')
     const limit = Number(url.searchParams.get('limit') ?? '500')
-    return Response.json(await syncDelta(db, rawCursor, limit))
+    return Response.json(
+      await syncDelta(db, rawCursor, limit, {
+        scope: accessScope,
+        owner: actor.email,
+      }),
+    )
   }
 
   if (path === '/api/v1/actions' && method === 'POST') {
@@ -725,7 +749,14 @@ export async function v1Api(
       }
     }
     return withIdempotency(db, actor, request, async () => {
-      const result = await act(env, db, input, Date.now(), actor.email)
+      const result = await act(
+        env,
+        db,
+        input,
+        Date.now(),
+        actor.email,
+        accessScope,
+      )
       const seq = await latestSeq(db)
       if (apiKey) {
         await log({
@@ -755,7 +786,10 @@ export async function v1Api(
         throw new Problem(400, `${input.from} isn’t an active address.`)
     }
     if (input.op !== 'delete') {
-      if (input.from) assertApiKeyAddress(apiKey, input.from)
+      if (input.from) {
+        assertApiKeyAddress(apiKey, input.from)
+        if (!accessScope.unrestricted) assertWriteAddress(accessScope, input.from)
+      }
       await assertApiKeyMessage(db, apiKey, input.parent)
       if (input.op === 'save')
         await assertApiKeyMessage(db, apiKey, input.forward)
@@ -767,17 +801,32 @@ export async function v1Api(
         assertApiKeyRecipients(apiKey, recipients(fields.join(',')))
       }
     }
-    /** Refuses a stored draft from an address outside the key's scope. */
+    /** Refuses a stored draft from an address outside the key's or member's scope. */
     const assertOwnDraft = async (id: string) => {
-      if (!apiKey?.addresses?.length) return
+      if (accessScope.unrestricted && !apiKey?.addresses?.length) return
       const existing = await getDraft(db, actor.email, id)
-      if (existing.from) assertApiKeyAddress(apiKey, existing.from)
+      if (existing.from) {
+        assertApiKeyAddress(apiKey, existing.from)
+        if (!accessScope.unrestricted)
+          assertWriteAddress(accessScope, existing.from)
+      }
     }
     return withIdempotency(db, actor, request, async () => {
       if (input.op === 'new') {
-        const draft = await newDraft(env, db, actor.email, input)
+        const draft = await newDraft(env, db, actor.email, {
+          ...input,
+          accessScope,
+        })
         const seq = await latestSeq(db)
-        ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+        ctx.waitUntil(
+          announce(
+            env,
+            'change',
+            tabOf(request),
+            seq || undefined,
+            draft.from || undefined,
+          ),
+        )
         return { body: { draft, seq } }
       }
       if (input.op === 'delete') {
@@ -790,19 +839,24 @@ export async function v1Api(
       }
       const { op: _op, version, ...content } = input
       if (version !== null) await assertOwnDraft(input.id)
-      const saved = await saveDraft(db, actor.email, content, version)
+      const saved = await saveDraft(
+        db,
+        actor.email,
+        content,
+        version,
+        accessScope,
+      )
       const seq = await latestSeq(db)
       return { body: { ...saved, seq } }
     })
   }
 
   if (path === '/api/v1/scheduled' && method === 'GET') {
-    const scope = apiKey?.addresses?.length ? apiKey.addresses : null
     const items = await listScheduled(db, actor.email)
     return Response.json({
-      items: scope
-        ? items.filter((d) => scope.includes(d.from.toLowerCase()))
-        : items,
+      items: accessScope.unrestricted
+        ? items
+        : items.filter((d) => !d.from || canReadAddress(accessScope, d.from)),
     })
   }
 
@@ -812,9 +866,18 @@ export async function v1Api(
     const id = z.uuid().parse(path.slice('/api/v1/scheduled/'.length))
     const draft = await getDraft(db, actor.email, id)
     assertApiKeyAddress(apiKey, draft.from)
+    if (!accessScope.unrestricted) assertWriteAddress(accessScope, draft.from)
     const cancelled = await unschedule(db, actor.email, id)
     if (cancelled) {
-      await recordSync(db, 'draft', id, 'upsert', { scheduledAt: null })
+      await recordSync(
+        db,
+        'draft',
+        id,
+        'upsert',
+        { scheduledAt: null },
+        Date.now(),
+        { address: draft.from || null, owner: actor.email },
+      )
       await log({
         category: 'mail',
         action: 'mail.unschedule',
@@ -822,7 +885,15 @@ export async function v1Api(
       })
     }
     const seq = await latestSeq(db)
-    ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+    ctx.waitUntil(
+      announce(
+        env,
+        'change',
+        tabOf(request),
+        seq || undefined,
+        draft.from || undefined,
+      ),
+    )
     return Response.json({ ok: true, cancelled, seq })
   }
 
@@ -891,6 +962,7 @@ export async function v1Api(
           subject: input.subject,
           parent: input.inReplyTo,
           mode: input.inReplyTo ? 'reply' : undefined,
+          accessScope,
         })
         await saveDraft(
           db,
@@ -906,10 +978,12 @@ export async function v1Api(
             parent: input.inReplyTo,
           },
           created.version,
+          accessScope,
         )
         draftId = created.id
       }
       assertApiKeyAddress(apiKey, fromAddr)
+      if (!accessScope.unrestricted) assertSendAddress(accessScope, actor, fromAddr)
       assertApiKeyRecipients(apiKey, toList)
       if (input.sendAt !== undefined) {
         const { at } = await scheduleDraft(
@@ -918,6 +992,8 @@ export async function v1Api(
           actor,
           { id: draftId, at: input.sendAt },
           apiKey,
+          Date.now(),
+          accessScope,
         )
         await log({
           category: 'mail',
@@ -926,7 +1002,9 @@ export async function v1Api(
           detail: `For ${new Date(at).toISOString()}, from ${fromAddr}`,
         })
         const seq = await latestSeq(db)
-        ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+        ctx.waitUntil(
+          announce(env, 'change', tabOf(request), seq || undefined, fromAddr),
+        )
         return {
           body: { ok: true, scheduled: true, id: draftId, sendAt: at, seq },
         }
@@ -941,7 +1019,7 @@ export async function v1Api(
           draftId,
           transportFor(env, owner),
           undefined,
-          { actor, account: owner, apiKey },
+          { actor, account: owner, apiKey, accessScope },
         )
       } catch (err) {
         await releaseQuota()
@@ -954,7 +1032,9 @@ export async function v1Api(
         detail: 'From ' + fromAddr,
       })
       const seq = await latestSeq(db)
-      ctx.waitUntil(announce(env, 'change', tabOf(request), seq || undefined))
+      ctx.waitUntil(
+        announce(env, 'change', tabOf(request), seq || undefined, fromAddr),
+      )
       ctx.waitUntil(
         dispatchWebhookEvent(db, 'mail.sent', {
           address: fromAddr,

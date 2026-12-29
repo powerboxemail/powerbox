@@ -3,6 +3,8 @@ import {
   Menu,
   MenuCheckboxItem,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuItemIndicator,
   MenuSeparator,
@@ -42,6 +44,10 @@ export function ScopeMenu({
     domain: domain.name,
     addresses: identities.map((i) => i.address),
   }))
+  const personal = session.identities.filter((i) => i.kind === 'personal')
+  const shared = session.identities.filter((i) => i.kind !== 'personal')
+  const splitByKind =
+    session.team && personal.length > 0 && shared.length > 0
   const attention = domains.some(({ domain }) => needsSetup(domain))
   const label = scopeLabel(scope)
   const show = (next?: string) => {
@@ -53,7 +59,13 @@ export function ScopeMenu({
     } as never)
     changed.current = true
   }
-  const item = (value: string, name: string, sub = false, setup = false) => {
+  const item = (
+    value: string,
+    name: string,
+    sub = false,
+    setup = false,
+    readOnly = false,
+  ) => {
     const unread = unreadIn(counts, value)
     return (
       <MenuCheckboxItem
@@ -70,7 +82,10 @@ export function ScopeMenu({
         onCheckedChange={() => show(toggleScope(scope, value, groups))}
       >
         <Tick />
-        <span className="menuText">{sub ? name : <b>{name}</b>}</span>
+        <span className="menuText">
+          {sub ? name : <b>{name}</b>}
+          {readOnly && <small>read-only</small>}
+        </span>
         {setup && <i className="attention" aria-label="Setup needed" />}
         {unread > 0 && <em className="menuCount">{unread}</em>}
       </MenuCheckboxItem>
@@ -117,14 +132,45 @@ export function ScopeMenu({
           <span className="menuText">All inboxes</span>
           {counts.inbox > 0 && <em className="menuCount">{counts.inbox}</em>}
         </MenuCheckboxItem>
-        {domains.map(({ domain, identities }) => (
-          <div key={domain.name} className="menuSection">
+        {splitByKind ? (
+          <>
             <MenuSeparator />
-            {item('@' + domain.name, domain.name, false, needsSetup(domain))}
-            {identities.length > 1 &&
-              identities.map((i) => item(i.address, i.address, true))}
-          </div>
-        ))}
+            <MenuGroup>
+              <MenuGroupLabel className="menuLabel">
+                My mailboxes
+              </MenuGroupLabel>
+              {personal.map((i) =>
+                item(i.address, i.address, true, false, i.canSend === false),
+              )}
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel className="menuLabel">
+                Shared inboxes
+              </MenuGroupLabel>
+              {shared.map((i) =>
+                item(i.address, i.address, true, false, i.canSend === false),
+              )}
+            </MenuGroup>
+          </>
+        ) : (
+          domains.map(({ domain, identities }) => (
+            <div key={domain.name} className="menuSection">
+              <MenuSeparator />
+              {item('@' + domain.name, domain.name, false, needsSetup(domain))}
+              {identities.length > 1 &&
+                identities.map((i) =>
+                  item(
+                    i.address,
+                    i.address,
+                    true,
+                    false,
+                    i.canSend === false,
+                  ),
+                )}
+            </div>
+          ))
+        )}
         {session.admin && (
           <>
             <MenuSeparator />

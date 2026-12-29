@@ -1,6 +1,7 @@
 import type { Store, Value } from '@powerbox/storage'
 import { scopeParts } from '../inbox-scope'
 import { LIST_PAGE_SIZE } from '../model'
+import { addressSql, type AccessScope } from './access-scope'
 
 /**
  * Mail search. A query is free text plus Gmail-style operators:
@@ -367,6 +368,7 @@ export async function searchMessages(
     scope: string
     offsetMinutes?: number
     actorEmail?: string
+    accessScope?: AccessScope
   },
 ) {
   const q = parseQuery(
@@ -387,6 +389,13 @@ export async function searchMessages(
   else {
     where.unshift('m.folder=?')
     args.unshift(folder)
+  }
+  const allowed = input.accessScope
+    ? addressSql(input.accessScope, 'm.address')
+    : null
+  if (allowed) {
+    where.push(allowed.sql)
+    args.push(...allowed.args)
   }
   const scope = scopeFilter(input.scope)
   if (scope) {

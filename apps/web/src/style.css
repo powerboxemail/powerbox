@@ -3388,9 +3388,104 @@ select:focus {
 .switchLabel {
   display: inline-flex;
 }
+.addressAccessTrigger {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.addressAccessPopover {
+  width: min(360px, 92vw);
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 0.16));
+  display: grid;
+  gap: 0.75rem;
+}
+.addressAccessPopover [data-slot='popover-title'] {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.addressAccessPopover [data-slot='popover-description'] {
+  margin: -0.4rem 0 0;
+}
+.addressAccessField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.addressAccessHeading {
+  display: block;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  margin-bottom: 0.35rem;
+}
+.addressAccessList ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.addressMemberItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+}
+.addressMemberEmail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.addressMemberActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+}
+.addressAccessForm {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.addressAccessRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.addressAccessSuggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
 .newAddress {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+.newAddress[data-team] {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.newAddressFooter {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.5rem;
 }
 .connectForm {
