@@ -1397,7 +1397,7 @@ async function dispatch(
       'SELECT address FROM messages WHERE id=?',
       id,
     )
-    if (!target) throw new Problem(404, 'Message unavailable.')
+    if (!target) return ok()
     assertWriteAddress(accessScope, target.address)
     await db.run(
       `UPDATE messages SET ${field}=? WHERE id=? ${field === 'folder' ? "AND folder IN ('inbox','archive','quarantine')" : ''}`,
