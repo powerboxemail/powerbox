@@ -16,6 +16,12 @@ import {
 import { toast } from './toast'
 import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
 import { highlight, highlightStyles, searchPattern } from './search-highlight'
+import {
+  adaptDarkDocument,
+  luminance,
+  parseColor,
+  rewriteColorSchemeMedia,
+} from './dark-mail'
 
 /**
  * Shows a message's sanitized HTML in a sandboxed iframe. The sandbox has no
@@ -32,9 +38,11 @@ const CSP =
 type Palette = {
   scheme: 'light' | 'dark'
   bg: string
+  surface2: string
   text: string
   muted: string
   link: string
+  border: string
   rule: string
   /** The CSS `font` of text that doesn't choose its own. */
   font: string
@@ -45,13 +53,15 @@ type Palette = {
   faces: string
 }
 
-/** Mail that brings its own colours keeps the white page it was designed on. */
+/** Mail shown in original light colours, or for printing. */
 const PAPER: Palette = {
   scheme: 'light',
   bg: '#fff',
+  surface2: '#f6f8fa',
   text: '#1f2328',
   muted: '#57606a',
   link: '#0b57d0',
+  border: '#e5e7eb',
   rule: '#d0d7de',
   font: '15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif',
   faces: '',
@@ -59,30 +69,42 @@ const PAPER: Palette = {
 
 /** The app's current colours, resolved to concrete values for the frame. */
 function themePalette(host: HTMLElement): Palette {
-  const probe = document.createElement('span')
+  const doc = host.ownerDocument
+  const view = doc.defaultView ?? window
+  const probe = doc.createElement('span')
   probe.style.display = 'none'
   host.appendChild(probe)
   const read = (value: string, prop: 'color' | 'backgroundColor' = 'color') => {
     probe.style[prop] = value
-    return getComputedStyle(probe)[prop]
+    return view.getComputedStyle(probe)[prop]
   }
   probe.style.font = 'var(--mail-font)'
-  const { fontSize, lineHeight, fontFamily } = getComputedStyle(probe)
+  const { fontSize, lineHeight, fontFamily } = view.getComputedStyle(probe)
   const palette: Palette = {
     font: `${fontSize || '15px'}/${lineHeight || 1.6} ${fontFamily || 'sans-serif'}`,
     faces: frameFonts(),
     bg: read('var(--surface)', 'backgroundColor'),
+    surface2: read('var(--surface-2)', 'backgroundColor'),
     text: read('var(--text)'),
     muted: read('var(--text-2)'),
     link: read('var(--a-text)'),
+    border: read('var(--border)'),
     rule: read('var(--border-strong)'),
     scheme: 'light',
   }
   probe.remove()
-  const [r = 255, g = 255, b = 255] = (palette.bg.match(/[\d.]+/g) || []).map(
-    Number,
-  )
-  palette.scheme = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 ? 'dark' : 'light'
+  const parsedBg = parseColor(palette.bg)
+  if (parsedBg && parsedBg.a > 0) {
+    palette.scheme = luminance(parsedBg) < 0.2 ? 'dark' : 'light'
+  } else {
+    const mode = doc.documentElement.getAttribute('data-color-scheme')
+    palette.scheme =
+      mode === 'dark' ||
+      (mode !== 'light' &&
+        view.matchMedia('(prefers-color-scheme: dark)').matches)
+        ? 'dark'
+        : 'light'
+  }
   return palette
 }
 
@@ -96,7 +118,13 @@ function useThemeVersion() {
     const observer = new MutationObserver(bump)
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-mode', 'class', 'style'],
+      attributeFilter: [
+        'data-theme',
+        'data-color-scheme',
+        'data-mode',
+        'class',
+        'style',
+      ],
     })
     return () => {
       media.removeEventListener('change', bump)
@@ -111,7 +139,16 @@ const frameDocument = (
   p: Palette,
   inset: boolean,
   open: boolean,
-) => `<!doctype html><html><head><meta charset="utf-8">
+  darkAdapt: boolean,
+) => {
+  const html = rewriteColorSchemeMedia(
+    // Reopened as it was when the frame is rebuilt (a theme change).
+    open
+      ? body.replace(`<details ${FOLD_BAR}=""`, `<details open ${FOLD_BAR}=""`)
+      : body,
+    p.scheme,
+  )
+  return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="${p.scheme}">
@@ -120,6 +157,7 @@ const frameDocument = (
 ${p.faces}
 html{background:${p.bg};color-scheme:${p.scheme}}
 body{display:flow-root;margin:0;padding:${inset ? '18px 20px' : '2px 0'};color:${p.text};font:${p.font}${p.faces && ';font-synthesis-style:none'};overflow-wrap:anywhere}
+${darkAdapt ? 'html:not([data-pb-ready]) body{opacity:0;animation:pb-reveal 0s .25s forwards}@keyframes pb-reveal{to{opacity:1}}' : ''}
 img{max-width:100%;height:auto}
 table{max-width:100%}
 pre{white-space:pre-wrap}
@@ -128,12 +166,8 @@ a{color:${p.link}}
 ::selection{background:${p.link};color:${p.bg}}
 ${foldStyles(p)}
 ${highlightStyles}
-</style></head><body>${
-  // Reopened as it was when the frame is rebuilt (a theme change).
-  open
-    ? body.replace(`<details ${FOLD_BAR}=""`, `<details open ${FOLD_BAR}=""`)
-    : body
-}</body></html>`
+</style></head><body>${html}</body></html>`
+}
 
 /** How long to watch for a frame's document; it's parsed long before this. */
 const PARSE_MS = 5000
@@ -176,6 +210,8 @@ export function MessageFrame({
   message,
   find = '',
   paper = false,
+  originalLight = false,
+  onDarkAdaptable,
   onReady,
 }: {
   message: Mail
@@ -183,6 +219,8 @@ export function MessageFrame({
   find?: string
   /** Always the white page, as for printing. */
   paper?: boolean
+  originalLight?: boolean
+  onDarkAdaptable?: (adaptable: boolean) => void
   /** Called once the message has rendered, images included, and been sized. */
   onReady?: () => void
 }) {
@@ -198,8 +236,16 @@ export function MessageFrame({
   const frame = useRef<HTMLIFrameElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const themeVersion = useThemeVersion()
-  const [palette, setPalette] = useState<Palette | null>(null)
+  const [appPalette, setAppPalette] = useState<Palette | null>(null)
   const adaptive = !paper && !!data?.adaptive
+  const canDarkAdapt =
+    !paper && !!data && !adaptive && appPalette?.scheme === 'dark'
+  const darkAdapt = canDarkAdapt && !originalLight
+  const palette = appPalette
+    ? adaptive || darkAdapt
+      ? appPalette
+      : PAPER
+    : null
   // The quoted history at the end of a reply starts folded (not in print).
   const body = useMemo(() => {
     if (!data) return ''
@@ -214,12 +260,19 @@ export function MessageFrame({
   // Built only when the message or colours change: a new srcDoc reloads the frame.
   const srcDoc = useMemo(
     () =>
-      palette ? frameDocument(body, palette, !adaptive, quoteOpen.current) : '',
-    [body, palette, adaptive],
+      palette
+        ? frameDocument(body, palette, !adaptive, quoteOpen.current, darkAdapt)
+        : '',
+    [body, palette, adaptive, darkAdapt],
   )
   useLayoutEffect(() => {
-    if (host.current) setPalette(adaptive ? themePalette(host.current) : PAPER)
-  }, [adaptive, themeVersion, data])
+    if (host.current) setAppPalette(themePalette(host.current))
+  }, [themeVersion, data])
+  const notifyAdaptable = useRef(onDarkAdaptable)
+  notifyAdaptable.current = onDarkAdaptable
+  useEffect(() => {
+    notifyAdaptable.current?.(canDarkAdapt)
+  }, [canDarkAdapt])
   const ready = useRef(onReady)
   ready.current = onReady
   const announced = useRef(false)
@@ -283,6 +336,7 @@ export function MessageFrame({
       doc.addEventListener('keyup', forward)
       const body = doc.body
       if (!body) return
+      if (darkAdapt) adaptDarkDocument(doc, palette)
       const size = () => {
         // Opening or closing the quote resizes the body, so this sees it.
         const fold = body.querySelector<HTMLDetailsElement>(`[${FOLD_BAR}]`)
@@ -310,7 +364,7 @@ export function MessageFrame({
       detach()
       observer?.disconnect()
     }
-  }, [data, palette, body])
+  }, [data, palette, body, darkAdapt])
 
   // Highlights what the search found, again whenever the frame reloads. When
   // that's only in the quoted history, the quote opens to show it.
@@ -403,6 +457,7 @@ export function MessageFrame({
         ref={host}
         className="mailFrame"
         data-adaptive={adaptive || undefined}
+        data-dark={darkAdapt || undefined}
         aria-busy={!data}
       >
         {data && palette ? (

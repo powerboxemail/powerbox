@@ -2103,6 +2103,14 @@ select:focus {
   background: #fff;
   color-scheme: light;
 }
+/* Styled mail adapted to dark mode sits on the reader's surface. */
+.mailFrame[data-dark] {
+  background: var(--surface);
+}
+.mailFrame[data-dark] iframe {
+  background: transparent;
+  color-scheme: dark;
+}
 /* Plain mail sits on the page in the app's own colours. */
 .mailFrame:is([data-adaptive], [aria-busy='true']) {
   margin-inline: 0;
