@@ -533,6 +533,16 @@ async function dispatch(
       .object({
         adminMailboxAccess: z.enum(['all', 'assigned_only']).optional(),
         directInternalDelivery: z.boolean().optional(),
+        mcp: z
+          .object({
+            enabled: z.boolean().optional(),
+            allowAttachments: z.boolean().optional(),
+            allowTriage: z.boolean().optional(),
+            allowDestructive: z.boolean().optional(),
+            allowOtp: z.boolean().optional(),
+            allowKnowledge: z.boolean().optional(),
+          })
+          .optional(),
       })
       .parse(await request.json())
     const updated = await updateWorkspaceSettings(db, input, actor.email)

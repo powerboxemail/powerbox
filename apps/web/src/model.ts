@@ -1,4 +1,5 @@
 import type { Note } from './apps-model'
+import type { McpWorkspaceSettings } from './mcp-permissions'
 
 /** Conversations per page of a mail list. */
 export const LIST_PAGE_SIZE = 40
@@ -89,6 +90,7 @@ export type Identity = {
 export type WorkspaceSettings = {
   adminMailboxAccess: 'all' | 'assigned_only'
   directInternalDelivery: boolean
+  mcp?: McpWorkspaceSettings
 }
 export type Check = { ok: boolean | null; detail: string }
 export type DnsRecord = {

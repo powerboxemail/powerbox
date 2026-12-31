@@ -24,6 +24,7 @@ import {
   isApiKeyToken,
   listApiKeys,
   revokeApiKey,
+  updateApiKeyPermissions,
   verifyApiKey,
   type ApiKeyRecord,
 } from './api-keys'
@@ -330,6 +331,10 @@ export async function v1Api(
   // Hosted Remote Streamable HTTP MCP Server (Wave 4).
   if (path === '/api/v1/mcp' && method === 'POST') {
     const rpc = (await readJsonBody(request)) as Record<string, unknown>
+    // JSON-RPC notifications (no id) acknowledge with 202 per Streamable HTTP spec.
+    if (rpc.id === undefined) {
+      return new Response(null, { status: 202 })
+    }
     return Response.json(
       await handleMcpRpc(rpc, { env, db, actor, apiKey, accessScope, log }),
     )
@@ -345,6 +350,17 @@ export async function v1Api(
   if (path === '/api/v1/keys' && method === 'POST') {
     if (apiKey || !actor.admin)
       throw new Problem(403, 'Admin session required to create API keys.')
+    const mcpPermissionsSchema = z
+      .object({
+        attachments: z.boolean().optional(),
+        otp: z.boolean().optional(),
+        drafts: z.boolean().optional(),
+        triage: z.boolean().optional(),
+        destructive: z.boolean().optional(),
+        send: z.boolean().optional(),
+        knowledge: z.boolean().optional(),
+      })
+      .optional()
     const input = z
       .object({
         name: z.string().trim().min(1).max(80),
@@ -355,6 +371,7 @@ export async function v1Api(
           .max(100)
           .optional(),
         maxSendsPerDay: z.number().int().min(1).max(100_000).optional(),
+        mcpPermissions: mcpPermissionsSchema,
       })
       .parse(await readJsonBody(request))
     const created = await createApiKey(db, actor, input)
@@ -365,6 +382,33 @@ export async function v1Api(
       detail: created.key.mode,
     })
     return Response.json(created, { status: 201 })
+  }
+
+  if (path.startsWith('/api/v1/keys/') && path.endsWith('/permissions') && method === 'POST') {
+    if (apiKey || !actor.admin)
+      throw new Problem(403, 'Admin session required to update API key permissions.')
+    const id = z
+      .uuid()
+      .parse(path.slice('/api/v1/keys/'.length, -'/permissions'.length))
+    const permissions = z
+      .object({
+        attachments: z.boolean().optional(),
+        otp: z.boolean().optional(),
+        drafts: z.boolean().optional(),
+        triage: z.boolean().optional(),
+        destructive: z.boolean().optional(),
+        send: z.boolean().optional(),
+        knowledge: z.boolean().optional(),
+      })
+      .parse(await readJsonBody(request))
+    const key = await updateApiKeyPermissions(db, id, permissions)
+    await log({
+      category: 'developers',
+      action: 'api_key.update',
+      target: key.name,
+      detail: JSON.stringify(permissions),
+    })
+    return Response.json({ ok: true, key })
   }
 
   if (path.startsWith('/api/v1/keys/') && method === 'DELETE') {

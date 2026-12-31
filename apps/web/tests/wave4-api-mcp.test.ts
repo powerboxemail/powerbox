@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { sqliteStore } from '@powerbox/storage/sqlite'
 import { Problem, type Settings } from '../src/server/access'
+import { updateWorkspaceSettings } from '../src/server/access-scope'
 import {
   assertApiKeyAddress,
   assertApiKeyMode,
@@ -12,10 +13,16 @@ import {
   createApiKey,
   listApiKeys,
   revokeApiKey,
+  updateApiKeyPermissions,
   verifyApiKey,
 } from '../src/server/api-keys'
 import { listAudit, recordAudit, type AuditEntry } from '../src/server/audit'
-import { extractOtpCode, handleMcpRpc } from '../src/server/mcp-http'
+import {
+  extractOtpCode,
+  extractVerificationLinks,
+  handleMcpRpc,
+  stripQuotedReply,
+} from '../src/server/mcp-http'
 import {
   createWebhook,
   dispatchWebhookEvent,
@@ -172,10 +179,25 @@ test('hosted MCP RPC enforces address scope, extracts OTP codes, creates drafts,
   assert.equal((initRes.result as { serverInfo: { name: string } }).serverInfo.name, 'powerbox-mcp')
 
   const listRes = await handleMcpRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { env: dummyEnv, db, actor, apiKey: key, log })
-  assert.equal((listRes.result as { tools: unknown[] }).tools.length, 10)
+  const listedNames = (listRes.result as { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] }).tools.map((t) => t.name)
+  assert.ok(listedNames.includes('get_context'))
+  assert.ok(listedNames.includes('search_messages'))
+  assert.ok(listedNames.includes('create_draft'))
+  assert.ok(listedNames.includes('act_threads'))
+  // Draft-only key never sees send_email or delete_draft (destructive is off by default).
+  assert.ok(!listedNames.includes('send_email'))
+  assert.ok(!listedNames.includes('delete_draft'))
 
   // OTP extraction sees agent@acme.dev and extracts 842913.
   assert.equal(extractOtpCode('Your login OTP is 492018.'), '492018')
+  assert.deepEqual(
+    extractVerificationLinks('Click https://app.example.com/auth/verify?token=abc to continue.'),
+    ['https://app.example.com/auth/verify?token=abc'],
+  )
+  assert.equal(
+    stripQuotedReply('Sounds good!\n\nOn Mon, Dec 28 Ana wrote:\n> Old quoted text'),
+    'Sounds good!',
+  )
   const otpRes = await handleMcpRpc(
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'extract_verification_code', arguments: { senderContains: 'github.com' } } },
     { env: dummyEnv, db, actor, apiKey: key, log },
@@ -184,6 +206,25 @@ test('hosted MCP RPC enforces address scope, extracts OTP codes, creates drafts,
   assert.equal(otp.found, true)
   assert.equal(otp.code, '842913')
 
+  // Real FTS5 operator search works via search_messages.
+  const searchRes = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name: 'search_messages', arguments: { query: 'from:github.com verification' } } },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  const searchItems = (searchRes.result as { structuredContent: { items: { threadId: string }[] } }).structuredContent.items
+  assert.deepEqual(searchItems.map((i) => i.threadId), ['t-agent'])
+
+  // get_context reports scoped mailboxes, effective permissions, and counts.
+  const ctxRes = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'get_context', arguments: {} } },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  const ctxData = (ctxRes.result as { structuredContent: { mailboxes: { address: string }[]; permissions: { drafts: boolean; send: boolean; destructive: boolean } } }).structuredContent
+  assert.deepEqual(ctxData.mailboxes.map((m) => m.address), ['agent@acme.dev'])
+  assert.equal(ctxData.permissions.drafts, true)
+  assert.equal(ctxData.permissions.send, false)
+  assert.equal(ctxData.permissions.destructive, false)
+
   // Scoped key CANNOT read founder@acme.dev's thread!
   const blockedThread = await handleMcpRpc(
     { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'read_thread', arguments: { threadId: 't-founder' } } },
@@ -191,7 +232,7 @@ test('hosted MCP RPC enforces address scope, extracts OTP codes, creates drafts,
   )
   assert.equal((blockedThread.result as { isError?: boolean }).isError, true)
 
-  // Draft-only key CAN create a draft from agent@acme.dev, but CANNOT send_email.
+  // Draft-only key CAN create, list, read, and update drafts, but CANNOT delete without destructive permission or send_email.
   const draftRes = await handleMcpRpc(
     {
       jsonrpc: '2.0',
@@ -199,12 +240,67 @@ test('hosted MCP RPC enforces address scope, extracts OTP codes, creates drafts,
       method: 'tools/call',
       params: {
         name: 'create_draft',
-        arguments: { from: 'agent@acme.dev', to: 'user@example.com', subject: 'Draft reply', body: 'Hello from MCP!' },
+        arguments: { from: 'agent@acme.dev', to: 'user@example.com', cc: 'cc@example.com', subject: 'Draft reply', body: 'Hello from MCP!' },
       },
     },
     { env: dummyEnv, db, actor, apiKey: key, log },
   )
-  assert.equal((draftRes.result as { structuredContent: { status: string } }).structuredContent.status, 'draft_saved')
+  const draftOut = (draftRes.result as { structuredContent: { draftId: string; status: string; cc: string } }).structuredContent
+  assert.equal(draftOut.status, 'draft_saved')
+  assert.equal(draftOut.cc, 'cc@example.com')
+
+  const updateDraftRes = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 51,
+      method: 'tools/call',
+      params: { name: 'update_draft', arguments: { draftId: draftOut.draftId, subject: 'Updated draft reply' } },
+    },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.equal((updateDraftRes.result as { structuredContent: { status: string } }).structuredContent.status, 'draft_updated')
+
+  const deleteDenied = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 52, method: 'tools/call', params: { name: 'delete_draft', arguments: { draftId: draftOut.draftId } } },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.equal((deleteDenied.result as { isError?: boolean }).isError, true)
+
+  // Batch triage supports snooze & labels, while trash requires destructive permission.
+  const batchLabel = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 53,
+      method: 'tools/call',
+      params: { name: 'act_threads', arguments: { threadIds: ['t-agent'], action: 'label', label: 'otp' } },
+    },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.equal((batchLabel.result as { structuredContent: { ok: boolean } }).structuredContent.ok, true)
+
+  const trashDenied = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 54,
+      method: 'tools/call',
+      params: { name: 'act_threads', arguments: { threadIds: ['t-agent'], action: 'trash' } },
+    },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.equal((trashDenied.result as { isError?: boolean }).isError, true)
+
+  // Resources and prompts work and respect permissions.
+  const resRead = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 55, method: 'resources/read', params: { uri: 'powerbox://threads/t-agent' } },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.match((resRead.result as { contents: { text: string }[] }).contents[0].text, /842913/)
+
+  const promptRes = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 56, method: 'prompts/get', params: { name: 'daily_briefing', arguments: {} } },
+    { env: dummyEnv, db, actor, apiKey: key, log },
+  )
+  assert.ok((promptRes.result as { messages: unknown[] }).messages.length === 1)
 
   const sendDenied = await handleMcpRpc(
     {
@@ -220,8 +316,165 @@ test('hosted MCP RPC enforces address scope, extracts OTP codes, creates drafts,
   )
   assert.equal((sendDenied.result as { isError?: boolean }).isError, true)
 
+  // Enabling destructive on BOTH workspace and key unlocks delete_draft, and workspace kill switch blocks everything.
+  await updateWorkspaceSettings(db, { mcp: { allowDestructive: true } }, 'founder@acme.dev')
+  const updatedKey = await updateApiKeyPermissions(db, key.id, { destructive: true })
+  const deleteAllowed = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'delete_draft', arguments: { draftId: draftOut.draftId } } },
+    { env: dummyEnv, db, actor, apiKey: updatedKey, log },
+  )
+  assert.equal((deleteAllowed.result as { structuredContent: { status: string } }).structuredContent.status, 'deleted')
+
+  await updateWorkspaceSettings(db, { mcp: { enabled: false } }, 'founder@acme.dev')
+  const disabledList = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 8, method: 'tools/list' },
+    { env: dummyEnv, db, actor, apiKey: updatedKey, log },
+  )
+  assert.deepEqual((disabledList.result as { tools: unknown[] }).tools, [])
+  const disabledCall = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'list_unread', arguments: {} } },
+    { env: dummyEnv, db, actor, apiKey: updatedKey, log },
+  )
+  assert.equal((disabledCall.result as { isError?: boolean }).isError, true)
+
   // Audit log captured every MCP call including the denied send.
-  const { items: audit } = await listAudit(db, { limit: 20 })
+  const { items: audit } = await listAudit(db, { limit: 30 })
   assert.ok(audit.some((a) => a.action === 'mcp:extract_verification_code' && a.status === 'ok'))
   assert.ok(audit.some((a) => a.action === 'mcp:send_email' && a.status === 'denied'))
+  assert.ok(audit.some((a) => a.action === 'mcp:list_unread' && a.status === 'denied'))
+})
+
+test('MCP read_attachment reads text files and enforces workspace and key attachment permissions', async () => {
+  const db = openDb()
+  const now = Date.now()
+  const boundary = 'pb-att-boundary'
+  const rawMime = new TextEncoder().encode(
+    [
+      'From: billing@vendor.example',
+      'To: ops@acme.dev',
+      'Subject: March invoice',
+      'Message-ID: <inv1@vendor.example>',
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'Invoice attached.',
+      `--${boundary}`,
+      'Content-Type: text/csv; name="invoice.csv"',
+      'Content-Disposition: attachment; filename="invoice.csv"',
+      '',
+      'item,amount\nHosting,42.00\n',
+      `--${boundary}--`,
+      '',
+    ].join('\r\n'),
+  )
+  const objects = new Map<string, Uint8Array>([['mail/m-att', rawMime]])
+  const env = {
+    ...dummyEnv,
+    MAIL: {
+      async get(key: string) {
+        const buf = objects.get(key)
+        return buf ? { arrayBuffer: async () => buf.slice().buffer } : null
+      },
+    },
+  } as unknown as Settings
+
+  await db.run("INSERT INTO domains(name, created_at) VALUES ('acme.dev', ?)", now)
+  await db.run(
+    "INSERT INTO addresses(address, created_by, created_at, source, active) VALUES ('ops@acme.dev','founder@acme.dev',?,'manual',1)",
+    now,
+  )
+  await db.run(
+    `INSERT INTO messages(id,address,folder,sender,recipient,subject,body,created_at,unread,starred,raw_key,thread_id,delivery,attachments,raw_bytes)
+     VALUES ('m-att','ops@acme.dev','inbox','billing@vendor.example','ops@acme.dev','March invoice','Invoice attached.',?,1,0,'mail/m-att','t-att','received','["invoice.csv"]',?)`,
+    now,
+    rawMime.byteLength,
+  )
+
+  const { secret } = await createApiKey(
+    db,
+    { email: 'founder@acme.dev', admin: true, send: true },
+    { name: 'Ops Reader', mode: 'read-only', addresses: ['ops@acme.dev'] },
+  )
+  const { actor, key } = await verifyApiKey(db, secret, env)
+  const log = (entry: AuditEntry) =>
+    recordAudit(db, { actor: actor.email, via: 'api-key', keyId: key.id }, entry)
+
+  const readRes = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'read_attachment', arguments: { messageId: 'm-att', index: 0 } },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  const att = (readRes.result as { structuredContent: { name: string; text: string } }).structuredContent
+  assert.equal(att.name, 'invoice.csv')
+  assert.match(att.text, /Hosting,42\.00/)
+
+  // Workspace switch blocks attachment reading across every key immediately.
+  await updateWorkspaceSettings(db, { mcp: { allowAttachments: false } }, 'founder@acme.dev')
+  const blocked = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'read_attachment', arguments: { messageId: 'm-att', index: 0 } },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  assert.equal((blocked.result as { isError?: boolean }).isError, true)
+
+  // Re-enabling workspace toggle while revoking per-key attachment permission still blocks this key.
+  await updateWorkspaceSettings(db, { mcp: { allowAttachments: true } }, 'founder@acme.dev')
+  const narrowed = await updateApiKeyPermissions(db, key.id, { attachments: false })
+  const keyBlocked = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'read_attachment', arguments: { messageId: 'm-att', index: 0 } },
+    },
+    { env, db, actor, apiKey: narrowed, log },
+  )
+  assert.equal((keyBlocked.result as { isError?: boolean }).isError, true)
+
+  // Send-guarded key supports dryRun preview without sending.
+  const { secret: sendSecret } = await createApiKey(
+    db,
+    { email: 'founder@acme.dev', admin: true, send: true },
+    {
+      name: 'Guarded Sender',
+      mode: 'send-guarded',
+      addresses: ['ops@acme.dev'],
+      recipientAllowlist: ['@vendor.example'],
+    },
+  )
+  const sender = await verifyApiKey(db, sendSecret, env)
+  const preview = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'send_email',
+        arguments: {
+          from: 'ops@acme.dev',
+          to: 'billing@vendor.example',
+          cc: 'finance@vendor.example',
+          subject: 'Receipt',
+          body: 'Received, thanks!',
+          dryRun: true,
+        },
+      },
+    },
+    { env, db, actor: sender.actor, apiKey: sender.key, log },
+  )
+  const previewOut = (preview.result as { structuredContent: { dryRun: boolean; recipientCount: number; status: string } }).structuredContent
+  assert.equal(previewOut.dryRun, true)
+  assert.equal(previewOut.recipientCount, 2)
+  assert.equal(previewOut.status, 'would_send')
 })
