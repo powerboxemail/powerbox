@@ -1,10 +1,15 @@
 import type { Store } from '@powerbox/storage'
+import {
+  sanitizeKeyPermissions,
+  type ApiKeyMode,
+  type McpKeyPermissions,
+} from '../mcp-permissions'
 import { Problem, type Settings } from './access'
 import { today } from './apps/config'
 import type { Actor } from './edition'
 import { currentMember } from './member'
 
-export type ApiKeyMode = 'read-only' | 'draft-only' | 'send-guarded'
+export type { ApiKeyMode, McpKeyPermissions }
 
 export const API_KEY_PREFIX = 'pb_live_'
 
@@ -17,6 +22,7 @@ export type ApiKeyRecord = {
   addresses: string[] | null
   recipientAllowlist: string[] | null
   maxSendsPerDay: number | null
+  mcpPermissions: McpKeyPermissions | null
   lastUsedAt: number | null
   createdAt: number
   revokedAt: number | null
@@ -31,6 +37,7 @@ type ApiKeyRow = {
   addresses_json: string | null
   recipient_allowlist_json: string | null
   max_sends_per_day: number | null
+  mcp_permissions_json?: string | null
   last_used_at: number | null
   created_at: number
   revoked_at: number | null
@@ -65,6 +72,12 @@ function mapRow(r: ApiKeyRow): ApiKeyRecord {
       ? (JSON.parse(r.recipient_allowlist_json) as string[])
       : null,
     maxSendsPerDay: r.max_sends_per_day,
+    mcpPermissions: r.mcp_permissions_json
+      ? sanitizeKeyPermissions(
+          r.mode,
+          JSON.parse(r.mcp_permissions_json) as McpKeyPermissions,
+        )
+      : null,
     lastUsedAt: r.last_used_at,
     createdAt: r.created_at,
     revokedAt: r.revoked_at,
@@ -80,6 +93,7 @@ export async function createApiKey(
     addresses?: string[]
     recipientAllowlist?: string[]
     maxSendsPerDay?: number
+    mcpPermissions?: McpKeyPermissions
   },
 ): Promise<{ key: ApiKeyRecord; secret: string }> {
   const id = crypto.randomUUID()
@@ -95,12 +109,13 @@ export async function createApiKey(
     : null
   const maxSends =
     input.maxSendsPerDay !== undefined ? Math.max(1, Math.floor(input.maxSendsPerDay)) : null
+  const mcpPermissions = sanitizeKeyPermissions(input.mode, input.mcpPermissions)
 
   await db.run(
     `INSERT INTO api_keys(
        id, name, prefix, key_hash, created_by, mode,
-       addresses_json, recipient_allowlist_json, max_sends_per_day, created_at
-     ) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+       addresses_json, recipient_allowlist_json, max_sends_per_day, mcp_permissions_json, created_at
+     ) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     id,
     input.name.trim(),
     prefix,
@@ -110,6 +125,7 @@ export async function createApiKey(
     addresses ? JSON.stringify(addresses) : null,
     allowlist ? JSON.stringify(allowlist) : null,
     maxSends,
+    mcpPermissions ? JSON.stringify(mcpPermissions) : null,
     now,
   )
 
@@ -124,11 +140,31 @@ export async function createApiKey(
       addresses,
       recipientAllowlist: allowlist,
       maxSendsPerDay: maxSends,
+      mcpPermissions,
       lastUsedAt: null,
       createdAt: now,
       revokedAt: null,
     },
   }
+}
+
+export async function updateApiKeyPermissions(
+  db: Store,
+  id: string,
+  permissions: McpKeyPermissions,
+): Promise<ApiKeyRecord> {
+  const existing = await activeApiKey(db, id)
+  if (!existing) throw new Problem(404, 'API key not found.')
+  const next = sanitizeKeyPermissions(existing.mode, {
+    ...(existing.mcpPermissions ?? {}),
+    ...permissions,
+  })
+  await db.run(
+    'UPDATE api_keys SET mcp_permissions_json=? WHERE id=? AND revoked_at IS NULL',
+    next ? JSON.stringify(next) : null,
+    id,
+  )
+  return { ...existing, mcpPermissions: next }
 }
 
 export async function listApiKeys(db: Store): Promise<ApiKeyRecord[]> {

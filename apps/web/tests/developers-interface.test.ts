@@ -66,6 +66,14 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
 
   const keys: ApiKeyItem[] = []
   const hooks: WebhookItem[] = []
+  let mcpSettings = {
+    enabled: true,
+    allowAttachments: true,
+    allowTriage: true,
+    allowDestructive: false,
+    allowOtp: true,
+    allowKnowledge: true,
+  }
   const transport: DevelopersTransport = {
     listKeys: async () => ({ items: [...keys] }),
     createKey: async (body) => {
@@ -77,6 +85,7 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
         addresses: body.addresses ?? null,
         recipientAllowlist: body.recipientAllowlist ?? null,
         maxSendsPerDay: body.maxSendsPerDay ?? null,
+        mcpPermissions: body.mcpPermissions ?? null,
         lastUsedAt: null,
         createdAt: Date.now(),
       }
@@ -106,6 +115,11 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
       if (idx >= 0) hooks.splice(idx, 1)
       return { ok: true }
     },
+    getMcpSettings: async () => ({ ...mcpSettings }),
+    updateMcpSettings: async (patch) => {
+      mcpSettings = { ...mcpSettings, ...patch }
+      return { ...mcpSettings }
+    },
   }
 
   const { getByLabelText } = render(
@@ -117,6 +131,25 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
     .filter(({ offPage, component }) => !offPage && component !== 'more')) {
     assert.ok(entry.label, entry.component)
   }
+
+  // Toggle workspace MCP permissions via createAgent.
+  const toggleRes = await agent.act({
+    steps: [
+      { ref: 'Trash and draft deletion', action: 'toggle' },
+      { ref: 'Attachment reading', action: 'toggle' },
+    ],
+  })
+  assert.ok(toggleRes.ok, toggleRes.error?.message)
+  await waitFor(() => {
+    assert.equal(mcpSettings.allowDestructive, true)
+    assert.equal(mcpSettings.allowAttachments, false)
+  })
+
+  // Customize per-key MCP capability checkbox before minting the key.
+  const capRes = await agent.act({
+    steps: [{ ref: 'Read attachments', action: 'toggle' }],
+  })
+  assert.ok(capRes.ok, capRes.error?.message)
 
   fireEvent.change(getByLabelText('Key name'), { target: { value: 'CI Bot' } })
   fireEvent.change(getByLabelText('Address scope'), { target: { value: 'agent@acme.dev' } })
@@ -144,6 +177,9 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
   assert.match(config.mcpServers.powerbox.headers.Authorization, /^Bearer /)
   assert.equal(keys.length, 1)
   assert.deepEqual(keys[0].addresses, ['agent@acme.dev'])
+  assert.equal(keys[0].mcpPermissions?.attachments, false)
+  assert.equal(keys[0].mcpPermissions?.drafts, true)
+  assert.equal(keys[0].mcpPermissions?.destructive, false)
 
   const revokeRes = await agent.act({
     steps: [{ ref: 'Revoke CI Bot', action: 'press' }],

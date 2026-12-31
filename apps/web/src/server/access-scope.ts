@@ -1,5 +1,9 @@
 import type { Store } from '@powerbox/storage'
 import edition from '#edition'
+import {
+  DEFAULT_MCP_SETTINGS,
+  type McpWorkspaceSettings,
+} from '../mcp-permissions'
 import { Problem } from './access'
 import type { ApiKeyRecord } from './api-keys'
 import type { Actor } from './edition'
@@ -29,11 +33,14 @@ export type WorkspaceSettings = {
   adminMailboxAccess: AdminMailboxAccess
   /** Deliver purely internal same-domain mail (and internal BCCs) directly without external SMTP. */
   directInternalDelivery: boolean
+  /** Workspace-wide MCP server toggles and guardrails. */
+  mcp: McpWorkspaceSettings
 }
 
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   adminMailboxAccess: 'all',
   directInternalDelivery: true,
+  mcp: { ...DEFAULT_MCP_SETTINGS },
 }
 
 export type AddressMember = {
@@ -65,6 +72,13 @@ export type AccessScope = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DOMAIN_SCOPE_RE = /^@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
 
+const boolSetting = (raw: string | undefined, fallback: boolean) =>
+  raw === '0' || raw === 'false'
+    ? false
+    : raw === '1' || raw === 'true'
+      ? true
+      : fallback
+
 export async function getWorkspaceSettings(
   db: Store,
 ): Promise<WorkspaceSettings> {
@@ -73,24 +87,47 @@ export async function getWorkspaceSettings(
   )
   const map = new Map(rows.map((r) => [r.key, r.value]))
   const adminAccess = map.get('admin_mailbox_access')
-  const directDelivery = map.get('direct_internal_delivery')
   return {
     adminMailboxAccess:
       adminAccess === 'assigned_only' || adminAccess === 'all'
         ? adminAccess
         : DEFAULT_WORKSPACE_SETTINGS.adminMailboxAccess,
-    directInternalDelivery:
-      directDelivery === '0' || directDelivery === 'false'
-        ? false
-        : directDelivery === '1' || directDelivery === 'true'
-          ? true
-          : DEFAULT_WORKSPACE_SETTINGS.directInternalDelivery,
+    directInternalDelivery: boolSetting(
+      map.get('direct_internal_delivery'),
+      DEFAULT_WORKSPACE_SETTINGS.directInternalDelivery,
+    ),
+    mcp: {
+      enabled: boolSetting(map.get('mcp_enabled'), DEFAULT_MCP_SETTINGS.enabled),
+      allowAttachments: boolSetting(
+        map.get('mcp_allow_attachments'),
+        DEFAULT_MCP_SETTINGS.allowAttachments,
+      ),
+      allowTriage: boolSetting(
+        map.get('mcp_allow_triage'),
+        DEFAULT_MCP_SETTINGS.allowTriage,
+      ),
+      allowDestructive: boolSetting(
+        map.get('mcp_allow_destructive'),
+        DEFAULT_MCP_SETTINGS.allowDestructive,
+      ),
+      allowOtp: boolSetting(map.get('mcp_allow_otp'), DEFAULT_MCP_SETTINGS.allowOtp),
+      allowKnowledge: boolSetting(
+        map.get('mcp_allow_knowledge'),
+        DEFAULT_MCP_SETTINGS.allowKnowledge,
+      ),
+    },
   }
+}
+
+export type WorkspaceSettingsPatch = {
+  adminMailboxAccess?: AdminMailboxAccess
+  directInternalDelivery?: boolean
+  mcp?: Partial<McpWorkspaceSettings>
 }
 
 export async function updateWorkspaceSettings(
   db: Store,
-  patch: Partial<WorkspaceSettings>,
+  patch: WorkspaceSettingsPatch,
   actorEmail: string,
   now = Date.now(),
 ): Promise<WorkspaceSettings> {
@@ -108,6 +145,21 @@ export async function updateWorkspaceSettings(
       'direct_internal_delivery',
       patch.directInternalDelivery ? '1' : '0',
     ])
+  }
+  if (patch.mcp) {
+    const mcpMap: [keyof McpWorkspaceSettings, string][] = [
+      ['enabled', 'mcp_enabled'],
+      ['allowAttachments', 'mcp_allow_attachments'],
+      ['allowTriage', 'mcp_allow_triage'],
+      ['allowDestructive', 'mcp_allow_destructive'],
+      ['allowOtp', 'mcp_allow_otp'],
+      ['allowKnowledge', 'mcp_allow_knowledge'],
+    ]
+    for (const [field, key] of mcpMap) {
+      if (patch.mcp[field] !== undefined) {
+        writes.push([key, patch.mcp[field] ? '1' : '0'])
+      }
+    }
   }
   for (const [key, value] of writes) {
     await db.run(

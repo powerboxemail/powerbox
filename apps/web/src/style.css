@@ -3194,9 +3194,31 @@ select:focus {
 .toggleRow span {
   display: grid;
 }
-.toggleRow small {
+.toggleRow small,
+.toggleRow [data-slot='field-description'] {
   color: var(--text-3);
   font-size: var(--fs-xs);
+  margin: 0;
+}
+.toggleRow [data-slot='field-label'] {
+  font-weight: 600;
+  color: var(--text);
+}
+.mcpSettingsList {
+  display: grid;
+  gap: 0.5rem;
+}
+.mcpCapsGroup {
+  display: grid;
+  gap: 0.45rem;
+}
+.mcpCapsTitle {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.mcpCapsGroup .hint {
+  margin: 0;
 }
 [data-slot='switch'] {
   position: relative;

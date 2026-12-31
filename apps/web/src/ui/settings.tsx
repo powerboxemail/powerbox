@@ -102,6 +102,8 @@ export function SettingsSection({ id }: { id: SectionId }) {
               admin={session.admin}
               identities={session.identities}
               domains={session.domains}
+              apps={session.apps}
+              initialMcpSettings={session.workspaceSettings?.mcp}
               origin={session.apiOrigin}
             />
             {session.admin && (

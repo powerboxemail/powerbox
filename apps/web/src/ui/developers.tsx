@@ -1,22 +1,34 @@
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
-import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import {
   SegmentedControl,
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control'
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
 import { Check, KeyRound, Terminal, Webhook } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../mail-api'
-import type { Contact, DomainSummary, Identity } from '../model'
+import {
+  DEFAULT_MCP_SETTINGS,
+  defaultKeyPermissions,
+  MCP_CAPABILITIES,
+  modeAllowsCapability,
+  resolveKeyPermissions,
+  type ApiKeyMode,
+  type McpCapability,
+  type McpKeyPermissions,
+  type McpWorkspaceSettings,
+} from '../mcp-permissions'
+import type { Contact, DomainSummary, Identity, WorkspaceSettings } from '../model'
 import { CopyBlock } from './accounts'
 import { ago } from './data'
 import { SuggestInput, type Suggestion } from './suggest-input'
 import { toast } from './toast'
 
-export type ApiKeyMode = 'read-only' | 'draft-only' | 'send-guarded'
+export type { ApiKeyMode, McpKeyPermissions, McpWorkspaceSettings }
 
 export type ApiKeyItem = {
   id: string
@@ -26,6 +38,7 @@ export type ApiKeyItem = {
   addresses: string[] | null
   recipientAllowlist: string[] | null
   maxSendsPerDay: number | null
+  mcpPermissions?: McpKeyPermissions | null
   lastUsedAt: number | null
   createdAt: number
 }
@@ -47,6 +60,7 @@ export type DevelopersTransport = {
     addresses?: string[]
     recipientAllowlist?: string[]
     maxSendsPerDay?: number
+    mcpPermissions?: McpKeyPermissions
   }) => Promise<{ key: ApiKeyItem; secret: string }>
   revokeKey: (id: string) => Promise<{ ok: boolean }>
   listWebhooks: () => Promise<{ items: WebhookItem[] }>
@@ -59,6 +73,10 @@ export type DevelopersTransport = {
   deleteWebhook: (id: string) => Promise<{ ok: boolean }>
   /** People this workspace writes with, to suggest as allowed recipients. */
   listContacts?: () => Promise<{ items: Contact[] }>
+  getMcpSettings?: () => Promise<McpWorkspaceSettings>
+  updateMcpSettings?: (
+    patch: Partial<McpWorkspaceSettings>,
+  ) => Promise<McpWorkspaceSettings>
 }
 
 async function deleteJson(path: string): Promise<{ ok: boolean }> {
@@ -80,6 +98,14 @@ const defaultTransport: DevelopersTransport = {
     api<{ webhook: WebhookItem; secret: string }>('v1/webhooks', body),
   deleteWebhook: (id) => deleteJson(`v1/webhooks/${encodeURIComponent(id)}`),
   listContacts: () => api<{ items: Contact[] }>('contacts'),
+  getMcpSettings: () =>
+    api<WorkspaceSettings>('workspace/settings').then(
+      (s) => s.mcp ?? { ...DEFAULT_MCP_SETTINGS },
+    ),
+  updateMcpSettings: (patch) =>
+    api<WorkspaceSettings>('workspace/settings', { mcp: patch }).then(
+      (s) => s.mcp ?? { ...DEFAULT_MCP_SETTINGS, ...patch },
+    ),
 }
 
 const KEY_NAMES = [
@@ -96,6 +122,62 @@ const SEND_LIMITS: Suggestion[] = [
   { value: '200', note: 'A busy inbox' },
   { value: '1000', note: 'An app’s own mail' },
 ]
+
+const KEY_CAP_OPTIONS: {
+  key: McpCapability
+  label: string
+  appsOnly?: boolean
+}[] = [
+  { key: 'attachments', label: 'Read attachments' },
+  { key: 'otp', label: 'Extract codes & links' },
+  { key: 'drafts', label: 'Manage drafts' },
+  { key: 'triage', label: 'Triage conversations' },
+  { key: 'destructive', label: 'Trash & delete drafts' },
+  { key: 'send', label: 'Send & schedule mail' },
+  { key: 'knowledge', label: 'Search app knowledge', appsOnly: true },
+]
+
+const WORKSPACE_MCP_TOGGLES: {
+  key: Exclude<keyof McpWorkspaceSettings, 'enabled'>
+  label: string
+  description: string
+  appsOnly?: boolean
+}[] = [
+  {
+    key: 'allowAttachments',
+    label: 'Attachment reading',
+    description: 'Let MCP agents inspect text, CSV, image, and PDF/Office attachments.',
+  },
+  {
+    key: 'allowTriage',
+    label: 'Thread triage',
+    description: 'Allow archiving, labeling, snoozing, starring, muting, and assigning threads.',
+  },
+  {
+    key: 'allowDestructive',
+    label: 'Trash and draft deletion',
+    description: 'Allow moving mail to Trash, reporting spam, and deleting saved drafts.',
+  },
+  {
+    key: 'allowOtp',
+    label: 'OTP and link polling',
+    description: 'Extract verification codes and magic links, with optional short-polling.',
+  },
+  {
+    key: 'allowKnowledge',
+    label: 'App knowledge search',
+    description: 'Let MCP agents search indexed Powerapp knowledge bases for context.',
+    appsOnly: true,
+  },
+]
+
+function summarizeKeyCapabilities(item: ApiKeyItem, apps: boolean): string {
+  const resolved = resolveKeyPermissions(item.mode, item.mcpPermissions)
+  const enabled = MCP_CAPABILITIES.filter(
+    (c) => (apps || c !== 'knowledge') && resolved[c],
+  )
+  return enabled.length ? enabled.join(', ') : 'basic read only'
+}
 
 /** Anyone can have an address at these, so allowing the domain allows anyone. */
 const PUBLIC_MAIL =
@@ -125,6 +207,8 @@ export function DevelopersSettings({
   admin,
   identities = [],
   domains = [],
+  apps = false,
+  initialMcpSettings,
   origin,
   transport = defaultTransport,
 }: {
@@ -132,13 +216,21 @@ export function DevelopersSettings({
   /** This workspace's addresses and domains, to suggest. */
   identities?: readonly Pick<Identity, 'address' | 'display_name'>[]
   domains?: readonly Pick<DomainSummary, 'name'>[]
+  apps?: boolean
+  initialMcpSettings?: McpWorkspaceSettings
   origin?: string
   transport?: DevelopersTransport
 }) {
   const [keys, setKeys] = useState<ApiKeyItem[]>([])
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([])
+  const [mcpSettings, setMcpSettings] = useState<McpWorkspaceSettings>(
+    initialMcpSettings ?? { ...DEFAULT_MCP_SETTINGS },
+  )
   const [name, setName] = useState('')
   const [mode, setMode] = useState<ApiKeyMode>('draft-only')
+  const [keyCaps, setKeyCaps] = useState<Record<McpCapability, boolean>>(() =>
+    defaultKeyPermissions('draft-only'),
+  )
   const [addresses, setAddresses] = useState('')
   const [allowlist, setAllowlist] = useState('')
   const [maxSends, setMaxSends] = useState('50')
@@ -156,12 +248,14 @@ export function DevelopersSettings({
     origin ?? (typeof window !== 'undefined' ? window.location.origin : 'https://app.powerbox.email')
 
   const refresh = async () => {
-    const [k, w] = await Promise.all([
+    const [k, w, m] = await Promise.all([
       transport.listKeys().catch(() => ({ items: [] })),
       transport.listWebhooks().catch(() => ({ items: [] })),
+      transport.getMcpSettings?.().catch(() => null) ?? Promise.resolve(null),
     ])
     setKeys(k.items)
     setWebhooks(w.items)
+    if (m) setMcpSettings(m)
   }
 
   useEffect(() => {
@@ -189,10 +283,36 @@ export function DevelopersSettings({
           <KeyRound size={18} /> API &amp; MCP
         </h2>
         <p className="hint">
-          Only workspace admins can manage scoped API keys and webhooks.
+          Only workspace admins can manage scoped API keys, MCP permissions, and webhooks.
         </p>
       </section>
     )
+  }
+
+  const onModeChange = (next: ApiKeyMode) => {
+    setMode(next)
+    setKeyCaps(defaultKeyPermissions(next))
+  }
+
+  const onToggleMcpSetting = async (
+    key: keyof McpWorkspaceSettings,
+    checked: boolean,
+  ) => {
+    const prev = mcpSettings
+    const optimistic = { ...mcpSettings, [key]: checked }
+    setMcpSettings(optimistic)
+    setBusy(`mcp-${key}`)
+    try {
+      const updated =
+        (await transport.updateMcpSettings?.({ [key]: checked })) ?? optimistic
+      setMcpSettings(updated)
+      toast('MCP settings saved')
+    } catch (err) {
+      setMcpSettings(prev)
+      toast((err as Error).message, { type: 'error' })
+    } finally {
+      setBusy(null)
+    }
   }
 
   const onCreateKey = async () => {
@@ -209,6 +329,12 @@ export function DevelopersSettings({
         .map((s) => s.trim())
         .filter(Boolean)
       const parsedCap = Number(maxSends)
+      const mcpPermissions: McpKeyPermissions = {}
+      for (const cap of MCP_CAPABILITIES) {
+        if (modeAllowsCapability(mode, cap) && (apps || cap !== 'knowledge')) {
+          mcpPermissions[cap] = keyCaps[cap]
+        }
+      }
       const res = await transport.createKey({
         name: cleanName,
         mode,
@@ -219,11 +345,13 @@ export function DevelopersSettings({
           mode === 'send-guarded' && Number.isFinite(parsedCap) && parsedCap > 0
             ? Math.min(Math.floor(parsedCap), 100_000)
             : undefined,
+        mcpPermissions,
       })
       setMintedSecret(res.secret)
       setName('')
       setAddresses('')
       setAllowlist('')
+      setKeyCaps(defaultKeyPermissions(mode))
       await refresh()
       toast(`Created API key "${res.key.name}"`)
     } catch (err) {
@@ -304,6 +432,10 @@ export function DevelopersSettings({
     2,
   )
 
+  const visibleKeyCaps = KEY_CAP_OPTIONS.filter(
+    (opt) => (!opt.appsOnly || apps) && modeAllowsCapability(mode, opt.key),
+  )
+
   return (
     <>
       <section className="card" id="api-keys">
@@ -328,7 +460,7 @@ export function DevelopersSettings({
           <FieldLabel>Permission mode</FieldLabel>
           <SegmentedControl
             value={mode}
-            onValueChange={(v) => v && setMode(v as ApiKeyMode)}
+            onValueChange={(v) => v && onModeChange(v as ApiKeyMode)}
           >
             <SegmentedControlIndicator />
             <SegmentedControlItem value="read-only">Read-only</SegmentedControlItem>
@@ -336,6 +468,30 @@ export function DevelopersSettings({
             <SegmentedControlItem value="send-guarded">Send-guarded</SegmentedControlItem>
           </SegmentedControl>
         </Field>
+
+        <div className="mcpCapsGroup">
+          <span className="mcpCapsTitle">MCP capabilities</span>
+          <p className="hint">
+            Choose which MCP tools this key may invoke. Workspace MCP settings also cap every key.
+          </p>
+          <div className="checkboxRow" role="group" aria-label="MCP capabilities">
+            {visibleKeyCaps.map((opt) => (
+              <Field key={opt.key} className="checkField">
+                <Checkbox
+                  checked={keyCaps[opt.key]}
+                  onCheckedChange={(v) =>
+                    setKeyCaps((prev) => ({ ...prev, [opt.key]: v === true }))
+                  }
+                >
+                  <CheckboxIndicator>
+                    <Check size={12} />
+                  </CheckboxIndicator>
+                </Checkbox>
+                <FieldLabel>{opt.label}</FieldLabel>
+              </Field>
+            ))}
+          </div>
+        </div>
 
         <SuggestInput
           list
@@ -402,6 +558,7 @@ export function DevelopersSettings({
                   <small className="hint">
                     {item.prefix}… · {item.mode}
                     {item.addresses?.length ? ` · ${item.addresses.join(', ')}` : ' · all addresses'}
+                    {` · MCP: ${summarizeKeyCapabilities(item, apps)}`}
                     {item.lastUsedAt ? ` · used ${ago(item.lastUsedAt)}` : ''}
                   </small>
                 </span>
@@ -423,6 +580,49 @@ export function DevelopersSettings({
         <h2>
           <Terminal size={18} /> MCP server for AI agents
         </h2>
+        <p className="hint">
+          Control what AI agents connected over MCP can do across this workspace.
+          Disabling a capability here blocks it for every API key immediately.
+        </p>
+
+        <div className="mcpSettingsList">
+          <Field className="toggleRow">
+            <span>
+              <FieldLabel>Enable MCP server</FieldLabel>
+              <FieldDescription>
+                Accept JSON-RPC tool, resource, and prompt requests at <code>/api/v1/mcp</code>.
+              </FieldDescription>
+            </span>
+            <Switch
+              checked={mcpSettings.enabled}
+              disabled={busy === 'mcp-enabled'}
+              onCheckedChange={(checked) =>
+                void onToggleMcpSetting('enabled', checked)
+              }
+            >
+              <SwitchThumb />
+            </Switch>
+          </Field>
+
+          {WORKSPACE_MCP_TOGGLES.filter((t) => !t.appsOnly || apps).map((t) => (
+            <Field key={t.key} className="toggleRow">
+              <span>
+                <FieldLabel>{t.label}</FieldLabel>
+                <FieldDescription>{t.description}</FieldDescription>
+              </span>
+              <Switch
+                checked={mcpSettings[t.key]}
+                disabled={!mcpSettings.enabled || busy === `mcp-${t.key}`}
+                onCheckedChange={(checked) =>
+                  void onToggleMcpSetting(t.key, checked)
+                }
+              >
+                <SwitchThumb />
+              </Switch>
+            </Field>
+          ))}
+        </div>
+
         <p className="hint">
           Connect Claude Code, T3 Code or Cursor to this inbox. There’s nothing to
           install: create a key above, then add this to <code>.mcp.json</code> in
