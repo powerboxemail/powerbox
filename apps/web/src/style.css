@@ -2932,7 +2932,8 @@ select:focus {
   max-width: 42%;
   min-width: 0;
 }
-.rowTags:has(.labelChips) {
+.rowTags:has(.labelChips),
+.rowTags:has(.folderTag + .snoozedTag) {
   max-width: 58%;
 }
 .rowTags:empty {
@@ -6100,6 +6101,17 @@ kbd,
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+}
+.snoozedTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  background: color-mix(in oklch, #e8a100 14%, var(--surface));
+  color: light-dark(#8a5a00, #f5c35b);
+}
+.snoozedPill {
+  gap: 0.3rem;
 }
 .mutedChip {
   cursor: pointer;

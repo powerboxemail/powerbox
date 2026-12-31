@@ -69,6 +69,7 @@ export type MessageState = {
   starred: number
   prior_folder: string | null
   snoozed_until: number | null
+  woke_at?: number | null
 }
 
 export type ActInput = {
@@ -108,7 +109,7 @@ const chunks = <T>(list: T[]) => {
 const marks = (list: unknown[]) => list.map(() => '?').join(',')
 
 const ROW_COLUMNS =
-  'id,thread_id,folder,unread,starred,prior_folder,snoozed_until,created_at,raw_key,content_key,sender,address'
+  'id,thread_id,folder,unread,starred,prior_folder,snoozed_until,woke_at,created_at,raw_key,content_key,sender,address'
 
 /** Received mail keeps its raw MIME; what you sent never has any. */
 const incoming = (r: { raw_key: string | null }) => r.raw_key !== null
@@ -134,6 +135,7 @@ const snapshot = (r: Row): MessageState => ({
   starred: r.starred,
   prior_folder: r.prior_folder,
   snoozed_until: r.snoozed_until,
+  woke_at: r.woke_at ?? null,
 })
 
 type Change = Partial<Omit<MessageState, 'id'>> & { woke_at?: number | null }
@@ -465,7 +467,11 @@ export async function act(
         (r) => incoming(r) && (r.folder === 'archive' || r.folder === 'snoozed'),
       )
       return done(
-        await move(db, target, 'inbox', () => ({ snoozed_until: null, prior_folder: null })),
+        await move(db, target, 'inbox', () => ({
+          snoozed_until: null,
+          prior_folder: null,
+          woke_at: null,
+        })),
         states(target),
       )
     }
@@ -521,7 +527,10 @@ export async function act(
       const target = rows.filter((r) => r.folder === 'quarantine')
       const ids = rows.map((r) => r.id)
       const had = [...(await labelled(db, ids, SPAM_LABEL))]
-      const changed = await move(db, target, 'inbox', () => ({ prior_folder: null }))
+      const changed = await move(db, target, 'inbox', () => ({
+        prior_folder: null,
+        woke_at: null,
+      }))
       await setLabel(db, had, SPAM_LABEL, false)
       return done(changed, [
         ...states(target),
@@ -537,6 +546,7 @@ export async function act(
         await move(db, target, 'snoozed', (r) => ({
           snoozed_until: Math.round(until),
           prior_folder: r.folder === 'snoozed' ? r.prior_folder : r.folder,
+          woke_at: null,
         })),
         states(target),
       )
@@ -544,7 +554,11 @@ export async function act(
     case 'unsnooze': {
       const target = rows.filter((r) => r.folder === 'snoozed')
       return done(
-        await move(db, target, 'inbox', () => ({ snoozed_until: null, prior_folder: null })),
+        await move(db, target, 'inbox', () => ({
+          snoozed_until: null,
+          prior_folder: null,
+          woke_at: null,
+        })),
         states(target),
       )
     }
@@ -790,6 +804,9 @@ async function restoreStates(
           : null,
       snoozed_until:
         s.folder === 'snoozed' && Number.isFinite(s.snoozed_until) ? s.snoozed_until : null,
+      ...(s.woke_at !== undefined
+        ? { woke_at: Number.isFinite(s.woke_at) ? s.woke_at : null }
+        : {}),
     }
     const key = JSON.stringify(change)
     const group = groups.get(key) ?? { change, ids: [] }

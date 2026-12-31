@@ -39,6 +39,8 @@ export type Mail = {
   hit_body?: string
   /** When a snoozed message comes back. */
   snoozed_until?: number | null
+  /** When a snoozed message returned to the inbox. */
+  woke_at?: number | null
   /** In a conversation: you sent it (it has no received original). */
   outgoing?: boolean
   /** In a conversation: its sender is blocked. */

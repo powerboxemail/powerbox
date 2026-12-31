@@ -450,6 +450,12 @@ function Reader() {
   const snoozedUntil = messages.find(
     (m) => m.folder === 'snoozed',
   )?.snoozed_until
+  const newestInbox = [...messages]
+    .reverse()
+    .find((m) => m.folder === 'inbox')
+  const wokeAt =
+    !snoozedUntil && where === 'inbox' ? (newestInbox?.woke_at ?? null) : null
+  const wokeAgo = wokeAt ? relativeTime(wokeAt) : ''
   const allOpen = messages.every((m) => expanded.has(m.id))
   const inlineAfter =
     inline && messages.some((m) => m.id === inline.after) ? inline.after : null
@@ -663,6 +669,16 @@ function Reader() {
             >
               <BellOff size={13} /> Muted
             </button>
+          )}
+          {wokeAt && (
+            <span
+              className="pill snoozedPill"
+              data-tone="warn"
+              title={'Returned to inbox ' + longDate(wokeAt)}
+            >
+              <Clock size={12} aria-hidden="true" />
+              Snoozed{wokeAgo ? ' · ' + wokeAgo : ''}
+            </span>
           )}
           <PresencePill actors={presence.others} />
           {messages.length > 1 && (

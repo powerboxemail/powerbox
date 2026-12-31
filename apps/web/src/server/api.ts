@@ -1430,6 +1430,7 @@ async function dispatch(
               starred: z.number().int(),
               prior_folder: z.string().max(20).nullable(),
               snoozed_until: z.number().int().nullable(),
+              woke_at: z.number().int().nullable().optional(),
             }),
           )
           .max(2000)
