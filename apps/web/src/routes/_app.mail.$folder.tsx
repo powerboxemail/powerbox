@@ -66,6 +66,7 @@ import {
   loadDrafts,
   loadMessages,
   loadScheduled,
+  longDate,
   scopeLabel,
   shortDate,
 } from '../ui/data'
@@ -1223,6 +1224,15 @@ function MailList() {
                             folder !== 'archive' && (
                               <span className="via folderTag">Archived</span>
                             )
+                          )}
+                          {m.folder === 'inbox' && !!m.woke_at && (
+                            <span
+                              className="via snoozedTag"
+                              title={'Snoozed · returned ' + longDate(m.woke_at)}
+                            >
+                              <Clock size={12} aria-hidden="true" />
+                              <span>Snoozed</span>
+                            </span>
                           )}
                           <RowLabels labels={m.labels ?? []} />
                           {session.team && m.assignee && (

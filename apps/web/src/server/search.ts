@@ -227,6 +227,7 @@ export type SearchRow = {
   reply_to: string | null
   attachments: string
   snoozed_until: number | null
+  woke_at: number | null
   /** Subject and body excerpt with matches between \u0002 and \u0003. */
   hit_subject?: string
   hit_body?: string
@@ -249,7 +250,7 @@ export type ConversationRow = Omit<SearchRow, 'unread' | 'starred'> & {
 }
 
 const COLUMNS_SQL =
-  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,m.snoozed_until'
+  'm.id,m.address,m.folder,m.sender,m.sender_name,m.recipient,m.subject,substr(m.body,1,140) body,m.created_at,m.unread,m.starred,m.delivery,m.thread_id,m.reply_to,m.attachments,m.snoozed_until,m.woke_at'
 export const PAGE_SIZE = LIST_PAGE_SIZE
 
 /** When a message lists: when it arrived, or came back from snooze. As in the messages_listed index. */

@@ -173,14 +173,34 @@ test('snooze hides a conversation until it is due, or until someone writes', asy
     await run(h, { action: 'read', threads: [thread] })
     await run(h, { action: 'snooze', threads: [thread], until: now + DAY })
     assert.equal(await wakeSnoozed(h.db, now + DAY / 2), 0, 'not due yet')
-    assert.equal(await wakeSnoozed(h.db, now + DAY + 1), 2)
+    const wokeAt = now + DAY + 1
+    assert.equal(await wakeSnoozed(h.db, wokeAt), 2)
     const [back] = await list(h, 'inbox')
     assert.equal(back.unread, 1, 'it comes back unread')
+    assert.equal(back.woke_at, wokeAt, 'inbox row remembers when it woke from snooze')
 
-    // A new message brings a snoozed conversation back at once.
+    // Re-snoozing clears the previous wake timestamp, while undo restores it.
+    const resnoozed = await run(h, { action: 'snooze', threads: [thread], until: now + 3 * DAY })
+    await undo(h, resnoozed.undo)
+    assert.equal((await list(h, 'inbox'))[0].woke_at, wokeAt, 'undo restores wake timestamp')
+
+    // Manually unsnoozing or moving back from archive clears stale snooze indicators.
+    await run(h, { action: 'snooze', threads: [thread], until: now + 3 * DAY })
+    await run(h, { action: 'unsnooze', threads: [thread] })
+    assert.equal((await list(h, 'inbox'))[0].woke_at, null)
+
+    await run(h, { action: 'snooze', threads: [thread], until: now + 4 * DAY })
+    await wakeSnoozed(h.db, now + 4 * DAY + 1)
+    assert.equal((await list(h, 'inbox'))[0].woke_at, now + 4 * DAY + 1)
+    await run(h, { action: 'archive', threads: [thread] })
+    await run(h, { action: 'inbox', threads: [thread] })
+    assert.equal((await list(h, 'inbox'))[0].woke_at, null)
+
+    // A new message brings a snoozed conversation back at once, without a snoozed badge on the new reply.
     await run(h, { action: 'snooze', threads: [thread], until: now + 7 * DAY })
     await deliver(h, rawMail({ from: 'ana@client.example', subject: 'Re: Plans', messageId: '<a3@client.example>', headers: { 'In-Reply-To': '<a2@client.example>' } }))
     assert.deepEqual((await h.db.all<{ folder: string }>("SELECT folder FROM messages WHERE thread_id=? AND folder<>'sent'", thread)).map((r) => r.folder), ['inbox', 'inbox', 'inbox'])
+    assert.equal((await list(h, 'inbox'))[0].woke_at, null)
   } finally {
     h.file.close()
   }
