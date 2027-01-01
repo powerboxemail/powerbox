@@ -1533,6 +1533,22 @@ select:focus {
   border-end-start-radius: 0;
   margin-inline-start: 1px;
 }
+.remindTrigger[data-active='true'] {
+  background: var(--soft);
+  color: var(--a-text);
+  border-radius: 999px;
+  gap: 0.35rem;
+  padding-inline: 0.6rem;
+  max-width: 14rem;
+}
+.remindTrigger[data-active='true']:hover {
+  background: var(--soft-strong);
+}
+.remindLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .scheduledPanel > .notice {
   margin: 0;
   padding: 0.75rem 1rem;

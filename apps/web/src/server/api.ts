@@ -76,7 +76,10 @@ import {
   blockedAmong,
   blockedSenders,
   emptyTrash,
+  followUpOf,
   isMuted,
+  setFollowUpReminder,
+  validateFollowUpUntil,
 } from './actions'
 import { escapeHtml, htmlToText, sanitizeHtml } from './html'
 import {
@@ -1326,10 +1329,11 @@ async function dispatch(
         offset,
       )
     const messages = pageOf('DESC', 6, page * 5)
-    const [rows, muted, assignee] = await Promise.all([
+    const [rows, muted, assignee, followUpAt] = await Promise.all([
       messages,
       isMuted(db, threadId),
       assigneeOf(db, threadId),
+      followUpOf(db, threadId),
     ])
     if (!rows.length && !accessScope.unrestricted) {
       throw new Problem(404, 'Conversation not found.')
@@ -1393,6 +1397,7 @@ async function dispatch(
     return Response.json({
       muted,
       assignee,
+      followUpAt,
       items: items.slice(0, 5),
       start: items[5],
       total: counted[0]?.n ?? page * 5 + rows.length,
@@ -1804,9 +1809,17 @@ async function dispatch(
   }
   if (path === '/api/send' && !get) {
     const input = z
-      .object({ id: z.uuid(), force: z.boolean().optional() })
+      .object({
+        id: z.uuid(),
+        force: z.boolean().optional(),
+        remindAt: z.number().int().optional(),
+      })
       .and(legacyDraft.partial())
       .parse(await request.json())
+    const remindAt =
+      input.remindAt !== undefined
+        ? validateFollowUpUntil(input.remindAt, Date.now())
+        : null
     // Older clients send the whole draft; store it first, then send what's stored.
     if (input.from !== undefined && input.to !== undefined) {
       const content = {
@@ -1840,7 +1853,7 @@ async function dispatch(
     if (refused) return refused
     if (!actor.send)
       throw new Problem(403, 'You do not have permission to send mail.')
-    await sendStoredDraft(
+    const sent = await sendStoredDraft(
       env,
       db,
       actor.email,
@@ -1849,6 +1862,14 @@ async function dispatch(
       undefined,
       { actor, account: owner, accessScope },
     )
+    if (remindAt !== null) {
+      await setFollowUpReminder(db, {
+        threadId: sent.threadId,
+        address: draft.from,
+        messageId: sent.id,
+        remindAt,
+      })
+    }
     await log({
       category: 'mail',
       action: 'mail.send',

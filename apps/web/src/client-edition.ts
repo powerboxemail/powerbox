@@ -8,6 +8,9 @@ export type OpenConversation = {
   message: string
   address: string | null
   subject: string
+  starred?: boolean
+  muted?: boolean
+  followUpAt?: number | null
 }
 
 /** A draft being written, as tools in its composer see and change it. */

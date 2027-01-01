@@ -128,6 +128,7 @@ export type ThreadPage = Page<Mail> & {
   start?: Mail
   muted: boolean
   assignee?: string | null
+  followUpAt?: number | null
 }
 export const loadThread = (id: string, page: number, folder = '') =>
   api<ThreadPage>(

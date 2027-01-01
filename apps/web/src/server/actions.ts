@@ -48,6 +48,8 @@ export const ACTIONS = [
   'unblock',
   'assign',
   'unassign',
+  'remind',
+  'unremind',
   'set',
 ] as const
 export type Action = (typeof ACTIONS)[number]
@@ -457,10 +459,21 @@ export async function act(
     }
     case 'archive': {
       const target = rows.filter((r) => r.folder === 'inbox' || r.folder === 'snoozed')
-      return done(
-        await move(db, target, 'archive', () => ({ snoozed_until: null, prior_folder: null })),
-        states(target),
-      )
+      const sent = target.filter((r) => !incoming(r) && r.prior_folder === 'sent')
+      const received = target.filter((r) => !(!incoming(r) && r.prior_folder === 'sent'))
+      let changed = 0
+      if (received.length)
+        changed += await move(db, received, 'archive', () => ({
+          snoozed_until: null,
+          prior_folder: null,
+        }))
+      if (sent.length)
+        changed += await move(db, sent, 'sent', () => ({
+          snoozed_until: null,
+          prior_folder: null,
+          woke_at: null,
+        }))
+      return done(changed, states(target))
     }
     case 'inbox': {
       const target = rows.filter(
@@ -766,6 +779,69 @@ export async function act(
           : [],
       )
     }
+    case 'remind':
+    case 'unremind': {
+      const threads = [...new Set(rows.map((r) => r.thread_id))]
+      if (!threads.length) return done(0)
+      const prior = new Map<string, number>()
+      for (const part of chunks(threads))
+        for (const r of await db.all<{ thread_id: string; remind_at: number }>(
+          `SELECT thread_id, remind_at FROM follow_up_reminders WHERE thread_id IN (${marks(part)})`,
+          ...part,
+        ))
+          prior.set(r.thread_id, r.remind_at)
+      if (action === 'unremind') {
+        const active = threads.filter((t) => prior.has(t))
+        let changed = 0
+        for (const part of chunks(active))
+          changed += await db.run(
+            `DELETE FROM follow_up_reminders WHERE thread_id IN (${marks(part)})`,
+            ...part,
+          )
+        const byPrior = new Map<number, string[]>()
+        for (const t of active) {
+          const prev = prior.get(t)!
+          const list = byPrior.get(prev) ?? []
+          list.push(t)
+          byPrior.set(prev, list)
+        }
+        const undo: ActInput[] = [...byPrior.entries()].map(([until, list]) => ({
+          action: 'remind',
+          threads: list,
+          until,
+        }))
+        return done(changed, undo)
+      }
+      const until = validateFollowUpUntil(input.until, now)
+      const picks = newestPerThread(rows, (r) => r.folder !== 'outbox')
+      for (const r of picks) {
+        await setFollowUpReminder(db, {
+          threadId: r.thread_id,
+          address: r.address,
+          messageId: r.id,
+          remindAt: until,
+          now,
+        })
+      }
+      const added = picks.filter((r) => !prior.has(r.thread_id)).map((r) => r.thread_id)
+      const byPrior = new Map<number, string[]>()
+      for (const r of picks) {
+        const prev = prior.get(r.thread_id)
+        if (!prev) continue
+        const list = byPrior.get(prev) ?? []
+        list.push(r.thread_id)
+        byPrior.set(prev, list)
+      }
+      const undo: ActInput[] = [
+        ...(added.length ? [{ action: 'unremind' as const, threads: added }] : []),
+        ...[...byPrior.entries()].map(([prev, list]) => ({
+          action: 'remind' as const,
+          threads: list,
+          until: prev,
+        })),
+      ]
+      return done(picks.length, undo)
+    }
   }
   throw new Problem(400, 'Unknown action.')
 }
@@ -964,10 +1040,65 @@ export async function purgeMessages(
   return deleted
 }
 
+export function validateFollowUpUntil(until: number | undefined, now = Date.now()) {
+  if (!Number.isFinite(until) || until! < now + 60_000 || until! > now + MAX_SNOOZE_MS)
+    throw new Problem(400, 'Choose a time in the future for the follow-up reminder.')
+  return Math.round(until!)
+}
+
+export async function setFollowUpReminder(
+  db: Store,
+  input: {
+    threadId: string
+    address: string
+    messageId: string
+    remindAt: number
+    now?: number
+  },
+) {
+  const now = input.now ?? Date.now()
+  const remindAt = validateFollowUpUntil(input.remindAt, now)
+  await db.run(
+    `INSERT INTO follow_up_reminders(thread_id, address, message_id, remind_at, created_at)
+     VALUES (?,?,?,?,?)
+     ON CONFLICT(thread_id) DO UPDATE SET
+       address=excluded.address,
+       message_id=excluded.message_id,
+       remind_at=excluded.remind_at,
+       created_at=excluded.created_at`,
+    input.threadId,
+    input.address.toLowerCase(),
+    input.messageId,
+    remindAt,
+    now,
+  )
+  await recordSync(db, 'follow_up', input.threadId, 'upsert', { remindAt }, now, {
+    address: input.address.toLowerCase(),
+  })
+  return remindAt
+}
+
+export async function cancelFollowUpReminder(db: Store, threadId: string) {
+  const deleted = await db.run(
+    'DELETE FROM follow_up_reminders WHERE thread_id=?',
+    threadId,
+  )
+  if (deleted) await recordSync(db, 'follow_up', threadId, 'delete')
+  return deleted > 0
+}
+
+export async function followUpOf(db: Store, threadId: string): Promise<number | null> {
+  const [row] = await db.all<{ remind_at: number }>(
+    'SELECT remind_at FROM follow_up_reminders WHERE thread_id=?',
+    threadId,
+  )
+  return row?.remind_at ?? null
+}
+
 /**
- * Brings snoozed mail back to the inbox: everything due, or one whole
- * conversation when a new message arrives in it. The newest message of each
- * conversation turns unread, and the conversation lists as new.
+ * Brings snoozed mail and due follow-up reminders back to the inbox:
+ * everything due, or one whole conversation when a new message arrives in it.
+ * The newest message of each conversation turns unread, and lists as new.
  */
 export async function wakeSnoozed(db: Store, now = Date.now(), thread?: string) {
   const due = await db.all<{ id: string; thread_id: string; created_at: number }>(
@@ -976,21 +1107,96 @@ export async function wakeSnoozed(db: Store, now = Date.now(), thread?: string) 
       : "SELECT id,thread_id,created_at FROM messages WHERE folder='snoozed' AND snoozed_until<=? LIMIT 500",
     thread ?? now,
   )
-  if (!due.length) return 0
-  const ids = due.map((r) => r.id)
-  await update(db, ids, {
-    folder: 'inbox',
-    snoozed_until: null,
-    prior_folder: null,
-    woke_at: now,
-  })
-  const newest = new Map<string, { id: string; created_at: number }>()
-  for (const r of due) {
-    const best = newest.get(r.thread_id)
-    if (!best || r.created_at > best.created_at) newest.set(r.thread_id, r)
+  let woke = 0
+  if (due.length) {
+    const ids = due.map((r) => r.id)
+    await update(db, ids, {
+      folder: 'inbox',
+      snoozed_until: null,
+      prior_folder: null,
+      woke_at: now,
+    })
+    const newest = new Map<string, { id: string; created_at: number }>()
+    for (const r of due) {
+      const best = newest.get(r.thread_id)
+      if (!best || r.created_at > best.created_at) newest.set(r.thread_id, r)
+    }
+    await update(db, [...newest.values()].map((r) => r.id), { unread: 1 })
+    woke += due.length
   }
-  await update(db, [...newest.values()].map((r) => r.id), { unread: 1 })
-  return due.length
+  if (!thread) {
+    const reminders = await db.all<{
+      thread_id: string
+      address: string
+      message_id: string
+      created_at: number
+    }>(
+      'SELECT thread_id, address, message_id, created_at FROM follow_up_reminders WHERE remind_at<=? LIMIT 200',
+      now,
+    )
+    if (reminders.length) {
+      const incomingWakeIds: string[] = []
+      const sentWakeIds: string[] = []
+      const addressById = new Map<string, string>()
+      for (const rem of reminders) {
+        await db.run(
+          'DELETE FROM follow_up_reminders WHERE thread_id=?',
+          rem.thread_id,
+        )
+        const [replied] = await db.all(
+          "SELECT 1 FROM messages WHERE thread_id=? AND raw_key IS NOT NULL AND folder NOT IN ('trash','outbox') AND created_at>? LIMIT 1",
+          rem.thread_id,
+          rem.created_at,
+        )
+        if (replied) continue
+        const [incomingRow] = await db.all<{ id: string; address: string }>(
+          "SELECT id, address FROM messages WHERE thread_id=? AND raw_key IS NOT NULL AND folder NOT IN ('trash','quarantine','outbox') ORDER BY created_at DESC, id DESC LIMIT 1",
+          rem.thread_id,
+        )
+        if (incomingRow) {
+          incomingWakeIds.push(incomingRow.id)
+          addressById.set(incomingRow.id, incomingRow.address.toLowerCase())
+          continue
+        }
+        const [sentRow] = await db.all<{ id: string; address: string }>(
+          "SELECT id, address FROM messages WHERE id=? AND folder NOT IN ('trash','outbox') LIMIT 1",
+          rem.message_id,
+        )
+        if (!sentRow) continue
+        sentWakeIds.push(sentRow.id)
+        addressById.set(sentRow.id, sentRow.address.toLowerCase())
+      }
+      if (incomingWakeIds.length) {
+        woke += await update(
+          db,
+          incomingWakeIds,
+          {
+            folder: 'inbox',
+            unread: 1,
+            snoozed_until: null,
+            prior_folder: null,
+            woke_at: now,
+          },
+          addressById,
+        )
+      }
+      if (sentWakeIds.length) {
+        woke += await update(
+          db,
+          sentWakeIds,
+          {
+            folder: 'inbox',
+            unread: 1,
+            snoozed_until: null,
+            prior_folder: 'sent',
+            woke_at: now,
+          },
+          addressById,
+        )
+      }
+    }
+  }
+  return woke
 }
 
 /**

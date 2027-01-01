@@ -17,7 +17,10 @@ export function setOpenConversation(next: OpenConversation | null) {
       current.message === next.message &&
       current.address === next.address &&
       current.subject === next.subject &&
-      current.folder === next.folder)
+      current.folder === next.folder &&
+      current.starred === next.starred &&
+      current.muted === next.muted &&
+      current.followUpAt === next.followUpAt)
   )
     return
   current = next

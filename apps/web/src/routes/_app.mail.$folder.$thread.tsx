@@ -238,7 +238,8 @@ function Reader() {
   const latestId = latest?.id
   const latestAddress = latest?.address
   const latestSubject = latest?.subject ?? ''
-  // UI outside this page, like an edition's command bar, acts on what's open.
+  const isStarred = messages.some((m) => m.starred)
+  const followUpAt = first.followUpAt ?? null
   useEffect(() => {
     setOpenConversation(
       latestId
@@ -248,10 +249,22 @@ function Reader() {
             message: latestId,
             address: latestAddress ?? null,
             subject: latestSubject,
+            starred: isStarred,
+            muted,
+            followUpAt,
           }
         : null,
     )
-  }, [thread, folder, latestId, latestAddress, latestSubject])
+  }, [
+    thread,
+    folder,
+    latestId,
+    latestAddress,
+    latestSubject,
+    isStarred,
+    muted,
+    followUpAt,
+  ])
   useEffect(() => () => setOpenConversation(null), [])
   // Message commands, offered on each open message whose address the app sees.
   useEffect(() => {
@@ -753,6 +766,21 @@ function Reader() {
               onClick={() => void perform('unsnooze', conversation)}
             >
               <Bell size={16} /> Unsnooze
+            </Button>
+          </div>
+        )}
+        {!snoozedUntil && followUpAt && (
+          <div className="notice quarantineBar">
+            <p>
+              <Bell size={15} aria-hidden="true" /> Reminder set for{' '}
+              {whenLabel(followUpAt)} if nobody replies.
+            </p>
+            <Button
+              className="small"
+              disabled={busy}
+              onClick={() => void perform('unremind', conversation)}
+            >
+              <BellOff size={16} /> Cancel reminder
             </Button>
           </div>
         )}
