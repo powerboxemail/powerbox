@@ -16,7 +16,12 @@ import { finishGate, runGate, type GateDecision } from './apps/dispatch'
 import type { AppsRuntime } from './apps/runner'
 import { appsRuntime } from './apps/runtime'
 import { appsEnabled } from './apps/enabled'
-import { isBlocked, isMuted, wakeSnoozed } from './actions'
+import {
+  cancelFollowUpReminder,
+  isBlocked,
+  isMuted,
+  wakeSnoozed,
+} from './actions'
 import { notifyWebPush } from './push'
 import { recordSync } from './sync'
 import { dispatchWebhookEvent } from './webhooks'
@@ -199,9 +204,12 @@ export async function ingest(
     unread,
     blocked ? 'inbox' : null,
   )
-  // A new message in a snoozed conversation brings it back now.
-  if (inserted && !message.imported && folder === 'inbox' && parent)
-    await wakeSnoozed(db, record.created_at, record.thread_id)
+  // A new message in a snoozed conversation brings it back now, and cancels any follow-up reminder.
+  if (inserted && !message.imported && folder !== 'trash' && parent) {
+    if (folder === 'inbox')
+      await wakeSnoozed(db, record.created_at, record.thread_id)
+    await cancelFollowUpReminder(db, record.thread_id)
+  }
   if (inserted) {
     const seq = await recordSync(
       db,
@@ -548,7 +556,7 @@ export async function sendDraft(
       draft.body,
       thread,
     )
-    if (prior?.delivery === 'submitted') return
+    if (prior?.delivery === 'submitted') return { id: draft.id, threadId: thread }
     throw new Problem(
       409,
       'This send already has an outbox record. Check its status before sending again.',
@@ -739,4 +747,5 @@ export async function sendDraft(
       })
     }
   }
+  return { id: draft.id, threadId: thread }
 }

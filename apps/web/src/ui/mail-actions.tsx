@@ -101,6 +101,8 @@ export type Action =
   | 'unblock'
   | 'assign'
   | 'unassign'
+  | 'remind'
+  | 'unremind'
   | 'set'
 export type ActInput = {
   action: Action
@@ -238,6 +240,15 @@ export function snoozeChoices(now = new Date()) {
   out.push({ label: 'Next week', until: at(now, (8 - day) % 7 || 7, 8) })
   return out
 }
+export function followUpChoices(now = new Date()) {
+  const day = now.getDay()
+  return [
+    { label: 'Tomorrow', until: at(now, 1, 8) },
+    { label: 'In 2 days', until: at(now, 2, 8) },
+    { label: 'In 3 days', until: at(now, 3, 8) },
+    { label: 'Next week', until: at(now, (8 - day) % 7 || 7, 8) },
+  ]
+}
 const soon = new Intl.DateTimeFormat(undefined, {
   weekday: 'short',
   hour: 'numeric',
@@ -256,6 +267,7 @@ export const whenLabel = (ms: number) =>
 
 type Ask =
   | { kind: 'snooze'; done: (until: number | null) => void }
+  | { kind: 'followUp'; at?: number; done: (until: number | null) => void }
   | { kind: 'label'; done: (label: string | null) => void }
   | {
       kind: 'block'
@@ -284,6 +296,8 @@ function ask<T>(make: (done: (value: T) => void) => Ask) {
 }
 export const askSnooze = () =>
   ask<number | null>((done) => ({ kind: 'snooze', done }))
+export const askFollowUp = (at?: number) =>
+  ask<number | null>((done) => ({ kind: 'followUp', at, done }))
 /** Asks when to send a message. `at` is the time it's set to now. */
 export const askSchedule = (at?: number) =>
   ask<number | null>((done) => ({ kind: 'schedule', at, done }))
@@ -352,6 +366,8 @@ export function MailDialogs() {
       <DialogContent className="dialog">
         {current.kind === 'snooze' ? (
           <SnoozeForm done={current.done} />
+        ) : current.kind === 'followUp' ? (
+          <FollowUpForm at={current.at} done={current.done} />
         ) : current.kind === 'schedule' ? (
           <ScheduleForm at={current.at} done={current.done} />
         ) : current.kind === 'label' ? (
@@ -396,6 +412,52 @@ function SnoozeForm({ done }: { done: (until: number | null) => void }) {
         <DialogClose className="ghost">Cancel</DialogClose>
         <Button type="submit" className="primary" disabled={!valid}>
           <Clock size={16} /> Snooze
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function FollowUpForm({
+  at: initial,
+  done,
+}: {
+  at?: number
+  done: (until: number | null) => void
+}) {
+  const [value, setValue] = useState(() =>
+    localInput(initial ?? at(new Date(), 2, 8)),
+  )
+  const until = new Date(value).getTime()
+  const valid = Number.isFinite(until) && until > Date.now() + 60_000
+  return (
+    <form
+      className="dialogForm"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) done(until)
+      }}
+    >
+      <DialogTitle>Remind me if no reply…</DialogTitle>
+      <DialogDescription>
+        If nobody replies by this time, the conversation comes back to your
+        inbox unread. A reply cancels the reminder automatically.
+      </DialogDescription>
+      <Field>
+        <FieldLabel>Date and time</FieldLabel>
+        <Input
+          type="datetime-local"
+          value={value}
+          min={localInput(Date.now())}
+          onValueChange={setValue}
+          required
+        />
+      </Field>
+      {!valid && <p className="hint">Choose a time in the future.</p>}
+      <div className="dialogActions">
+        <DialogClose className="ghost">Cancel</DialogClose>
+        <Button type="submit" className="primary" disabled={!valid}>
+          <Bell size={16} /> Set reminder
         </Button>
       </div>
     </form>
@@ -662,6 +724,10 @@ function describe(input: ActInput, subject: MailSubject) {
       return `Assigned to ${input.assignee}`
     case 'unassign':
       return 'Unassigned'
+    case 'remind':
+      return `Reminder set for ${whenLabel(input.until ?? 0)}`
+    case 'unremind':
+      return 'Follow-up reminder cancelled'
     default:
       return 'Done'
   }
@@ -811,6 +877,11 @@ export function useMailActions() {
         value === 'snooze:pick' ? await askSnooze() : Number(value.slice(7))
       if (!until) return null
       input = { action: 'snooze', ...target, until }
+    } else if (value.startsWith('remind:')) {
+      const until =
+        value === 'remind:pick' ? await askFollowUp() : Number(value.slice(7))
+      if (!until) return null
+      input = { action: 'remind', ...target, until }
     } else if (value === 'label:+') {
       const label = await askLabel()
       if (!label) return null

@@ -11,6 +11,7 @@ import {
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import {
+  Bell,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -44,10 +45,16 @@ import {
   signatureBlock,
   useOpenDrafts,
 } from './ui/compose-store'
-import { queueSend, takeFailure } from './ui/send-queue'
+import { queueSend, takeFailure, takeReminder } from './ui/send-queue'
 import { ScheduledPanel } from './ui/scheduled-panel'
 import { cancelSchedule, isFlagged, scheduleSend } from './ui/scheduling'
-import { askSchedule, sendLaterChoices, whenLabel } from './ui/mail-actions'
+import {
+  askFollowUp,
+  askSchedule,
+  followUpChoices,
+  sendLaterChoices,
+  whenLabel,
+} from './ui/mail-actions'
 import clientEdition from '#edition/client'
 import type { ComposeDraft } from './client-edition'
 import { cleanHtml, RichEditor, type EditorHandle } from './ui/editor'
@@ -234,8 +241,10 @@ function ComposeWindow({
   const [showCopies, setShowCopies] = useState(false)
   const [state, setState] = useState<SaveState>('saved')
   const [busy, setBusy] = useState<'' | 'send' | 'schedule' | 'discard'>('')
-  // A background send that failed reopens the draft with its reason.
   const [failure] = useState(() => takeFailure(id))
+  const [remindAt, setRemindAt] = useState<number | null>(() =>
+    takeReminder(id),
+  )
   const [error, setError] = useState(failure?.message ?? '')
   // What an app flagged, to do anyway: send now, or at a time.
   const [flagged, setFlagged] = useState<null | { at?: number }>(
@@ -566,6 +575,7 @@ function ComposeWindow({
       closeDraft(id)
       queueSend(placement, {
         force,
+        remindAt,
         onSent: changed,
       })
     } catch (e) {
@@ -1143,6 +1153,73 @@ function ComposeWindow({
                   }}
                 />
               </label>
+              <Menu
+                onAction={async (value) => {
+                  if (value === 'clear') {
+                    setRemindAt(null)
+                    return
+                  }
+                  const when =
+                    value === 'pick'
+                      ? await askFollowUp(remindAt ?? undefined)
+                      : Number(value)
+                  if (when) setRemindAt(when)
+                }}
+              >
+                <MenuTrigger
+                  className={
+                    remindAt
+                      ? 'button ghost small remindTrigger'
+                      : 'button ghost icon remindTrigger'
+                  }
+                  data-active={remindAt ? 'true' : undefined}
+                  aria-label={
+                    remindAt
+                      ? 'Remind if no reply: ' + whenLabel(remindAt)
+                      : 'Remind if no reply'
+                  }
+                  title={
+                    remindAt
+                      ? 'Remind me if no reply by ' + whenLabel(remindAt)
+                      : 'Remind me if no reply'
+                  }
+                  disabled={!!busy}
+                >
+                  <Bell size={remindAt ? 15 : 18} />
+                  {remindAt && (
+                    <span className="remindLabel">
+                      If no reply · {whenLabel(remindAt)}
+                    </span>
+                  )}
+                </MenuTrigger>
+                <MenuContent className="menu" align="start">
+                  <MenuGroup>
+                    <MenuGroupLabel className="menuLabel">
+                      Remind me if no reply
+                    </MenuGroupLabel>
+                    {followUpChoices().map((c) => (
+                      <MenuItem key={c.label} value={String(c.until)}>
+                        <span className="menuText">{c.label}</span>
+                        <small className="menuHint">
+                          {whenLabel(c.until)}
+                        </small>
+                      </MenuItem>
+                    ))}
+                  </MenuGroup>
+                  <MenuSeparator />
+                  <MenuItem value="pick">
+                    <span className="menuText">Pick date & time…</span>
+                  </MenuItem>
+                  {remindAt && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem value="clear">
+                        <span className="menuText">No reminder</span>
+                      </MenuItem>
+                    </>
+                  )}
+                </MenuContent>
+              </Menu>
               {clientEdition.ComposeTools && (
                 <clientEdition.ComposeTools draft={tools} />
               )}

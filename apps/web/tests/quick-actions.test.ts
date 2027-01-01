@@ -176,3 +176,130 @@ test('quick actions open from the button and the keyboard, and run what is chose
   await waitFor(() => assert.ok(options().includes('General')))
   assert.ok(!options().includes('Audit log'), 'only admins see the audit log')
 })
+
+test('quick actions support quick filters, mailbox switching, and open conversation actions', async (t) => {
+  const window = setupDom()
+  const { render, cleanup, waitFor, screen, fireEvent, act } =
+    await import('@testing-library/react')
+  const {
+    RouterContextProvider,
+    createMemoryHistory,
+    createRootRoute,
+    createRouter,
+  } = await import('@tanstack/react-router')
+  const { AppHotkeys } = await import('../src/ui/hotkeys')
+  const { QuickActions, QuickActionsBar } =
+    await import('../src/ui/quick-actions')
+  const { setOpenConversation } = await import('../src/ui/open-conversation')
+  const { createAgent } = await import('@ui-sdk/react/agent')
+
+  t.after(() => {
+    setOpenConversation(null)
+    cleanup()
+    window.close()
+  })
+
+  const multiSession: Session = {
+    ...session(true),
+    team: true,
+    addresses: ['hi@acme.example', 'support@acme.example'],
+    identities: [
+      { address: 'hi@acme.example', display_name: 'Acme' },
+      { address: 'support@acme.example', display_name: 'Support' },
+    ] as never,
+  }
+
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ['/mail/inbox'] }),
+  })
+  const navigated: unknown[] = []
+  router.navigate = (async (to: { to: string; params?: unknown; search?: unknown }) => {
+    navigated.push([to.to, to.params, to.search])
+  }) as never
+
+  setOpenConversation({
+    thread: 't-1',
+    folder: 'inbox',
+    message: 'm-1',
+    address: 'hi@acme.example',
+    subject: 'Quarterly review',
+    starred: false,
+    muted: false,
+    followUpAt: Date.now() + 86_400_000,
+  })
+
+  const page = h(
+    AppHotkeys,
+    null,
+    h(QuickActions, { rail: false }),
+    h(QuickActionsBar, { session: multiSession }),
+  )
+  render(h(RouterContextProvider, { router, children: page } as never))
+
+  const search = () =>
+    document.querySelector<HTMLInputElement>('[data-slot="command-input"]')
+  const options = () =>
+    [...document.querySelectorAll('[data-slot="command-item-text"]')]
+      .filter((e) => !e.closest('[hidden]'))
+      .map((e) => e.textContent)
+
+  const button = await screen.findByRole('button', { name: /^Quick actions/ })
+  fireEvent.click(button)
+  await waitFor(() => assert.ok(options().includes('Archive conversation')))
+
+  for (const label of [
+    'Reply',
+    'Archive conversation',
+    'Snooze conversation…',
+    'Cancel follow-up reminder',
+    'Star conversation',
+    'Mute conversation',
+    'Copy conversation link',
+    'Unread mail',
+    'Messages with attachments',
+    'Assigned to me',
+    'All inboxes',
+    'support@acme.example',
+  ]) {
+    assert.ok(options().includes(label), `expected command "${label}"`)
+  }
+
+  // Agent snapshot sees the command dialog controls cleanly with unique names.
+  const agent = createAgent()
+  const visible = agent
+    .snapshot()
+    .filter(({ offPage, component }) => !offPage && component !== 'more')
+  assert.ok(visible.length > 0, 'agent discovers command controls')
+  for (const entry of visible) assert.ok(entry.label, entry.component)
+
+  // Quick filter navigates to inbox with operator query.
+  await act(async () =>
+    fireEvent.change(search()!, { target: { value: 'has:attachment' } }),
+  )
+  await waitFor(() => assert.deepEqual(options(), ['Messages with attachments']))
+  await act(async () => fireEvent.keyDown(search()!, { key: 'Enter' }))
+  await waitFor(() =>
+    assert.deepEqual(navigated.at(-1), [
+      '/mail/$folder',
+      { folder: 'inbox' },
+      { q: 'has:attachment' },
+    ]),
+  )
+
+  // Mailbox switch navigates with `in` scope.
+  fireEvent.click(button)
+  await waitFor(() => assert.ok(search()))
+  await act(async () =>
+    fireEvent.change(search()!, { target: { value: 'support@acme.example' } }),
+  )
+  await waitFor(() => assert.deepEqual(options(), ['support@acme.example']))
+  await act(async () => fireEvent.keyDown(search()!, { key: 'Enter' }))
+  await waitFor(() =>
+    assert.deepEqual(navigated.at(-1), [
+      '/mail/$folder',
+      { folder: 'inbox' },
+      { in: 'support@acme.example' },
+    ]),
+  )
+})

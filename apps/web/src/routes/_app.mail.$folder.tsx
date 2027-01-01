@@ -17,6 +17,10 @@ import {
   Menu,
   MenuContent,
   MenuContextTrigger,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import {
@@ -79,6 +83,7 @@ import {
   MailMenuItems,
   refreshCounts,
   rowsSubject,
+  snoozeChoices,
   useMailActions,
   whenLabel,
   type MailSubject,
@@ -728,6 +733,7 @@ function MailList() {
   const router = useRouter()
   const actions = useMailActions()
   const [menu] = useState(() => createMenuController<MailSubject>())
+  const [snoozeMenu] = useState(() => createMenuController<MailSubject>())
   // Searching changes the list, not what's open beside it. Read when it runs:
   // the search box waits for a pause in typing, and you may have opened
   // another conversation since.
@@ -1328,6 +1334,17 @@ function MailList() {
                         <MailIcon size={16} />
                       )}
                     </Button>
+                    {['inbox', 'archive', 'snoozed'].includes(m.folder) && (
+                      <MenuTrigger
+                        controller={snoozeMenu}
+                        payload={subject}
+                        className="button ghost icon small"
+                        aria-label="Snooze"
+                        title="Snooze"
+                      >
+                        <Clock size={16} />
+                      </MenuTrigger>
+                    )}
                     <MenuTrigger
                       controller={menu}
                       payload={subject}
@@ -1428,6 +1445,31 @@ function MailList() {
             {(state) =>
               state.payload ? <MailMenuItems subject={state.payload} /> : null
             }
+          </MenuContent>
+        </Menu>
+        <Menu
+          controller={snoozeMenu}
+          onAction={(value) => {
+            const subject = snoozeMenu.getPayload()
+            if (subject) void perform(String(value), subject)
+          }}
+        >
+          <MenuContent<MailSubject> className="menu" align="end">
+            <MenuGroup>
+              <MenuGroupLabel className="menuLabel">
+                Snooze until
+              </MenuGroupLabel>
+              {snoozeChoices().map((c) => (
+                <MenuItem key={c.label} value={'snooze:' + c.until}>
+                  <span className="menuText">{c.label}</span>
+                  <small className="menuHint">{whenLabel(c.until)}</small>
+                </MenuItem>
+              ))}
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuItem value="snooze:pick">
+              <span className="menuText">Pick date & time…</span>
+            </MenuItem>
           </MenuContent>
         </Menu>
       </section>

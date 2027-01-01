@@ -1,7 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ingest, referencesOf, sendDraft } from '../src/server/mail'
-import { act, emptyTrash, mailHousekeeping, wakeSnoozed, type ActInput } from '../src/server/actions'
+import {
+  act,
+  emptyTrash,
+  followUpOf,
+  mailHousekeeping,
+  setFollowUpReminder,
+  wakeSnoozed,
+  type ActInput,
+} from '../src/server/actions'
 import { messageRow, renderMessage } from '../src/server/content'
 import { searchMessages } from '../src/server/search'
 import { getDraft, newDraft, sendStoredDraft } from '../src/server/drafts'
@@ -441,6 +449,100 @@ test('a reply carries the whole References chain so other mail apps thread it', 
     const header = (h.sent[before] as { headers?: Record<string, string> }).headers
     assert.equal(header?.['In-Reply-To'], '<a2@client.example>')
     assert.equal(header?.References, `<a1@client.example> ${sent.internet_id} <a2@client.example>`)
+  } finally {
+    h.file.close()
+  }
+})
+
+test('follow-up reminders resurface unanswered threads, cancel on reply, and undo cleanly', async () => {
+  const h = setup()
+  try {
+    await seedMailbox(h.db)
+    const now = Date.now()
+
+    // 1. Outbound-only thread with a follow-up reminder stays in Sent until due, then surfaces in Inbox.
+    const outbound = await sendDraft(h.db, h.env.EMAIL as never, {
+      id: crypto.randomUUID(),
+      from: ME,
+      to: 'prospect@client.example',
+      subject: 'Proposal',
+      body: 'Checking in',
+    })
+    const remindAt = now + 2 * DAY
+    await setFollowUpReminder(h.db, {
+      threadId: outbound.threadId,
+      address: ME,
+      messageId: outbound.id,
+      remindAt,
+      now,
+    })
+    assert.equal(await followUpOf(h.db, outbound.threadId), remindAt)
+    assert.equal((await list(h, 'inbox')).length, 0)
+    assert.equal((await list(h, 'sent')).length, 1)
+    assert.equal(await wakeSnoozed(h.db, now + DAY), 0, 'not due yet')
+
+    const wokeAt = remindAt + 1
+    assert.equal(await wakeSnoozed(h.db, wokeAt), 1)
+    assert.equal(await followUpOf(h.db, outbound.threadId), null)
+    const inboxAfterWake = await list(h, 'inbox')
+    assert.equal(inboxAfterWake.length, 1)
+    assert.equal(inboxAfterWake[0].subject, 'Proposal')
+    assert.equal(inboxAfterWake[0].unread, 1)
+    assert.equal(inboxAfterWake[0].woke_at, wokeAt)
+    assert.equal((await list(h, 'sent')).length, 1, 'still visible in Sent while surfaced in Inbox')
+
+    // Archiving a woken sent-only thread returns it to Sent and clears woke_at; Undo brings it back.
+    const archived = await run(h, { action: 'archive', threads: [outbound.threadId] })
+    assert.equal((await list(h, 'inbox')).length, 0)
+    assert.equal((await list(h, 'sent')).length, 1)
+    await undo(h, archived.undo)
+    assert.equal((await list(h, 'inbox')).length, 1)
+    await run(h, { action: 'archive', threads: [outbound.threadId] })
+
+    // 2. A reply arriving before remindAt cancels the reminder automatically.
+    const thread = await conversation(h)
+    await run(h, { action: 'archive', threads: [thread] })
+    const [sentRow] = await h.db.all<{ id: string; internet_id: string }>(
+      "SELECT id,internet_id FROM messages WHERE thread_id=? AND folder='sent'",
+      thread,
+    )
+    await setFollowUpReminder(h.db, {
+      threadId: thread,
+      address: ME,
+      messageId: sentRow.id,
+      remindAt: now + 3 * DAY,
+      now,
+    })
+    assert.equal(await followUpOf(h.db, thread), now + 3 * DAY)
+    await deliver(
+      h,
+      rawMail({
+        from: 'ana@client.example',
+        subject: 'Re: Plans',
+        messageId: '<a-reply@client.example>',
+        text: 'Got it!',
+        headers: { 'In-Reply-To': sentRow.internet_id },
+      }),
+    )
+    assert.equal(await followUpOf(h.db, thread), null, 'reply cancels follow-up reminder')
+
+    // 3. Manual remind/unremind via act() supports Undo and wakes an archived thread if nobody replies.
+    await run(h, { action: 'archive', threads: [thread] })
+    const setRes = await run(h, { action: 'remind', threads: [thread], until: now + 5 * DAY }, now)
+    assert.equal(setRes.changed, 1)
+    assert.equal(await followUpOf(h.db, thread), now + 5 * DAY)
+    const cancelRes = await run(h, { action: 'unremind', threads: [thread] }, now)
+    assert.equal(cancelRes.changed, 1)
+    assert.equal(await followUpOf(h.db, thread), null)
+    await undo(h, cancelRes.undo)
+    assert.equal(await followUpOf(h.db, thread), now + 5 * DAY)
+
+    const wake2 = now + 5 * DAY + 1
+    assert.equal(await wakeSnoozed(h.db, wake2), 1)
+    const [back] = await list(h, 'inbox')
+    assert.equal(back.thread_id, thread)
+    assert.equal(back.unread, 1)
+    assert.equal(back.woke_at, wake2)
   } finally {
     h.file.close()
   }

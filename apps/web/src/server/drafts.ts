@@ -1106,8 +1106,9 @@ export async function sendStoredDraft(
   })
   const cleanup = () =>
     env.MAIL.delete([contentKey, ...stored.map((s) => s.key)]).catch(() => {})
+  let sent: { id: string; threadId: string }
   try {
-    await sendDraft(db, resolvedTransport, input, { env: settings })
+    sent = await sendDraft(db, resolvedTransport, input, { env: settings })
   } catch (error) {
     // Definitely not sent: drop the stored copy and keep the draft as it was.
     if (error instanceof SendFailed && error.sent === false) {
@@ -1125,6 +1126,7 @@ export async function sendStoredDraft(
     throw error
   }
   await deleteDraft(env, db, owner, id)
+  return sent
 }
 
 /**

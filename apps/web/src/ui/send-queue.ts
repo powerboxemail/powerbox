@@ -18,6 +18,7 @@ import { toast } from './toast'
 type Pending = {
   placement: Placement
   force: boolean
+  remindAt?: number | null
   toast: string
   timer: ReturnType<typeof setTimeout>
   onSent?: () => void
@@ -25,20 +26,25 @@ type Pending = {
 
 const pending = new Map<string, Pending>()
 const failures = new Map<string, { message: string; flagged: boolean }>()
+const savedReminders = new Map<string, number>()
 
-/** Why the last background send of this draft failed, once, for its compose window to show. */
 export function takeFailure(id: string) {
   const failure = failures.get(id)
   failures.delete(id)
   return failure ?? null
 }
 
-/** Whether a draft is waiting to be sent. */
+export function takeReminder(id: string) {
+  const until = savedReminders.get(id)
+  savedReminders.delete(id)
+  return until ?? null
+}
+
 export const isPending = (id: string) => pending.has(id)
 
 export function queueSend(
   placement: Placement,
-  options: { force?: boolean; onSent?: () => void } = {},
+  options: { force?: boolean; remindAt?: number | null; onSent?: () => void } = {},
 ) {
   const { id } = placement
   cancel(id)
@@ -51,16 +57,17 @@ export function queueSend(
   pending.set(id, {
     placement,
     force: !!options.force,
+    remindAt: options.remindAt ?? null,
     toast: toastId,
     onSent: options.onSent,
     timer: setTimeout(() => void deliver(id), seconds * 1000),
   })
 }
 
-/** Keeps the message: it stays a draft, open where it was. */
 export function undo(id: string) {
   const item = cancel(id)
   if (!item) return
+  if (item.remindAt) savedReminders.set(id, item.remindAt)
   restoreDraft(item.placement)
   toast('Sending undone')
 }
@@ -84,19 +91,25 @@ async function deliver(id: string) {
     action: undefined,
   })
   try {
-    await api('send', { id, force: item.force })
+    await api('send', {
+      id,
+      force: item.force,
+      ...(item.remindAt ? { remindAt: item.remindAt } : {}),
+    })
     toast.dismiss(item.toast)
-    toast('Message sent', { type: 'success' })
+    toast(item.remindAt ? 'Message sent · reminder set' : 'Message sent', {
+      type: 'success',
+    })
     item.onSent?.()
   } catch (e) {
     toast.dismiss(item.toast)
     const message = (e as Error).message
-    // An app's beforeSend check flagged it; the draft offers Send anyway.
     const flagged =
       e instanceof ApiError &&
       e.status === 409 &&
       Array.isArray(e.data.warnings)
     failures.set(id, { message, flagged })
+    if (item.remindAt) savedReminders.set(id, item.remindAt)
     restoreDraft(item.placement)
     toast(flagged ? message : 'Not sent. ' + message, { type: 'error' })
   }
@@ -119,7 +132,11 @@ if (typeof window !== 'undefined') {
           'Content-Type': 'application/json',
           'X-Powerbox-Tab': tabId(),
         },
-        body: JSON.stringify({ id, force: item.force }),
+        body: JSON.stringify({
+          id,
+          force: item.force,
+          ...(item.remindAt ? { remindAt: item.remindAt } : {}),
+        }),
       }).catch(() => {})
     }
   })
