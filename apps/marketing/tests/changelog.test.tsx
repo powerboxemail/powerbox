@@ -100,15 +100,36 @@ test('changelog renders releases and filters by edition and category via createA
   render(<Changelog />)
 
   assert.equal(
-    document.querySelectorAll('.release-card').length,
+    document.querySelectorAll('.timeline-entry').length,
     RELEASES.length,
   )
   assert.ok(document.querySelector('.release-version')?.textContent)
+
+  // Only the first release is expanded by default; older releases start collapsed.
+  const initialOpen = [
+    ...document.querySelectorAll('.timeline-entry[data-open]'),
+  ].map((el) => el.id)
+  assert.deepEqual(initialOpen, [RELEASES[0].id])
 
   const entries = agent
     .snapshot()
     .filter(({ offPage, component }) => !offPage && component !== 'more')
   for (const entry of entries) assert.ok(entry.label, entry.component)
+
+  const timeline = entries.find((entry) => entry.component === 'accordion')!
+  assert.ok(timeline, 'timeline accordion is discoverable by agent')
+  const second = RELEASES[1]
+  const openSecond = await agent.act({
+    steps: [{ ref: timeline.ref, action: 'open', args: [second.id] }],
+  })
+  assert.ok(openSecond.ok, openSecond.error?.message)
+  await waitFor(() =>
+    assert.ok(
+      document.getElementById(second.id)?.hasAttribute('data-open'),
+      'second release expands on click',
+    ),
+  )
+
   const filter = entries.find(
     (entry) => entry.label === 'Filter changelog by category',
   )
@@ -120,7 +141,10 @@ test('changelog renders releases and filters by edition and category via createA
   })
   assert.ok(cloudRes.ok, cloudRes.error?.message)
   await waitFor(() =>
-    assert.equal(document.querySelectorAll('.release-card').length, cloudCount),
+    assert.equal(
+      document.querySelectorAll('.timeline-entry').length,
+      cloudCount,
+    ),
   )
 
   const mcpCount = RELEASES.filter((r) => r.category === 'mcp').length
@@ -129,6 +153,6 @@ test('changelog renders releases and filters by edition and category via createA
   })
   assert.ok(mcpRes.ok, mcpRes.error?.message)
   await waitFor(() =>
-    assert.equal(document.querySelectorAll('.release-card').length, mcpCount),
+    assert.equal(document.querySelectorAll('.timeline-entry').length, mcpCount),
   )
 })
