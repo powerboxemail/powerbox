@@ -22,6 +22,20 @@ const FILTERS: { value: ReleaseFilter; label: string }[] = [
   { value: 'teams', label: 'Teams' },
 ]
 
+function HighlightText({ text }: { text: string }) {
+  const dash = text.indexOf(' — ')
+  if (dash > 0 && dash < 48) {
+    return (
+      <>
+        <strong>{text.slice(0, dash)}</strong>
+        {' — '}
+        {text.slice(dash + 3)}
+      </>
+    )
+  }
+  return <>{text}</>
+}
+
 export function Changelog({
   releases = DEFAULT_RELEASES,
 }: {
@@ -52,9 +66,9 @@ export function Changelog({
         </SegmentedControl>
       </div>
 
-      <ol className="changelog-list">
+      <div className="changelog-list">
         {visible.map((release) => (
-          <li key={release.id} className="release-card" id={release.id}>
+          <article key={release.id} className="release-card" id={release.id}>
             <div className="release-meta">
               <span className="release-version">{release.version}</span>
               <time dateTime={release.isoDate}>{release.date}</time>
@@ -73,7 +87,9 @@ export function Changelog({
               {release.highlights.length > 0 && (
                 <ul className="release-points">
                   {release.highlights.map((point) => (
-                    <li key={point}>{point}</li>
+                    <li key={point}>
+                      <HighlightText text={point} />
+                    </li>
                   ))}
                 </ul>
               )}
@@ -88,9 +104,9 @@ export function Changelog({
                 </a>
               )}
             </div>
-          </li>
+          </article>
         ))}
-      </ol>
+      </div>
     </div>
   )
 }
