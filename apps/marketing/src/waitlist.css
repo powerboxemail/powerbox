@@ -644,7 +644,7 @@ footer {
     margin-top: 50px;
     gap: 56px;
   }
-  article {
+  .highlights article {
     max-width: 350px;
     margin-inline: auto;
   }
@@ -1181,6 +1181,8 @@ h3 code {
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr);
   gap: 20px 44px;
+  max-width: none;
+  margin-inline: 0;
   padding: 32px 36px;
   border: 1px solid #e2e8f2;
   border-radius: 22px;
