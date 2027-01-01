@@ -175,6 +175,24 @@ export const OSS_FALLBACK_RELEASES: readonly ReleaseEntry[] = [
 
 export const CLOUD_RELEASES: readonly ReleaseEntry[] = [
   {
+    id: 'cloud-v0.3.1',
+    version: 'Cloud v0.3.1',
+    edition: 'cloud',
+    date: 'Jan 2, 2027',
+    isoDate: '2027-01-02',
+    title: 'Cloud scale & launch hardening',
+    category: 'teams',
+    categoryLabel: 'Teams',
+    summary:
+      'Production scale and abuse-hardening upgrades for powerbox cloud running on Core v0.3.0.',
+    highlights: [
+      'Sharded cron housekeeping — bounded round-robin 5-minute sweeps with persisted cursor plus daily retention pruning.',
+      'D1 rate limiting & anti-abuse caps — protects workspace creation and invite previews with 429 Retry-After responses.',
+      'Admin deliverability & circuit-breaker controls — 7-day aggregate SES metrics, paused workspace visibility, and one-click outbound resume.',
+      'Security headers & preflight migration guard — automatic verification that every core migration is registered before deploy.',
+    ],
+  },
+  {
     id: 'cloud-v0.2.0',
     version: 'Cloud v0.2.0',
     edition: 'cloud',
