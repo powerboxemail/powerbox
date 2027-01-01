@@ -1549,6 +1549,58 @@ select:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ruleRow {
+  gap: 0.75rem;
+}
+.ruleControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+.ruleForm {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.ruleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+.ruleChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+.ruleActions {
+  display: flex;
+  justify-content: flex-start;
+}
+.settingsVersion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.35rem 0.25rem;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.settingsVersionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--text-2);
+  text-decoration: none;
+}
+.settingsVersionLink:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .scheduledPanel > .notice {
   margin: 0;
   padding: 0.75rem 1rem;

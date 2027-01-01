@@ -1084,3 +1084,194 @@ footer {
 h3 code {
   white-space: nowrap;
 }
+
+.masthead-static {
+  position: relative;
+}
+.changelog-main {
+  padding-top: clamp(32px, 5vw, 64px);
+  padding-bottom: clamp(64px, 8vw, 112px);
+}
+.changelog-hero {
+  max-width: 720px;
+  margin-bottom: 40px;
+}
+.changelog-eyebrow {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--blue);
+  margin-bottom: 12px;
+}
+.changelog-hero h1 {
+  font-size: clamp(38px, 5.5vw, 64px);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  font-weight: 680;
+}
+.changelog-hero h1 em {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+}
+.changelog-lede {
+  margin-top: 16px;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.changelog-filter {
+  margin-bottom: 36px;
+}
+.changelog-filter [data-slot='segmented-control'] {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #f1f5fb;
+}
+.changelog-filter [data-slot='segmented-control-indicator'] {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: calc(100% - 8px);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgb(16 29 58 / 0.1);
+  transform: translateX(var(--ui-indicator-x, 0px));
+  width: var(--ui-indicator-width, 0px);
+  transition: transform 0.2s, width 0.2s;
+}
+.changelog-filter [data-slot='segmented-control-item'] {
+  position: relative;
+  z-index: 1;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--muted);
+}
+.changelog-filter [data-slot='segmented-control-item'][data-selected] {
+  color: var(--ink);
+}
+.changelog-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 24px;
+}
+.release-card {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 24px 40px;
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: #ffffff;
+}
+.release-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 2px;
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.release-version {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  background: #f1f5fb;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 9px;
+}
+.release-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.release-edition {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 620;
+  background: #f1f5f9;
+  color: #334155;
+}
+.release-edition[data-edition='cloud'] {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+.release-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 620;
+  background: #edf2ff;
+  color: var(--blue);
+}
+.release-tag[data-category='mcp'] {
+  background: #eef8f1;
+  color: #166534;
+}
+.release-tag[data-category='teams'] {
+  background: #fff4e5;
+  color: #9a3412;
+}
+.release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 580;
+  color: var(--blue);
+}
+.release-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.release-body h2 {
+  font-size: clamp(22px, 2.5vw, 28px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  font-weight: 660;
+}
+.release-summary {
+  margin-top: 10px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.release-points {
+  margin: 18px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .release-card {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 22px;
+  }
+  .release-meta {
+    flex-direction: row;
+    align-items: center;
+  }
+}

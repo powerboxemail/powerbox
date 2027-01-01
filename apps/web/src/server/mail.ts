@@ -22,6 +22,7 @@ import {
   isMuted,
   wakeSnoozed,
 } from './actions'
+import { evaluateRules, type RuleDecision } from './rules'
 import { notifyWebPush } from './push'
 import { recordSync } from './sync'
 import { dispatchWebhookEvent } from './webhooks'
@@ -170,20 +171,37 @@ export async function ingest(
       console.error('powerbox gate apps failed; delivering normally')
       return null
     })
+  let rules: RuleDecision | null = null
+  if (!blocked && !message.imported) {
+    rules = await evaluateRules(db, {
+      address,
+      sender: record.sender || message.from,
+      senderName: record.sender_name,
+      subject: record.subject,
+      hasAttachment: names.length > 0,
+    }).catch(() => null)
+  }
   const folder = message.imported
     ? (message.folder ?? 'inbox')
     : blocked
       ? 'trash'
       : gate?.folder === 'quarantine'
         ? 'quarantine'
-        : muted
-          ? 'archive'
-          : (gate?.folder ?? 'inbox')
-  const unread = message.imported ? (message.unread ?? 0) : blocked ? 0 : 1
+        : rules?.folder
+          ? rules.folder
+          : muted || rules?.mute
+            ? 'archive'
+            : (gate?.folder ?? 'inbox')
+  const unread = message.imported
+    ? (message.unread ?? 0)
+    : blocked || rules?.markRead
+      ? 0
+      : 1
+  const starred = !message.imported && !blocked && rules?.star ? 1 : 0
   const inserted = await db.run(
     `INSERT INTO messages
-    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,raw_bytes,internet_id,reply_id,reply_to,thread_id,attachments,meta,unread,prior_folder)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+    (id,address,folder,sender,sender_name,recipient,subject,body,created_at,raw_key,raw_bytes,internet_id,reply_id,reply_to,thread_id,attachments,meta,unread,starred,prior_folder)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
     id,
     address,
     folder,
@@ -202,8 +220,36 @@ export async function ingest(
     record.attachments,
     record.meta,
     unread,
-    blocked ? 'inbox' : null,
+    starred,
+    blocked || rules?.folder === 'trash' ? 'inbox' : null,
   )
+  if (inserted && rules && rules.matchedRuleIds.length) {
+    const now = Date.now()
+    for (const label of rules.labels) {
+      await db.run(
+        'INSERT INTO message_labels(message_id,label,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING',
+        id,
+        label,
+        now,
+      )
+    }
+    if (rules.mute) {
+      await db.run(
+        'INSERT INTO muted_threads(thread_id,created_at) VALUES (?,?) ON CONFLICT DO NOTHING',
+        record.thread_id,
+        now,
+      )
+    }
+    if (rules.assign) {
+      await db.run(
+        'INSERT INTO thread_assignments(thread_id,assignee_email,assigned_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(thread_id) DO NOTHING',
+        record.thread_id,
+        rules.assign,
+        'rule',
+        now,
+      )
+    }
+  }
   // A new message in a snoozed conversation brings it back now, and cancels any follow-up reminder.
   if (inserted && !message.imported && folder !== 'trash' && parent) {
     if (folder === 'inbox')

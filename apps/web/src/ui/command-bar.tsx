@@ -33,6 +33,7 @@ import {
   ReplyAll,
   Search,
   ShieldCheck,
+  Sparkles,
   Star,
   StarOff,
   Trash2,
@@ -42,6 +43,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import clientEdition from '#edition/client'
+import { resolveAppVersion } from '../build'
 import type { Folder, Session } from '../model'
 import { oneAddress } from '../inbox-scope'
 import { compose, composeNew } from './compose-store'
@@ -487,6 +489,7 @@ export function CommandBar({
         ]
       : []
 
+  const appVersion = resolveAppVersion(clientEdition.version)
   const groups: { label: string; entries: Entry[] }[] = [
     ...(conversationEntries.length
       ? [{ label: 'Conversation', entries: conversationEntries }]
@@ -507,6 +510,19 @@ export function CommandBar({
           keywords: ['keys', 'hotkeys', 'help'],
           Icon: Keyboard,
           run: () => setHelpOpen(true),
+        },
+        {
+          value: 'changelog',
+          label: 'What’s new',
+          detail: `${appVersion.label} v${appVersion.version}`,
+          keywords: ['changelog', 'release', 'version', 'updates'],
+          Icon: Sparkles,
+          run: () =>
+            window.open(
+              appVersion.changelogUrl,
+              '_blank',
+              'noopener,noreferrer',
+            ),
         },
       ],
     },

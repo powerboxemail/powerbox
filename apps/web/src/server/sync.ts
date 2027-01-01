@@ -12,6 +12,7 @@ export type SyncEntity =
   | 'blocked'
   | 'assignment'
   | 'follow_up'
+  | 'rule'
 
 export type SyncOp = 'upsert' | 'delete'
 

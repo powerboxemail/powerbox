@@ -81,6 +81,14 @@ import {
   setFollowUpReminder,
   validateFollowUpUntil,
 } from './actions'
+import {
+  RULE_FOLDERS,
+  createRule,
+  deleteRule,
+  listRules,
+  runRuleOnExisting,
+  updateRule,
+} from './rules'
 import { escapeHtml, htmlToText, sanitizeHtml } from './html'
 import {
   HOME,
@@ -1501,6 +1509,91 @@ async function dispatch(
   }
   if (path === '/api/blocked' && get)
     return Response.json({ items: await blockedSenders(db, accessScope) })
+  if (path === '/api/rules' && get)
+    return Response.json({ items: await listRules(db, accessScope) })
+  if (path === '/api/rules' && !get) {
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        enabled: z.boolean().optional(),
+        position: z.number().int().optional(),
+        address: z.string().max(254).nullable().optional(),
+        matchFrom: z.string().max(254).nullable().optional(),
+        matchTo: z.string().max(254).nullable().optional(),
+        matchSubject: z.string().max(200).nullable().optional(),
+        matchHasAttachment: z.boolean().optional(),
+        actionFolder: z.enum(RULE_FOLDERS).nullable().optional(),
+        actionLabel: z.string().max(40).nullable().optional(),
+        actionMarkRead: z.boolean().optional(),
+        actionStar: z.boolean().optional(),
+        actionMute: z.boolean().optional(),
+        actionAssign: z.string().max(254).nullable().optional(),
+        stopProcessing: z.boolean().optional(),
+      })
+      .parse(await request.json())
+    const rule = await createRule(db, body, actor.email, accessScope)
+    await log({
+      category: 'mail',
+      action: 'rule.create',
+      target: rule.name,
+      detail: rule.address ?? 'All mailboxes',
+    })
+    return Response.json({ rule })
+  }
+  if (path === '/api/rules/update' && !get) {
+    const { id, ...patch } = z
+      .object({
+        id: z.string().min(1).max(100),
+        name: z.string().trim().min(1).max(80).optional(),
+        enabled: z.boolean().optional(),
+        position: z.number().int().optional(),
+        address: z.string().max(254).nullable().optional(),
+        matchFrom: z.string().max(254).nullable().optional(),
+        matchTo: z.string().max(254).nullable().optional(),
+        matchSubject: z.string().max(200).nullable().optional(),
+        matchHasAttachment: z.boolean().optional(),
+        actionFolder: z.enum(RULE_FOLDERS).nullable().optional(),
+        actionLabel: z.string().max(40).nullable().optional(),
+        actionMarkRead: z.boolean().optional(),
+        actionStar: z.boolean().optional(),
+        actionMute: z.boolean().optional(),
+        actionAssign: z.string().max(254).nullable().optional(),
+        stopProcessing: z.boolean().optional(),
+      })
+      .parse(await request.json())
+    const rule = await updateRule(db, id, patch, accessScope)
+    await log({
+      category: 'mail',
+      action: 'rule.update',
+      target: rule.name,
+    })
+    return Response.json({ rule })
+  }
+  if (path === '/api/rules/delete' && !get) {
+    const { id } = z
+      .object({ id: z.string().min(1).max(100) })
+      .parse(await request.json())
+    await deleteRule(db, id, accessScope)
+    await log({
+      category: 'mail',
+      action: 'rule.delete',
+      target: id,
+    })
+    return ok()
+  }
+  if (path === '/api/rules/run' && !get) {
+    const { id } = z
+      .object({ id: z.string().min(1).max(100) })
+      .parse(await request.json())
+    const result = await runRuleOnExisting(db, id, actor.email, accessScope)
+    await log({
+      category: 'mail',
+      action: 'rule.run',
+      target: id,
+      detail: `${result.matched} matched`,
+    })
+    return Response.json(result)
+  }
   if (path === '/api/labels' && get) {
     const scopeClause = addressSql(accessScope, 'm.address')
     const rows = scopeClause
