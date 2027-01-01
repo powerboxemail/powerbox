@@ -92,3 +92,129 @@ export function connectLive(
     new Request(request.url, { method: request.method, headers }),
   )
 }
+
+/**
+ * Opens an MCP Streamable HTTP SSE stream (`GET /api/v1/mcp`) bridged to
+ * LiveHub, forwarding scoped inbox/workspace changes as MCP
+ * `notifications/resources/updated` JSON-RPC events.
+ */
+export async function openMcpEventStream(
+  request: Request,
+  env: Settings,
+  actor: Actor,
+  accessScope: AccessScope,
+  sessionId: string,
+): Promise<Response> {
+  const enc = new TextEncoder()
+  const hub = hubOf(env)
+  let ws: WebSocket | null = null
+
+  if (hub) {
+    try {
+      const headers = new Headers({ Upgrade: 'websocket' })
+      headers.set('x-powerbox-actor-email', actor.email)
+      if (actor.name) headers.set('x-powerbox-actor-name', actor.name)
+      const allowed = scopeAddressesList(accessScope)
+      headers.set(
+        'x-powerbox-actor-scope',
+        allowed === null ? '*' : JSON.stringify(allowed),
+      )
+      const resp = await hub.fetch(
+        new Request('https://live.internal/api/v1/live', {
+          method: 'GET',
+          headers,
+        }),
+      )
+      if (resp.webSocket) {
+        ws = resp.webSocket
+      }
+    } catch {
+      ws = null
+    }
+  }
+
+  let keepalive: ReturnType<typeof setInterval> | null = null
+  const cleanup = () => {
+    if (keepalive) {
+      clearInterval(keepalive)
+      keepalive = null
+    }
+    if (ws) {
+      try {
+        ws.close(1000, 'SSE closed')
+      } catch {}
+      ws = null
+    }
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (chunk: string) => {
+        try {
+          controller.enqueue(enc.encode(chunk))
+        } catch {
+          cleanup()
+        }
+      }
+      send(': connected\n\n')
+      keepalive = setInterval(() => send(': ping\n\n'), 25_000)
+
+      if (ws) {
+        ws.accept()
+        ws.addEventListener('message', (event) => {
+          if (typeof event.data !== 'string') return
+          let notice: { kind?: string; seq?: number }
+          try {
+            notice = JSON.parse(event.data) as { kind?: string; seq?: number }
+          } catch {
+            return
+          }
+          if (notice.kind !== 'mail' && notice.kind !== 'change') return
+          const uri =
+            notice.kind === 'mail'
+              ? 'powerbox://inbox/unread'
+              : 'powerbox://context'
+          const rpc = {
+            jsonrpc: '2.0',
+            method: 'notifications/resources/updated',
+            params: {
+              uri,
+              ...(notice.seq !== undefined ? { seq: notice.seq } : {}),
+            },
+          }
+          send(`event: message\ndata: ${JSON.stringify(rpc)}\n\n`)
+        })
+        ws.addEventListener('close', () => {
+          cleanup()
+          try {
+            controller.close()
+          } catch {}
+        })
+      }
+
+      request.signal.addEventListener(
+        'abort',
+        () => {
+          cleanup()
+          try {
+            controller.close()
+          } catch {}
+        },
+        { once: true },
+      )
+    },
+    cancel() {
+      cleanup()
+    },
+  })
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store',
+      Connection: 'keep-alive',
+      'Mcp-Session-Id': sessionId,
+    },
+  })
+}

@@ -50,6 +50,28 @@ function setupDom() {
   window.Element.prototype.getAnimations = () => []
   window.Element.prototype.checkVisibility = () => true
   window.Element.prototype.scrollIntoView = () => {}
+  window.Element.prototype.getClientRects = () => [] as unknown as DOMRectList
+  window.HTMLElement.prototype.showPopover = function () {}
+  window.HTMLElement.prototype.hidePopover = function () {}
+  const matchMedia = () =>
+    ({
+      matches: false,
+      media: '',
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList
+  Object.defineProperty(window, 'matchMedia', {
+    value: matchMedia,
+    configurable: true,
+  })
+  Object.defineProperty(globalThis, 'matchMedia', {
+    value: matchMedia,
+    configurable: true,
+  })
   return window
 }
 
@@ -96,6 +118,12 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
       const idx = keys.findIndex((k) => k.id === id)
       if (idx >= 0) keys.splice(idx, 1)
       return { ok: true }
+    },
+    updateKeyPermissions: async (id, permissions) => {
+      const target = keys.find((k) => k.id === id)
+      if (!target) throw new Error('Key not found')
+      target.mcpPermissions = { ...(target.mcpPermissions ?? {}), ...permissions }
+      return { ok: true, key: { ...target } }
     },
     listWebhooks: async () => ({ items: [...hooks] }),
     createWebhook: async (body) => {
@@ -180,6 +208,22 @@ test('DevelopersSettings lets admins mint/revoke API keys and create webhooks vi
   assert.equal(keys[0].mcpPermissions?.attachments, false)
   assert.equal(keys[0].mcpPermissions?.drafts, true)
   assert.equal(keys[0].mcpPermissions?.destructive, false)
+  assert.equal(getByLabelText('MCP server URL').textContent, 'https://mail.acme.dev/api/v1/mcp')
+
+  // Edit existing key MCP permissions inline via Popover.
+  const editRes = await agent.act({
+    steps: [
+      { ref: 'Edit permissions for CI Bot', action: 'press' },
+      { ref: 'Key attachments', action: 'toggle' },
+      { ref: 'Key triage', action: 'toggle' },
+      { ref: 'Save permissions', action: 'press' },
+    ],
+  })
+  assert.ok(editRes.ok, editRes.error?.message)
+  await waitFor(() => {
+    assert.equal(keys[0].mcpPermissions?.attachments, true)
+    assert.equal(keys[0].mcpPermissions?.triage, false)
+  })
 
   const revokeRes = await agent.act({
     steps: [{ ref: 'Revoke CI Bot', action: 'press' }],

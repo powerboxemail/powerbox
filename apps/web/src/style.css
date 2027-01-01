@@ -3220,6 +3220,26 @@ select:focus {
 .mcpCapsGroup .hint {
   margin: 0;
 }
+.addressRowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.keyPermsPopover {
+  width: min(300px, calc(100vw - 2rem));
+  display: grid;
+  gap: 0.75rem;
+}
+.keyPermsList {
+  display: grid;
+  gap: 0.55rem;
+}
+.keyPermsActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
 [data-slot='switch'] {
   position: relative;
   flex-shrink: 0;

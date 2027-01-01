@@ -7,6 +7,7 @@ type AuthorizeSearch = {
   redirect_uri?: string
   code_challenge?: string
   state?: string
+  scope?: string
 }
 
 export const Route = createFileRoute('/_app/authorize')({
@@ -18,6 +19,7 @@ export const Route = createFileRoute('/_app/authorize')({
     code_challenge:
       typeof s.code_challenge === 'string' ? s.code_challenge : undefined,
     state: typeof s.state === 'string' ? s.state : undefined,
+    scope: typeof s.scope === 'string' ? s.scope : undefined,
   }),
   component: AuthorizeRoute,
 })
@@ -30,10 +32,11 @@ function AuthorizeRoute() {
       email={session.email}
       params={{
         clientId: search.client_id ?? '',
-        deviceName: search.device_name ?? 'Unnamed app',
+        deviceName: search.device_name ?? '',
         redirectUri: search.redirect_uri ?? '',
         codeChallenge: search.code_challenge ?? '',
         state: search.state,
+        scope: search.scope,
       }}
     />
   )

@@ -64,9 +64,94 @@ export function validRedirectUri(uri: string): boolean {
   }
 }
 
+const MCP_APP_SCHEMES = new Set([
+  'powerbox:',
+  'cursor:',
+  'vscode:',
+  'vscode-insiders:',
+  'claude:',
+])
+
+const PRIVATE_HOST_RE =
+  /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[::1\]|172\.(1[6-9]|2\d|3[01])\.)/i
+
+/** Redirect URIs allowed during RFC 7591 dynamic client registration for MCP OAuth 2.1. */
+export function validOAuthRedirectUri(uri: string): boolean {
+  if (validRedirectUri(uri)) return true
+  try {
+    const u = new URL(uri)
+    if (u.username || u.password) return false
+    if (MCP_APP_SCHEMES.has(u.protocol)) return true
+    if (u.protocol === 'https:' && u.hostname.includes('.') && !PRIVATE_HOST_RE.test(u.hostname)) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+export type OAuthClientRecord = {
+  clientId: string
+  clientName: string
+  redirectUris: string[]
+  createdAt: number
+}
+
+/** RFC 7591 Dynamic Client Registration for remote MCP OAuth 2.1 clients. */
+export async function registerOAuthClient(
+  db: Store,
+  input: { clientName: string; redirectUris: string[] },
+  now = Date.now(),
+): Promise<OAuthClientRecord> {
+  const clientName = input.clientName.trim().slice(0, 120) || 'MCP Client'
+  const uris = [...new Set(input.redirectUris.map((u) => u.trim()).filter(Boolean))]
+  if (!uris.length || uris.length > 10)
+    throw new Problem(400, 'Provide between 1 and 10 redirect_uris.')
+  for (const uri of uris) {
+    if (uri.length > 1000 || !validOAuthRedirectUri(uri)) {
+      throw new Problem(400, `Unsupported redirect URI: ${uri}`)
+    }
+  }
+  const clientId = randomToken('pbo_')
+  await db.run(
+    'INSERT INTO oauth_clients(client_id, client_name, redirect_uris_json, created_at) VALUES (?,?,?,?)',
+    clientId,
+    clientName,
+    JSON.stringify(uris),
+    now,
+  )
+  return { clientId, clientName, redirectUris: uris, createdAt: now }
+}
+
+/** Looks up a dynamically registered OAuth client by clientId, or null if absent. */
+export async function getOAuthClient(
+  db: Store,
+  clientId: string,
+): Promise<OAuthClientRecord | null> {
+  const clean = clientId.trim()
+  if (!clean) return null
+  const [row] = await db.all<{
+    client_id: string
+    client_name: string
+    redirect_uris_json: string
+    created_at: number
+  }>(
+    'SELECT client_id, client_name, redirect_uris_json, created_at FROM oauth_clients WHERE client_id=?',
+    clean,
+  )
+  if (!row) return null
+  return {
+    clientId: row.client_id,
+    clientName: row.client_name,
+    redirectUris: JSON.parse(row.redirect_uris_json) as string[],
+    createdAt: row.created_at,
+  }
+}
+
 export type AuthorizeInput = {
   clientId: string
-  deviceName: string
+  deviceName?: string
   redirectUri: string
   codeChallenge: string
   scope?: string
@@ -79,12 +164,18 @@ export async function createAuthCode(
   input: AuthorizeInput,
   now = Date.now(),
 ) {
-  if (!validRedirectUri(input.redirectUri))
+  const registered = await getOAuthClient(db, input.clientId)
+  const redirectAllowed = registered
+    ? registered.redirectUris.includes(input.redirectUri)
+    : validRedirectUri(input.redirectUri)
+  if (!redirectAllowed)
     throw new Problem(400, 'Unsupported redirect URI.')
   if (input.codeChallenge.length < 43 || input.codeChallenge.length > 128)
     throw new Problem(400, 'Invalid PKCE code challenge.')
   const code = randomToken('pbc_')
   const expiresAt = now + CODE_TTL_MS
+  const deviceName =
+    input.deviceName?.trim() || registered?.clientName || 'Connected app'
   await db.run(
     `INSERT INTO device_codes
       (code_hash, user_email, client_id, device_name, redirect_uri, code_challenge, scope, expires_at)
@@ -92,10 +183,10 @@ export async function createAuthCode(
     await sha256Hex(code),
     actor.email.toLowerCase(),
     input.clientId,
-    input.deviceName,
+    deviceName,
     input.redirectUri,
     input.codeChallenge,
-    input.scope || 'mail',
+    input.scope || (registered ? 'mcp' : 'mail'),
     expiresAt,
   )
   return { code, expiresAt }

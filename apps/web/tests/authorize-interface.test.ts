@@ -107,3 +107,54 @@ test('AuthorizeDevice validates redirect URIs and completes PKCE loopback approv
   )
   assert.equal(requests.length, 1)
 })
+
+test('AuthorizeDevice supports dynamically registered HTTPS MCP OAuth clients', async (t) => {
+  const window = setupDom()
+  const { render, cleanup, waitFor } = await import('@testing-library/react')
+  const { createAgent } = await import('@ui-sdk/react/agent')
+  const { AuthorizeDevice } = await import('../src/ui/authorize')
+  const agent = createAgent()
+  t.after(() => {
+    cleanup()
+    window.close()
+  })
+
+  const redirects: string[] = []
+  render(
+    h(AuthorizeDevice, {
+      email: 'alex@acme.dev',
+      params: {
+        clientId: 'pbo_claude_client',
+        deviceName: '',
+        redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+        codeChallenge: 'b'.repeat(43),
+        state: 'mcp-xyz',
+        scope: 'mcp',
+      },
+      lookupClient: async () => ({
+        clientId: 'pbo_claude_client',
+        clientName: 'Claude',
+        redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
+      }),
+      approveRequest: async () => ({
+        code: 'pbc_mcp_code',
+        expiresAt: Date.now() + 60_000,
+      }),
+      onRedirect: (u) => redirects.push(u),
+    }),
+  )
+
+  await waitFor(() =>
+    assert.ok(window.document.body.textContent?.includes('Approve MCP client')),
+  )
+  const res = await agent.act({
+    steps: [{ ref: 'Approve MCP client', action: 'press' }],
+  })
+  assert.ok(res.ok, res.error?.message)
+  await waitFor(() =>
+    assert.equal(
+      redirects[0],
+      'https://claude.ai/api/mcp/auth_callback?code=pbc_mcp_code&state=mcp-xyz',
+    ),
+  )
+})

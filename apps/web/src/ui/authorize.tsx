@@ -1,6 +1,6 @@
 import { Button } from '@ui-sdk/react/button'
 import { Laptop, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../mail-api'
 
 export type AuthorizeParams = {
@@ -9,6 +9,13 @@ export type AuthorizeParams = {
   redirectUri: string
   codeChallenge: string
   state?: string
+  scope?: string
+}
+
+export type RegisteredOAuthClient = {
+  clientId: string
+  clientName: string
+  redirectUris: string[]
 }
 
 export function isAllowedRedirect(uri: string): boolean {
@@ -35,6 +42,10 @@ export function AuthorizeDevice({
   params,
   approveRequest = (body) =>
     api<{ code: string; expiresAt: number }>('v1/auth/authorize', body),
+  lookupClient = (clientId) =>
+    api<{ client: RegisteredOAuthClient | null }>(
+      `v1/oauth/client?client_id=${encodeURIComponent(clientId)}`,
+    ).then((r) => r.client),
   onRedirect = (url) => {
     window.location.assign(url)
   },
@@ -50,19 +61,58 @@ export function AuthorizeDevice({
     redirectUri: string
     codeChallenge: string
     codeChallengeMethod: 'S256'
+    scope?: string
   }) => Promise<{ code: string; expiresAt: number }>
+  lookupClient?: (clientId: string) => Promise<RegisteredOAuthClient | null>
   onRedirect?: (url: string) => void
   onCancel?: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [oobCode, setOobCode] = useState<string | null>(null)
+  const needsLookup =
+    !!params.clientId &&
+    (!isAllowedRedirect(params.redirectUri) || !params.deviceName)
+  const [registered, setRegistered] = useState<RegisteredOAuthClient | null>(
+    null,
+  )
+  const [checkingClient, setCheckingClient] = useState(needsLookup)
+
+  useEffect(() => {
+    if (!needsLookup) {
+      setCheckingClient(false)
+      return
+    }
+    let live = true
+    setCheckingClient(true)
+    void lookupClient(params.clientId)
+      .then((c) => {
+        if (live) setRegistered(c)
+      })
+      .catch(() => {
+        if (live) setRegistered(null)
+      })
+      .finally(() => {
+        if (live) setCheckingClient(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [needsLookup, params.clientId])
+
+  const displayName =
+    params.deviceName || registered?.clientName || 'Unnamed app'
+  const redirectAllowed = registered
+    ? registered.redirectUris.includes(params.redirectUri)
+    : isAllowedRedirect(params.redirectUri)
+  const isMcp = Boolean(registered) || /\bmcp\b/i.test(params.scope ?? '')
 
   const valid =
+    !checkingClient &&
     !!params.clientId &&
-    !!params.deviceName &&
+    !!displayName &&
     params.codeChallenge.length >= 43 &&
-    isAllowedRedirect(params.redirectUri)
+    redirectAllowed
 
   const approve = async () => {
     if (!valid || busy) return
@@ -71,10 +121,11 @@ export function AuthorizeDevice({
     try {
       const { code } = await approveRequest({
         clientId: params.clientId,
-        deviceName: params.deviceName,
+        deviceName: displayName,
         redirectUri: params.redirectUri,
         codeChallenge: params.codeChallenge,
         codeChallengeMethod: 'S256',
+        ...(params.scope ? { scope: params.scope } : {}),
       })
       if (params.redirectUri === 'urn:ietf:wg:oauth:2.0:oob') {
         setOobCode(code)
@@ -95,16 +146,17 @@ export function AuthorizeDevice({
     <div className="settingsPage">
       <header className="paneHeader">
         <div className="paneTitle">
-          <h1>Authorize device</h1>
+          <h1>{isMcp ? 'Authorize MCP client' : 'Authorize device'}</h1>
         </div>
       </header>
       <div className="settingsBody">
         <section className="card">
           <h2>
-            <Laptop size={18} aria-hidden="true" />{' '}
-            {params.deviceName || 'Unnamed app'}
+            <Laptop size={18} aria-hidden="true" /> {displayName}
           </h2>
-          {!valid ? (
+          {checkingClient ? (
+            <p className="hint">Checking client registration…</p>
+          ) : !valid ? (
             <p className="error" role="alert">
               This sign-in request is missing a valid PKCE challenge or redirect
               address.
@@ -112,20 +164,21 @@ export function AuthorizeDevice({
           ) : oobCode ? (
             <div className="notice" role="status">
               <p>
-                Paste this one-time code into {params.deviceName}:{' '}
+                Paste this one-time code into {displayName}:{' '}
                 <code>{oobCode}</code>
               </p>
             </div>
           ) : (
             <>
               <p className="hint">
-                <b>{params.clientId}</b> wants to sign in to your workspace as{' '}
-                <b>{email}</b>.
+                <b>{registered?.clientName ?? params.clientId}</b> wants to
+                connect to your workspace as <b>{email}</b>.
               </p>
               <p className="hint">
-                <ShieldCheck size={15} aria-hidden="true" /> It will be able to
-                sync, search, organize, and send mail. You can revoke it anytime
-                under Settings → Connected devices.
+                <ShieldCheck size={15} aria-hidden="true" />{' '}
+                {isMcp
+                  ? 'Access follows your mailbox permissions and workspace MCP toggles. You can revoke it anytime under Settings → Connected devices.'
+                  : 'It will be able to sync, search, organize, and send mail. You can revoke it anytime under Settings → Connected devices.'}
               </p>
               {error && (
                 <p className="error" role="alert">
@@ -141,7 +194,11 @@ export function AuthorizeDevice({
                   disabled={busy}
                   onClick={() => void approve()}
                 >
-                  {busy ? 'Approving…' : 'Approve device'}
+                  {busy
+                    ? 'Approving…'
+                    : isMcp
+                      ? 'Approve MCP client'
+                      : 'Approve device'}
                 </Button>
               </div>
             </>

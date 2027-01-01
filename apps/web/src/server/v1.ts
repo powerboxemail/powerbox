@@ -8,6 +8,7 @@ import {
   assertSendAddress,
   assertWriteAddress,
   canReadAddress,
+  getWorkspaceSettings,
   resolveAccessScope,
   type AccessScope,
 } from './access-scope'
@@ -33,8 +34,10 @@ import {
   bearerOf,
   createAuthCode,
   exchangeAuthCode,
+  getOAuthClient,
   listDevices,
   refreshDeviceToken,
+  registerOAuthClient,
   revokeDeviceToken,
   verifyBearerToken,
 } from './device-auth'
@@ -50,8 +53,9 @@ import {
 } from './drafts'
 import type { Actor } from './edition'
 import { storageUsed } from './limits'
-import { announce, connectLive, tabOf } from './live'
+import { announce, connectLive, openMcpEventStream, tabOf } from './live'
 import { handleMcpRpc } from './mcp-http'
+import { mcpUnauthorizedResponse } from './mcp-oauth'
 import { listScheduled, scheduleDraft } from './schedule'
 import { latestSeq, recordSync, syncDelta } from './sync'
 import {
@@ -163,8 +167,8 @@ async function withIdempotency(
 
 const authorizeSchema = z.object({
   clientId: z.string().trim().min(1).max(120),
-  deviceName: z.string().trim().min(1).max(120),
-  redirectUri: z.string().trim().min(1).max(512),
+  deviceName: z.string().trim().max(120).optional(),
+  redirectUri: z.string().trim().min(1).max(1000),
   codeChallenge: z.string().trim().min(43).max(128),
   codeChallengeMethod: z.literal('S256').default('S256'),
   scope: z.string().trim().max(120).optional(),
@@ -256,6 +260,22 @@ const pushRegisterSchema = z.object({
  * - Live WebSocket with cursor seq
  * - Push token registration
  */
+async function readOAuthParams(
+  request: Request,
+): Promise<Record<string, string>> {
+  const ct = (request.headers.get('content-type') || '').toLowerCase()
+  if (ct.startsWith('application/json')) {
+    const obj = (await readJsonBody(request)) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(obj).map(([k, v]) => [k, v == null ? '' : String(v)]),
+    )
+  }
+  const text = await request.text()
+  if (text.length > 64_000) throw new Problem(413, 'Request too large.')
+  const params = new URLSearchParams(text)
+  return Object.fromEntries(params.entries())
+}
+
 export async function v1Api(
   request: Request,
   env: Settings,
@@ -264,9 +284,112 @@ export async function v1Api(
   const url = new URL(request.url)
   const path = url.pathname
   const method = request.method
+  if (
+    method === 'OPTIONS' &&
+    (path === '/api/v1/mcp' || path.startsWith('/api/v1/oauth/'))
+  ) {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers':
+          'Authorization, Content-Type, Accept, Mcp-Session-Id',
+      },
+    })
+  }
   if (method !== 'GET' && method !== 'POST' && method !== 'DELETE')
     throw new Problem(405, 'Method unavailable.')
   const db = d1Store(env.DB)
+
+  // RFC 7591 Dynamic Client Registration for remote MCP OAuth 2.1 clients.
+  if (path === '/api/v1/oauth/register' && method === 'POST') {
+    const settings = await getWorkspaceSettings(db)
+    if (!settings.mcp.enabled)
+      throw new Problem(403, 'The MCP server is disabled in workspace settings.')
+    const input = z
+      .object({
+        client_name: z.string().trim().max(120).optional(),
+        redirect_uris: z.array(z.string().trim().min(1).max(1000)).min(1).max(10),
+      })
+      .parse(await readJsonBody(request))
+    const client = await registerOAuthClient(db, {
+      clientName: input.client_name ?? 'MCP Client',
+      redirectUris: input.redirect_uris,
+    })
+    return Response.json(
+      {
+        client_id: client.clientId,
+        client_name: client.clientName,
+        redirect_uris: client.redirectUris,
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+        client_id_issued_at: Math.floor(client.createdAt / 1000),
+      },
+      { status: 201, headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
+
+  // Standard OAuth 2.1 token endpoint (form-urlencoded or JSON, snake_case responses).
+  if (path === '/api/v1/oauth/token' && method === 'POST') {
+    const params = await readOAuthParams(request)
+    const grantType = params.grant_type
+    if (grantType === 'authorization_code') {
+      const tokens = await exchangeAuthCode(db, {
+        code: params.code ?? '',
+        clientId: params.client_id ?? '',
+        redirectUri: params.redirect_uri ?? '',
+        codeVerifier: params.code_verifier ?? '',
+      })
+      const [device] = await db.all<{ user_email: string; name: string }>(
+        'SELECT user_email,name FROM device_tokens WHERE id=?',
+        tokens.deviceId,
+      )
+      if (device) {
+        await recordAudit(
+          db,
+          { actor: device.user_email, via: 'device' },
+          { category: 'sign-in', action: 'device.connect', target: device.name },
+        )
+      }
+      return Response.json(
+        {
+          access_token: tokens.accessToken,
+          token_type: tokens.tokenType,
+          expires_in: tokens.expiresIn,
+          refresh_token: tokens.refreshToken,
+          scope: tokens.scope,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
+    if (grantType === 'refresh_token') {
+      const tokens = await refreshDeviceToken(
+        db,
+        {
+          refreshToken: params.refresh_token ?? '',
+          clientId: params.client_id ?? '',
+        },
+        Date.now(),
+        env,
+      )
+      return Response.json(
+        {
+          access_token: tokens.accessToken,
+          token_type: tokens.tokenType,
+          expires_in: tokens.expiresIn,
+          refresh_token: tokens.refreshToken,
+          scope: tokens.scope,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
+    return Response.json(
+      { error: 'unsupported_grant_type' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
 
   // Public OAuth token exchange / refresh (verified by PKCE or refresh token).
   if (path === '/api/v1/auth/token' && method === 'POST') {
@@ -315,7 +438,28 @@ export async function v1Api(
   }
 
   // Everything else requires either a Bearer device token, a scoped API key, or a browser session.
-  const { actor, member, bearer, apiKey } = await resolveActor(request, env, db)
+  let resolved: Awaited<ReturnType<typeof resolveActor>>
+  try {
+    resolved = await resolveActor(request, env, db)
+  } catch (err) {
+    if (
+      path === '/api/v1/mcp' &&
+      err instanceof Problem &&
+      (err.status === 401 ||
+        (err.status === 403 &&
+          !bearerOf(request) &&
+          !request.headers.get('cookie')))
+    ) {
+      const origin =
+        env.BETTER_AUTH_URL?.trim().replace(/\/+$/, '') || url.origin
+      return mcpUnauthorizedResponse(
+        origin,
+        err.status === 401 ? err.message : 'Authentication required.',
+      )
+    }
+    throw err
+  }
+  const { actor, member, bearer, apiKey } = resolved
   const accessScope = await resolveAccessScope(db, member, apiKey)
   const log = (entry: AuditEntry) =>
     recordAudit(
@@ -328,16 +472,57 @@ export async function v1Api(
       entry,
     )
 
+  if (path === '/api/v1/oauth/client' && method === 'GET') {
+    if (apiKey)
+      throw new Problem(403, 'API keys cannot inspect OAuth clients.')
+    const clientId = url.searchParams.get('client_id')?.trim() ?? ''
+    const client = clientId ? await getOAuthClient(db, clientId) : null
+    return Response.json({ client })
+  }
+
   // Hosted Remote Streamable HTTP MCP Server (Wave 4).
-  if (path === '/api/v1/mcp' && method === 'POST') {
-    const rpc = (await readJsonBody(request)) as Record<string, unknown>
-    // JSON-RPC notifications (no id) acknowledge with 202 per Streamable HTTP spec.
-    if (rpc.id === undefined) {
-      return new Response(null, { status: 202 })
+  if (path === '/api/v1/mcp') {
+    const incomingSession = request.headers.get('mcp-session-id')?.trim()
+    const sessionId =
+      incomingSession && incomingSession.length <= 128
+        ? incomingSession
+        : crypto.randomUUID()
+    if (method === 'DELETE') {
+      return new Response(null, { status: 204 })
     }
-    return Response.json(
-      await handleMcpRpc(rpc, { env, db, actor, apiKey, accessScope, log }),
-    )
+    if (method === 'GET') {
+      const settings = await getWorkspaceSettings(db)
+      if (!settings.mcp.enabled) {
+        throw new Problem(403, 'The MCP server is disabled in workspace settings.')
+      }
+      const accept = (request.headers.get('accept') || '').toLowerCase()
+      if (!accept.includes('text/event-stream')) {
+        return new Response('Use Accept: text/event-stream for MCP SSE.', {
+          status: 406,
+        })
+      }
+      return openMcpEventStream(request, env, actor, accessScope, sessionId)
+    }
+    if (method === 'POST') {
+      const rpc = (await readJsonBody(request)) as Record<string, unknown>
+      if (rpc.id === undefined) {
+        return new Response(null, {
+          status: 202,
+          headers: { 'Mcp-Session-Id': sessionId },
+        })
+      }
+      const reply = await handleMcpRpc(rpc, {
+        env,
+        db,
+        actor,
+        apiKey,
+        accessScope,
+        log,
+      })
+      return Response.json(reply, {
+        headers: { 'Mcp-Session-Id': sessionId },
+      })
+    }
   }
 
   // Scoped API Key management (human admin/session only — never manageable by an API key).
