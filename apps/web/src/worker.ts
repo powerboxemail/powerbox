@@ -5,6 +5,7 @@ import { api } from './server/api'
 import { newNonce, pagePolicy, withNonce } from './server/csp'
 import { receive } from './server/mail'
 import { mailHousekeeping } from './server/actions'
+import { handleWellKnownOAuth } from './server/mcp-oauth'
 import type { Queued } from './server/apps/runner'
 import { afterScheduledSend, appsRuntime } from './server/apps/runtime'
 import { pruneAudit } from './server/audit'
@@ -31,6 +32,16 @@ export default {
       )
     const own = await edition.route?.(request, env, ctx)
     if (own) return own
+    if (pathname.startsWith('/.well-known/oauth-')) {
+      const workspace = await edition.workspace({ request }, env)
+      if (!workspace)
+        return Response.json(
+          { error: 'There’s no workspace here.' },
+          { status: 404, headers: { 'Cache-Control': 'no-store' } },
+        )
+      const metadata = await handleWellKnownOAuth(request, workspace)
+      if (metadata) return metadata
+    }
     if (pathname.startsWith('/api/')) {
       const workspace = await edition.workspace({ request }, env)
       if (!workspace)

@@ -3,12 +3,20 @@ import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@ui-sdk/react/popover'
+import {
   SegmentedControl,
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control'
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch'
-import { Check, KeyRound, Terminal, Webhook } from 'lucide-react'
+import { Check, KeyRound, SlidersHorizontal, Terminal, Webhook } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../mail-api'
 import {
@@ -63,6 +71,10 @@ export type DevelopersTransport = {
     mcpPermissions?: McpKeyPermissions
   }) => Promise<{ key: ApiKeyItem; secret: string }>
   revokeKey: (id: string) => Promise<{ ok: boolean }>
+  updateKeyPermissions?: (
+    id: string,
+    permissions: McpKeyPermissions,
+  ) => Promise<{ ok: boolean; key: ApiKeyItem }>
   listWebhooks: () => Promise<{ items: WebhookItem[] }>
   createWebhook: (body: {
     url: string
@@ -93,6 +105,11 @@ const defaultTransport: DevelopersTransport = {
   listKeys: () => api<{ items: ApiKeyItem[] }>('v1/keys'),
   createKey: (body) => api<{ key: ApiKeyItem; secret: string }>('v1/keys', body),
   revokeKey: (id) => deleteJson(`v1/keys/${encodeURIComponent(id)}`),
+  updateKeyPermissions: (id, permissions) =>
+    api<{ ok: boolean; key: ApiKeyItem }>(
+      `v1/keys/${encodeURIComponent(id)}/permissions`,
+      permissions,
+    ),
   listWebhooks: () => api<{ items: WebhookItem[] }>('v1/webhooks'),
   createWebhook: (body) =>
     api<{ webhook: WebhookItem; secret: string }>('v1/webhooks', body),
@@ -126,15 +143,16 @@ const SEND_LIMITS: Suggestion[] = [
 const KEY_CAP_OPTIONS: {
   key: McpCapability
   label: string
+  editLabel: string
   appsOnly?: boolean
 }[] = [
-  { key: 'attachments', label: 'Read attachments' },
-  { key: 'otp', label: 'Extract codes & links' },
-  { key: 'drafts', label: 'Manage drafts' },
-  { key: 'triage', label: 'Triage conversations' },
-  { key: 'destructive', label: 'Trash & delete drafts' },
-  { key: 'send', label: 'Send & schedule mail' },
-  { key: 'knowledge', label: 'Search app knowledge', appsOnly: true },
+  { key: 'attachments', label: 'Read attachments', editLabel: 'Key attachments' },
+  { key: 'otp', label: 'Extract codes & links', editLabel: 'Key codes & links' },
+  { key: 'drafts', label: 'Manage drafts', editLabel: 'Key drafts' },
+  { key: 'triage', label: 'Triage conversations', editLabel: 'Key triage' },
+  { key: 'destructive', label: 'Trash & delete drafts', editLabel: 'Key trash & delete' },
+  { key: 'send', label: 'Send & schedule mail', editLabel: 'Key sending' },
+  { key: 'knowledge', label: 'Search app knowledge', editLabel: 'Key knowledge', appsOnly: true },
 ]
 
 const WORKSPACE_MCP_TOGGLES: {
@@ -374,6 +392,22 @@ export function DevelopersSettings({
     }
   }
 
+  const onUpdateKeyPermissions = async (
+    item: ApiKeyItem,
+    permissions: McpKeyPermissions,
+  ) => {
+    setBusy(`edit-${item.id}`)
+    try {
+      await transport.updateKeyPermissions?.(item.id, permissions)
+      await refresh()
+      toast(`Updated permissions for "${item.name}"`)
+    } catch (err) {
+      toast((err as Error).message, { type: 'error' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const onCreateWebhook = async () => {
     const cleanUrl = hookUrl.trim()
     const events = [
@@ -562,14 +596,22 @@ export function DevelopersSettings({
                     {item.lastUsedAt ? ` · used ${ago(item.lastUsedAt)}` : ''}
                   </small>
                 </span>
-                <Button
-                  className="ghost small"
-                  aria-label={`Revoke ${item.name}`}
-                  disabled={busy === `revoke-${item.id}`}
-                  onClick={() => void onRevokeKey(item)}
-                >
-                  Revoke
-                </Button>
+                <span className="addressRowActions">
+                  <KeyPermissionsPopover
+                    item={item}
+                    apps={apps}
+                    busy={busy === `edit-${item.id}`}
+                    onSave={(perms) => onUpdateKeyPermissions(item, perms)}
+                  />
+                  <Button
+                    className="ghost small"
+                    aria-label={`Revoke ${item.name}`}
+                    disabled={busy === `revoke-${item.id}`}
+                    onClick={() => void onRevokeKey(item)}
+                  >
+                    Revoke
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -624,11 +666,11 @@ export function DevelopersSettings({
         </div>
 
         <p className="hint">
-          Connect Claude Code, T3 Code or Cursor to this inbox. There’s nothing to
-          install: create a key above, then add this to <code>.mcp.json</code> in
-          your project, or <code>.cursor/mcp.json</code> for Cursor. The file
-          holds your key, so keep it out of git.
+          Connect Claude, ChatGPT or Cursor with one-click OAuth using your MCP
+          server URL, or paste a scoped API key into <code>.mcp.json</code> (keep
+          keys out of git).
         </p>
+        <CopyBlock value={`${baseUrl}/api/v1/mcp`} label="MCP server URL" />
         <CopyBlock
           value={mcpConfig}
           mask={mintedSecret ?? undefined}
@@ -741,5 +783,85 @@ export function DevelopersSettings({
         )}
       </section>
     </>
+  )
+}
+
+function KeyPermissionsPopover({
+  item,
+  apps,
+  busy,
+  onSave,
+}: {
+  item: ApiKeyItem
+  apps: boolean
+  busy: boolean
+  onSave: (permissions: McpKeyPermissions) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<Record<McpCapability, boolean>>(() =>
+    resolveKeyPermissions(item.mode, item.mcpPermissions),
+  )
+
+  const handleOpenChange = (next: boolean) => {
+    if (next) setDraft(resolveKeyPermissions(item.mode, item.mcpPermissions))
+    setOpen(next)
+  }
+
+  const options = KEY_CAP_OPTIONS.filter(
+    (opt) => (!opt.appsOnly || apps) && modeAllowsCapability(item.mode, opt.key),
+  )
+
+  const save = async () => {
+    const patch: McpKeyPermissions = {}
+    for (const opt of options) patch[opt.key] = draft[opt.key]
+    await onSave(patch)
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange} presentation="auto">
+      <PopoverTrigger
+        className="button ghost small"
+        aria-label={`Edit permissions for ${item.name}`}
+      >
+        <SlidersHorizontal size={14} aria-hidden="true" />
+        <span>Edit</span>
+      </PopoverTrigger>
+      <PopoverContent className="popover keyPermsPopover" align="end">
+        <PopoverTitle>Permissions · {item.name}</PopoverTitle>
+        <PopoverDescription className="hint">
+          Choose which MCP tools this {item.mode} key can invoke. Workspace
+          toggles still apply.
+        </PopoverDescription>
+        <div className="keyPermsList" role="group" aria-label={`MCP permissions for ${item.name}`}>
+          {options.map((opt) => (
+            <Field key={opt.key} className="checkField">
+              <Checkbox
+                checked={draft[opt.key]}
+                disabled={busy}
+                onCheckedChange={(v) =>
+                  setDraft((prev) => ({ ...prev, [opt.key]: v === true }))
+                }
+              >
+                <CheckboxIndicator>
+                  <Check size={12} />
+                </CheckboxIndicator>
+              </Checkbox>
+              <FieldLabel>{opt.editLabel}</FieldLabel>
+            </Field>
+          ))}
+        </div>
+        <div className="keyPermsActions">
+          <PopoverClose className="ghost small">Cancel</PopoverClose>
+          <Button
+            className="primary small"
+            disabled={busy}
+            onClick={() => void save()}
+          >
+            Save permissions
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

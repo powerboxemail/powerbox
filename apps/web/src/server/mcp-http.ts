@@ -39,6 +39,7 @@ import {
   newDraft,
   recipients,
   saveDraft,
+  saveUploadBytes,
   sendStoredDraft,
   unschedule,
 } from './drafts'
@@ -261,6 +262,31 @@ const TOOL_DEFS: readonly ToolDefinition[] = [
       required: ['draftId'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    requires: 'drafts',
+  },
+  {
+    name: 'attach_to_draft',
+    description:
+      'Attach a file (UTF-8 text or base64 binary, up to 800 KB) to an existing saved draft.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        draftId: { type: 'string', description: 'Target draft ID' },
+        filename: { type: 'string', description: 'Attachment filename (e.g. report.csv)' },
+        content: { type: 'string', description: 'File contents as UTF-8 text or base64 string' },
+        encoding: {
+          type: 'string',
+          enum: ['utf8', 'base64'],
+          description: 'Encoding of content (default utf8)',
+        },
+        mimeType: {
+          type: 'string',
+          description: 'Optional MIME type (e.g. text/csv, application/pdf)',
+        },
+      },
+      required: ['draftId', 'filename', 'content'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     requires: 'drafts',
   },
   {
@@ -785,10 +811,10 @@ export async function handleMcpRpc(
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {
           tools: {},
-          resources: {},
+          resources: { subscribe: true },
           prompts: {},
         },
-        serverInfo: { name: 'powerbox-mcp', version: '0.2.0' },
+        serverInfo: { name: 'powerbox-mcp', version: '0.3.0' },
       },
     }
   }
@@ -903,6 +929,17 @@ export async function handleMcpRpc(
         error: { code: err instanceof Problem && err.status === 404 ? -32002 : -32000, message },
       }
     }
+  }
+
+  if (rpc.method === 'resources/subscribe' || rpc.method === 'resources/unsubscribe') {
+    if (!policy.enabled) {
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32000, message: 'The MCP server is disabled in workspace settings.' },
+      }
+    }
+    return { jsonrpc: '2.0', id, result: {} }
   }
 
   if (rpc.method === 'prompts/list') {
@@ -1812,6 +1849,65 @@ async function executeMcpTool(
         draftId: existing.id,
         version: saved.version,
         status: 'draft_updated',
+      },
+    }
+  }
+
+  if (name === 'attach_to_draft') {
+    assertApiKeyMode(apiKey, 'draft')
+    assertCapability(policy, 'drafts', 'attach files to drafts')
+    const draftId = String(args.draftId ?? '').trim()
+    const filename = String(args.filename ?? '').trim()
+    const content = typeof args.content === 'string' ? args.content : ''
+    const encoding = args.encoding === 'base64' ? 'base64' : 'utf8'
+    if (!draftId || !filename)
+      throw new Problem(400, 'draftId and filename are required.')
+    const existing = await getDraft(db, actor.email, draftId)
+    if (existing.from) {
+      assertApiKeyAddress(apiKey, existing.from)
+      if (accessScope && !accessScope.unrestricted)
+        assertWriteAddress(accessScope, existing.from)
+    }
+    let bytes: Uint8Array
+    if (encoding === 'base64') {
+      const normalized = content.replace(/\s+/g, '')
+      if (normalized.length > 1_100_000)
+        throw new Problem(413, 'Attachment exceeds the 800 KB MCP inline limit.')
+      let binary: string
+      try {
+        binary = atob(normalized)
+      } catch {
+        throw new Problem(400, 'Invalid base64 attachment content.')
+      }
+      bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    } else {
+      bytes = new TextEncoder().encode(content)
+    }
+    if (bytes.byteLength > 800 * 1024)
+      throw new Problem(413, 'Attachment exceeds the 800 KB MCP inline limit.')
+    const mimeType =
+      typeof args.mimeType === 'string' && args.mimeType.trim()
+        ? args.mimeType.trim()
+        : encoding === 'utf8'
+          ? /\.csv$/i.test(filename)
+            ? 'text/csv'
+            : /\.json$/i.test(filename)
+              ? 'application/json'
+              : /\.md$/i.test(filename)
+                ? 'text/markdown'
+                : 'text/plain'
+          : 'application/octet-stream'
+    const upload = await saveUploadBytes(env, db, actor.email, draftId, {
+      name: filename,
+      type: mimeType,
+      bytes,
+    })
+    return {
+      data: {
+        ok: true,
+        draftId,
+        attachment: upload,
       },
     }
   }

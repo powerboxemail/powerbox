@@ -18,11 +18,26 @@ import {
 } from '../src/server/api-keys'
 import { listAudit, recordAudit, type AuditEntry } from '../src/server/audit'
 import {
+  createAuthCode,
+  exchangeAuthCode,
+  getOAuthClient,
+  pkceChallenge,
+  refreshDeviceToken,
+  registerOAuthClient,
+  validOAuthRedirectUri,
+} from '../src/server/device-auth'
+import { openMcpEventStream } from '../src/server/live'
+import {
   extractOtpCode,
   extractVerificationLinks,
   handleMcpRpc,
   stripQuotedReply,
 } from '../src/server/mcp-http'
+import {
+  mcpAuthorizationServerMetadata,
+  mcpProtectedResourceMetadata,
+  mcpUnauthorizedResponse,
+} from '../src/server/mcp-oauth'
 import {
   createWebhook,
   dispatchWebhookEvent,
@@ -477,4 +492,197 @@ test('MCP read_attachment reads text files and enforces workspace and key attach
   assert.equal(previewOut.dryRun, true)
   assert.equal(previewOut.recipientCount, 2)
   assert.equal(previewOut.status, 'would_send')
+})
+
+test('MCP attach_to_draft uploads text and base64 files, OAuth 2.1 DCR + PKCE works, and SSE stream connects', async () => {
+  const db = openDb()
+  const now = Date.now()
+  const stored = new Map<string, Uint8Array>()
+  const env = {
+    ...dummyEnv,
+    MAIL: {
+      async put(key: string, value: Uint8Array | ArrayBuffer) {
+        stored.set(key, value instanceof Uint8Array ? value : new Uint8Array(value))
+      },
+      async get(key: string) {
+        const buf = stored.get(key)
+        return buf ? { arrayBuffer: async () => buf.slice().buffer } : null
+      },
+      async delete(key: string) {
+        stored.delete(key)
+      },
+    },
+  } as unknown as Settings
+
+  await db.run("INSERT INTO domains(name, created_at) VALUES ('acme.dev', ?)", now)
+  await db.run(
+    "INSERT INTO addresses(address, created_by, created_at, source, active) VALUES ('ops@acme.dev','founder@acme.dev',?,'manual',1)",
+    now,
+  )
+
+  const { secret } = await createApiKey(
+    db,
+    { email: 'founder@acme.dev', admin: true, send: true },
+    { name: 'Draft Agent', mode: 'draft-only', addresses: ['ops@acme.dev'] },
+  )
+  const { actor, key } = await verifyApiKey(db, secret, env)
+  const log = (entry: AuditEntry) =>
+    recordAudit(db, { actor: actor.email, via: 'api-key', keyId: key.id }, entry)
+
+  // Create draft, attach UTF-8 CSV and base64 binary file, verify get_draft lists both.
+  const created = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'create_draft',
+        arguments: { from: 'ops@acme.dev', to: 'cfo@acme.dev', subject: 'Q1 Report', body: 'See attached.' },
+      },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  const draftId = (created.result as { structuredContent: { draftId: string } }).structuredContent.draftId
+
+  const csvRes = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'attach_to_draft',
+        arguments: { draftId, filename: 'q1.csv', content: 'month,rev\nJan,100\n' },
+      },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  const csvAtt = (csvRes.result as { structuredContent: { attachment: { name: string; type: string; size: number } } }).structuredContent.attachment
+  assert.equal(csvAtt.name, 'q1.csv')
+  assert.equal(csvAtt.type, 'text/csv')
+  assert.ok(csvAtt.size > 0)
+
+  const binRes = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'attach_to_draft',
+        arguments: {
+          draftId,
+          filename: 'note.bin',
+          content: btoa('hello-binary'),
+          encoding: 'base64',
+          mimeType: 'application/octet-stream',
+        },
+      },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  assert.equal((binRes.result as { structuredContent: { ok: boolean } }).structuredContent.ok, true)
+
+  const fetched = await handleMcpRpc(
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'get_draft', arguments: { draftId } },
+    },
+    { env, db, actor, apiKey: key, log },
+  )
+  const attachments = (fetched.result as { structuredContent: { attachments: { name: string }[] } }).structuredContent.attachments
+  assert.deepEqual(attachments.map((a) => a.name), ['q1.csv', 'note.bin'])
+
+  // resources/subscribe succeeds when enabled.
+  const sub = await handleMcpRpc(
+    { jsonrpc: '2.0', id: 5, method: 'resources/subscribe', params: { uri: 'powerbox://inbox/unread' } },
+    { env, db, actor, apiKey: key, log },
+  )
+  assert.deepEqual(sub.result, {})
+
+  // OAuth 2.1 discovery metadata, WWW-Authenticate header, DCR, PKCE auth code & refresh.
+  const prm = mcpProtectedResourceMetadata('https://mail.acme.dev')
+  assert.equal(prm.resource, 'https://mail.acme.dev/api/v1/mcp')
+  const asm = mcpAuthorizationServerMetadata('https://mail.acme.dev')
+  assert.equal(asm.registration_endpoint, 'https://mail.acme.dev/api/v1/oauth/register')
+  assert.equal(asm.token_endpoint, 'https://mail.acme.dev/api/v1/oauth/token')
+
+  const unauth = mcpUnauthorizedResponse('https://mail.acme.dev')
+  assert.equal(unauth.status, 401)
+  assert.match(
+    unauth.headers.get('www-authenticate') ?? '',
+    /resource_metadata="https:\/\/mail\.acme\.dev\/\.well-known\/oauth-protected-resource"/,
+  )
+
+  assert.equal(validOAuthRedirectUri('https://claude.ai/api/mcp/auth_callback'), true)
+  assert.equal(validOAuthRedirectUri('cursor://anysphere.cursor-retrieval/oauth'), true)
+  assert.equal(validOAuthRedirectUri('https://127.0.0.1/callback'), false)
+  assert.equal(validOAuthRedirectUri('http://evil.example/callback'), false)
+
+  const client = await registerOAuthClient(db, {
+    clientName: 'Claude',
+    redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
+  })
+  assert.ok(client.clientId.startsWith('pbo_'))
+  assert.equal((await getOAuthClient(db, client.clientId))?.clientName, 'Claude')
+
+  const verifier = 'v'.repeat(48)
+  const challenge = await pkceChallenge(verifier)
+  await assert.rejects(
+    createAuthCode(db, { email: 'founder@acme.dev', admin: true, send: true }, {
+      clientId: client.clientId,
+      redirectUri: 'https://evil.example/callback',
+      codeChallenge: challenge,
+    }),
+    Problem,
+  )
+  const issued = await createAuthCode(db, { email: 'founder@acme.dev', admin: true, send: true }, {
+    clientId: client.clientId,
+    redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+    codeChallenge: challenge,
+    scope: 'mcp',
+  })
+  const tokens = await exchangeAuthCode(db, {
+    code: issued.code,
+    clientId: client.clientId,
+    redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+    codeVerifier: verifier,
+  })
+  assert.ok(tokens.accessToken.startsWith('pbd_'))
+  assert.equal(tokens.scope, 'mcp')
+  const rotated = await refreshDeviceToken(
+    db,
+    { refreshToken: tokens.refreshToken, clientId: client.clientId },
+    Date.now(),
+    env,
+  )
+  assert.notEqual(rotated.accessToken, tokens.accessToken)
+
+  // SSE stream connects cleanly with Mcp-Session-Id and initial comment.
+  const ac = new AbortController()
+  const sse = await openMcpEventStream(
+    new Request('https://mail.acme.dev/api/v1/mcp', {
+      headers: { Accept: 'text/event-stream' },
+      signal: ac.signal,
+    }),
+    env,
+    actor,
+    {
+      unrestricted: false,
+      read: new Set(['ops@acme.dev']),
+      write: new Set(['ops@acme.dev']),
+      send: new Set(),
+      primary: null,
+      workspaceWide: false,
+      wildcards: { all: false, domains: new Set() },
+    },
+    'sess-123',
+  )
+  assert.equal(sse.headers.get('content-type'), 'text/event-stream; charset=utf-8')
+  assert.equal(sse.headers.get('mcp-session-id'), 'sess-123')
+  const reader = sse.body!.getReader()
+  const first = await reader.read()
+  assert.match(new TextDecoder().decode(first.value), /: connected/)
+  ac.abort()
+  await reader.cancel()
 })

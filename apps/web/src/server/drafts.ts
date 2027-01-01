@@ -705,6 +705,60 @@ export async function saveUpload(
   } satisfies Upload
 }
 
+/** Stores an in-memory attachment buffer into R2 for a draft (used by MCP attach_to_draft). */
+export async function saveUploadBytes(
+  env: Env,
+  db: Store,
+  owner: string,
+  draftId: string,
+  file: {
+    name: string
+    type: string
+    bytes: Uint8Array
+  },
+) {
+  const [draft] = await db.all(
+    'SELECT 1 FROM drafts WHERE id=? AND owner=?',
+    draftId,
+    owner,
+  )
+  if (!draft) throw new Problem(404, 'Save the draft before attaching files.')
+  await assertUnlocked(db, draftId)
+  const [used] = await db.all<{ n: number; bytes: number }>(
+    'SELECT count(*) n, coalesce(sum(size),0) bytes FROM uploads WHERE draft_id=?',
+    draftId,
+  )
+  if ((used?.n ?? 0) >= MAX_ATTACHMENTS)
+    throw new Problem(
+      413,
+      `A message can have at most ${MAX_ATTACHMENTS} attachments.`,
+    )
+  const size = file.bytes.byteLength
+  if (size <= 0) throw new Problem(400, 'Attachment content is empty.')
+  if ((used?.bytes ?? 0) + size > MAX_ATTACHMENT_BYTES)
+    throw new Problem(413, 'Attachments are limited to 18 MB per message.')
+  await checkStorage(env as Settings, db, size)
+  const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(file.type)
+    ? file.type.toLowerCase()
+    : 'application/octet-stream'
+  const id = crypto.randomUUID()
+  await env.MAIL.put(uploadKey(id), file.bytes, {
+    httpMetadata: { contentType: type },
+  })
+  const name = cleanName(file.name)
+  await db.run(
+    'INSERT INTO uploads(id,owner,draft_id,name,type,size,created_at) VALUES (?,?,?,?,?,?,?)',
+    id,
+    owner,
+    draftId,
+    name,
+    type,
+    size,
+    Date.now(),
+  )
+  return { id, name, type, size } satisfies Upload
+}
+
 export async function getUpload(
   env: Env,
   db: Store,
