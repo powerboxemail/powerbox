@@ -67,6 +67,7 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
   for (const { textContent } of own) assert.doesNotMatch(textContent!, /\$[1-9]/)
 
   assert.equal(document.querySelector('video'), null)
+  assert.equal(document.querySelector('.demo-badge span')?.textContent, '1:30')
   const watch = await agent.act({ steps: [{ ref: 'Watch demo', action: 'press' }] })
   assert.ok(watch.ok, watch.error?.message)
   const video = document.querySelector('video')!

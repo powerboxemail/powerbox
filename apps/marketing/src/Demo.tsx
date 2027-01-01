@@ -21,7 +21,7 @@ export function Demo() {
           >
             <path d="M3 2.8a1.3 1.3 0 0 1 2-1.1l8.4 5.2a1.3 1.3 0 0 1 0 2.2L5 14.3a1.3 1.3 0 0 1-2-1.1Z" />
           </svg>
-          Watch demo <span>1:12</span>
+          Watch demo <span>1:30</span>
         </span>
       </DialogTrigger>
       <DialogContent className="demo-player">
@@ -39,7 +39,7 @@ export function Demo() {
           </DialogClose>
         </header>
         <video
-          aria-label="powerbox in use: two domains in one inbox, a reply, a draft-only key for an AI agent, Claude writing six drafts, one edited and sent by hand, and the audit log"
+          aria-label="Powerbox demo with captions covering multiple domains, scheduling, shared inboxes, AI drafts, privacy, migration, and hosting options"
           controls
           playsInline
           autoPlay
