@@ -1180,8 +1180,8 @@ h3 code {
 .timeline-entry {
   position: relative;
   display: grid;
-  grid-template-columns: 132px 28px minmax(0, 1fr);
-  column-gap: 18px;
+  grid-template-columns: 120px 24px minmax(0, 1fr);
+  column-gap: 16px;
   padding-bottom: 20px;
 }
 .timeline-entry:last-child {
@@ -1190,10 +1190,10 @@ h3 code {
 .timeline-rail {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 6px;
   padding-top: 20px;
-  text-align: right;
+  text-align: left;
   font-size: 13px;
   font-weight: 520;
   letter-spacing: -0.01em;
