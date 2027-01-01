@@ -192,6 +192,21 @@ test('quick actions support quick filters, mailbox switching, and open conversat
     await import('../src/ui/quick-actions')
   const { setOpenConversation } = await import('../src/ui/open-conversation')
   const { createAgent } = await import('@ui-sdk/react/agent')
+  const { resolveAppVersion } = await import('../src/build')
+
+  const ossVer = resolveAppVersion()
+  assert.equal(ossVer.isCloudEdition, false)
+  assert.equal(ossVer.label, 'powerbox')
+  assert.match(ossVer.version, /^\d+\.\d+\.\d+/)
+
+  const cloudVer = resolveAppVersion({
+    label: 'powerbox cloud',
+    version: '0.4.2',
+  })
+  assert.equal(cloudVer.isCloudEdition, true)
+  assert.equal(cloudVer.label, 'powerbox cloud')
+  assert.equal(cloudVer.version, '0.4.2')
+  assert.equal(cloudVer.coreVersion, ossVer.coreVersion)
 
   t.after(() => {
     setOpenConversation(null)
@@ -261,6 +276,7 @@ test('quick actions support quick filters, mailbox switching, and open conversat
     'Assigned to me',
     'All inboxes',
     'support@acme.example',
+    'What’s new',
   ]) {
     assert.ok(options().includes(label), `expected command "${label}"`)
   }

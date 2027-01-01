@@ -1,16 +1,15 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, type Alias } from 'vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 
-/**
- * Stamped into the browser bundle and the Worker alike, so a page can tell
- * when the server it talks to came from a newer deploy (src/ui/update.ts).
- * Vite loads this config more than once per build, so the first load picks
- * the stamp and the rest reuse it.
- */
 const build = Number((process.env.POWERBOX_BUILD ||= String(Date.now())))
+const corePkg = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8'),
+) as { version?: string }
+const coreVersion = corePkg.version ?? '0.0.0'
 
 export type WebConfigOptions = {
   configPath?: string
@@ -18,6 +17,7 @@ export type WebConfigOptions = {
   persistStatePath?: string
   edition?: string
   clientEdition?: string
+  version?: string
 }
 
 export function createWebConfig(options: WebConfigOptions = {}) {
@@ -36,7 +36,13 @@ export function createWebConfig(options: WebConfigOptions = {}) {
   }
   return defineConfig({
     root: import.meta.dirname,
-    define: { 'import.meta.env.POWERBOX_BUILD': JSON.stringify(build) },
+    define: {
+      'import.meta.env.POWERBOX_BUILD': JSON.stringify(build),
+      'import.meta.env.POWERBOX_VERSION': JSON.stringify(coreVersion),
+      'import.meta.env.POWERBOX_EDITION_VERSION': JSON.stringify(
+        options.version ?? '',
+      ),
+    },
     ...(alias.length ? { resolve: { alias } } : {}),
     ...(options.outDir
       ? { build: { outDir: resolve(options.outDir), emptyOutDir: true } }

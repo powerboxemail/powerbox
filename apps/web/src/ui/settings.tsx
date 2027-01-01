@@ -14,6 +14,7 @@ import {
 import {
   ArrowLeft,
   Check,
+  ExternalLink,
   KeyRound,
   Monitor,
   Moon,
@@ -21,6 +22,8 @@ import {
   Sun,
   Volume2,
 } from 'lucide-react'
+import clientEdition from '#edition/client'
+import { resolveAppVersion } from '../build'
 import type { Session } from '../model'
 import { api } from '../mail-api'
 import { AccountList } from './accounts'
@@ -30,6 +33,7 @@ import { playChime } from './chime'
 import { DevelopersSettings } from './developers'
 import { ConnectedDevices } from './devices'
 import { DomainList } from './domains'
+import { InboxRules } from './inbox-rules'
 import { MailPortability } from './portability'
 import { PictureButton } from './picture-dialog'
 import { PushSettings } from './push-settings'
@@ -82,6 +86,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
             <NewMailSound />
             <PushSettings />
             <ConnectedDevices />
+            <VersionFooter />
           </>
         ) : id === 'domains' ? (
           <>
@@ -94,6 +99,7 @@ export function SettingsSection({ id }: { id: SectionId }) {
             <Sending />
             {session.admin && <Signatures session={session} />}
             <MailPortability session={session} />
+            <InboxRules session={session} />
             <BlockedSenders />
           </>
         ) : id === 'developers' ? (
@@ -129,6 +135,26 @@ export function SettingsSection({ id }: { id: SectionId }) {
         )}
       </div>
     </div>
+  )
+}
+
+function VersionFooter() {
+  const info = resolveAppVersion(clientEdition.version)
+  return (
+    <footer className="settingsVersion">
+      <span>
+        {info.label} v{info.version}
+        {info.isCloudEdition ? ` · Core v${info.coreVersion}` : ''}
+      </span>
+      <a
+        href={info.changelogUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="settingsVersionLink"
+      >
+        What’s new <ExternalLink size={13} aria-hidden="true" />
+      </a>
+    </footer>
   )
 }
 

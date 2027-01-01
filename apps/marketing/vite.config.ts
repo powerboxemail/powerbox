@@ -1,9 +1,18 @@
+import path from 'node:path'
 import { defineConfig } from 'vite'
 
-// `npm run dev:api` runs the Worker and its local D1 on 8788; the dev server
-// sends the waitlist form there.
+const root = path.resolve(import.meta.dirname)
+
 export default defineConfig({
   base: '/',
   plugins: [],
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.join(root, 'index.html'),
+        changelog: path.join(root, 'changelog/index.html'),
+      },
+    },
+  },
   server: { proxy: { '/api': 'http://localhost:8788' } },
 })

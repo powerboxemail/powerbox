@@ -49,6 +49,11 @@ export type EditionSection = {
  * can alias it to its own, next to its server edition (`#edition`).
  */
 export type ClientEdition = {
+  version?: {
+    label: string
+    version: string
+    changelogUrl?: string
+  }
   /** Stylesheets every page loads after powerbox's own, as URLs. */
   styles?: readonly string[]
   /**

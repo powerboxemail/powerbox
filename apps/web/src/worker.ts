@@ -13,7 +13,7 @@ import { announce } from './server/live'
 import { sendDue } from './server/schedule'
 import { appsEnabled } from './server/apps/enabled'
 import { dueSchedules, housekeeping, runJob } from './server/apps/dispatch'
-import { BUILD } from './build'
+import { BUILD, CORE_VERSION, EDITION_VERSION } from './build'
 
 /** How many workspaces the scheduled work runs in at the same time. */
 const WORKSPACES_AT_ONCE = 8
@@ -27,7 +27,11 @@ export default {
     // Open tabs poll this to learn a newer deploy is live.
     if (pathname === '/api/version')
       return Response.json(
-        { build: BUILD },
+        {
+          build: BUILD,
+          version: EDITION_VERSION ?? CORE_VERSION,
+          coreVersion: CORE_VERSION,
+        },
         { headers: { 'Cache-Control': 'no-store' } },
       )
     const own = await edition.route?.(request, env, ctx)
