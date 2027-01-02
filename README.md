@@ -35,7 +35,7 @@ powerbox is a modern inbox for the domains you own. Cloudflare Email Routing del
 - **Fast app interface.** The inbox renders entirely in the browser. Folders load in the background so navigation feels instant. Phones get a bottom tab bar, full-screen reader and compose sheet.
 - **Themes.** Light, dark or system mode, with seven palettes: Cobalt, Amethyst, Ocean, Forest, Ember, Rose and Graphite.
 - **Secure by default.** One owner account with Better Auth sessions, origin checks on every change, a private R2 bucket, sandboxed attachment downloads and guarded outbound sends that never submit twice.
-- **Powerapps (preview, off by default).** Add features as sandboxed apps on your own account: Scam Shield quarantines phishing before it reaches you, Business Auto-reply answers customers from your website and documents and learns from your edits, and more. Describe a new app and the builder writes, checks and tests it with Workers AI. Every action is permission-checked, logged and undoable.
+- **Powerapps (preview, off by default).** Add features as sandboxed apps on your own account: Scam Shield quarantines phishing before it reaches you, Business Auto-reply answers customers from your website and documents and learns from your edits, and more. Build apps with Workers AI, OpenRouter or an OpenAI-compatible service. MCP agents can submit drafts for admin review. Monitor runs and AI usage in Apps, and turn off Powerapps in workspace settings.
 - **Built to extend.** Storage and mail transport sit behind small adapters, so other providers can be added later.
 
 <p align="center">

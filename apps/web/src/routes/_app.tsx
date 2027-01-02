@@ -11,6 +11,7 @@ import {
 import { Button } from '@ui-sdk/react/button'
 import {
   Blocks,
+  House,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -29,6 +30,10 @@ import { api } from '../mail-api'
 import type { Session } from '../model'
 import { Brand, LogoMark } from '../ui/brand'
 import { folders, isHeld, loadSession, sidebarFolders } from '../ui/data'
+import { AppIcon } from '../ui/app-icon'
+import { refreshPlaces, usePlaces } from '../ui/app-places'
+import { refreshWidgets } from '../ui/app-widgets'
+import { Floats } from '../ui/app-floats'
 import { setCounts, unreadIn, useCounts, type Counts } from '../ui/counts'
 import { ScopeMenu } from '../ui/scope'
 import { Toasts } from '../ui/toast'
@@ -206,11 +211,14 @@ function useGlobalShortcuts(startCompose: () => void, scope?: string) {
 function Splash() {
   // From the router, so the server's page and the browser's say the same.
   const path = useRouterState({ select: (s) => s.location.pathname })
-  const what = path.startsWith('/settings')
-    ? 'settings'
-    : path.startsWith('/apps')
-      ? 'your apps'
-      : 'your inbox'
+  const what =
+    path === '/home'
+      ? 'Home'
+      : path.startsWith('/settings')
+        ? 'settings'
+        : path.startsWith('/apps')
+          ? 'your apps'
+          : 'your inbox'
   return (
     <main className="splash" aria-busy="true">
       <LogoMark size={44} />
@@ -219,7 +227,7 @@ function Splash() {
   )
 }
 
-function useCountSync() {
+function useCountSync(apps: boolean) {
   const router = useRouter()
   useEffect(() => {
     let last = 0
@@ -227,10 +235,13 @@ function useCountSync() {
       if (Date.now() - last < 1500) return
       last = Date.now()
       api<Counts>('counts').then(setCounts, () => {})
+      if (!apps) return
+      void refreshPlaces()
+      refreshWidgets()
     }
     fetchCounts()
     return router.subscribe('onResolved', fetchCounts)
-  }, [router])
+  }, [router, apps])
 }
 
 /** Gets ahead on what's likely next, once what's on screen has loaded. */
@@ -340,7 +351,7 @@ function useSidebar() {
 
 function Shell() {
   const { session } = Route.useRouteContext()
-  useCountSync()
+  useCountSync(session.apps)
   useLiveRefresh()
   useIdleWork()
   useUpdateCheck()
@@ -354,8 +365,11 @@ function Shell() {
     (sidebar.collapsed ? 'Expand sidebar' : 'Collapse sidebar') +
     ` (${[sidebarKey].flat().join(' then ')})`
   const counts = useCounts()
+  const { sidebar: pinned, home } = usePlaces()
   const conversation = useOpenConversation()
   const path = useRouterState({ select: (s) => s.location.pathname })
+  // Home is there once someone put something on it.
+  const hasHome = session.apps && (home.length > 0 || path === '/home')
   const scope = useRouterState({
     select: (s) => (s.location.search as { in?: string }).in,
   })
@@ -427,6 +441,12 @@ function Shell() {
         {/* Only the middle scrolls; the logo, Compose and the account stay in place. */}
         <div className="sidebarScroll">
           <nav aria-label="Folders" className="folderNav">
+            {hasHome && (
+              <Link to="/home" className="navItem" title="Home">
+                <House size={19} />
+                <span>Home</span>
+              </Link>
+            )}
             {sidebarFolders.map(({ key, name, Icon }) => (
               <Link
                 key={key}
@@ -449,13 +469,43 @@ function Shell() {
               </Link>
             ))}
           </nav>
+          {session.apps && pinned.length > 0 && (
+            <nav aria-label="Your apps" className="appNav">
+              <p className="navHeading">Your apps</p>
+              {pinned.map((a) => (
+                <Link
+                  key={a.id}
+                  to="/apps/$app"
+                  params={{ app: a.id }}
+                  className="navItem"
+                  title={a.name}
+                >
+                  <AppIcon app={a} size="small" />
+                  <span>{a.name}</span>
+                  {a.badge > 0 && (
+                    <em className="count soft" data-tone={a.tone ?? undefined}>
+                      {a.badge}
+                    </em>
+                  )}
+                </Link>
+              ))}
+            </nav>
+          )}
           {clientEdition.Sidebar && (
             <clientEdition.Sidebar rail={sidebar.rail} />
           )}
         </div>
         <div className="sidebarFoot">
           {session.apps && (
-            <Link to="/apps" className="navItem" title="Apps">
+            <Link
+              to="/apps"
+              className="navItem"
+              title="Apps"
+              // One in the sidebar lights up its own item instead.
+              activeOptions={{
+                exact: pinned.some((a) => path === '/apps/' + a.id),
+              }}
+            >
               <Blocks size={19} />
               <span>Apps</span>
             </Link>
@@ -489,6 +539,14 @@ function Shell() {
         <Outlet />
       </div>
       <nav aria-label="Mailboxes" className="tabbar">
+        {hasHome && (
+          <Link to="/home" className="tab">
+            <span className="tabIcon">
+              <House size={21} />
+            </span>
+            <span>Home</span>
+          </Link>
+        )}
         {folders
           .filter(
             (f) =>
@@ -519,6 +577,14 @@ function Shell() {
             </Link>
           ))}
         {clientEdition.Tab && <clientEdition.Tab />}
+        {session.apps && (
+          <Link to="/apps" className="tab">
+            <span className="tabIcon">
+              <Blocks size={21} />
+            </span>
+            <span>Apps</span>
+          </Link>
+        )}
         <Link to="/settings" className="tab">
           <span className="tabIcon">
             <Settings2 size={21} />
@@ -529,6 +595,7 @@ function Shell() {
       <Button className="fab" aria-label="Compose" onClick={startCompose}>
         <Pencil size={22} />
       </Button>
+      {session.apps && !composing && <Floats reading={reading} />}
       <ComposeDock session={session} />
       {clientEdition.Overlay && (
         <clientEdition.Overlay conversation={conversation} />

@@ -33,6 +33,7 @@ export type WorkspaceSettings = {
   adminMailboxAccess: AdminMailboxAccess
   /** Deliver purely internal same-domain mail (and internal BCCs) directly without external SMTP. */
   directInternalDelivery: boolean
+  powerappsEnabled: boolean
   /** Workspace-wide MCP server toggles and guardrails. */
   mcp: McpWorkspaceSettings
 }
@@ -40,6 +41,7 @@ export type WorkspaceSettings = {
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   adminMailboxAccess: 'all',
   directInternalDelivery: true,
+  powerappsEnabled: true,
   mcp: { ...DEFAULT_MCP_SETTINGS },
 }
 
@@ -92,6 +94,7 @@ export async function getWorkspaceSettings(
       adminAccess === 'assigned_only' || adminAccess === 'all'
         ? adminAccess
         : DEFAULT_WORKSPACE_SETTINGS.adminMailboxAccess,
+    powerappsEnabled: map.get('powerapps_enabled') !== '0',
     directInternalDelivery: boolSetting(
       map.get('direct_internal_delivery'),
       DEFAULT_WORKSPACE_SETTINGS.directInternalDelivery,
@@ -111,6 +114,7 @@ export async function getWorkspaceSettings(
         DEFAULT_MCP_SETTINGS.allowDestructive,
       ),
       allowOtp: boolSetting(map.get('mcp_allow_otp'), DEFAULT_MCP_SETTINGS.allowOtp),
+      allowAppDrafts: boolSetting(map.get('mcp_allow_app_drafts'), false),
       allowKnowledge: boolSetting(
         map.get('mcp_allow_knowledge'),
         DEFAULT_MCP_SETTINGS.allowKnowledge,
@@ -122,6 +126,7 @@ export async function getWorkspaceSettings(
 export type WorkspaceSettingsPatch = {
   adminMailboxAccess?: AdminMailboxAccess
   directInternalDelivery?: boolean
+  powerappsEnabled?: boolean
   mcp?: Partial<McpWorkspaceSettings>
 }
 
@@ -146,6 +151,8 @@ export async function updateWorkspaceSettings(
       patch.directInternalDelivery ? '1' : '0',
     ])
   }
+  if (patch.powerappsEnabled !== undefined)
+    writes.push(['powerapps_enabled', patch.powerappsEnabled ? '1' : '0'])
   if (patch.mcp) {
     const mcpMap: [keyof McpWorkspaceSettings, string][] = [
       ['enabled', 'mcp_enabled'],
@@ -153,6 +160,7 @@ export async function updateWorkspaceSettings(
       ['allowTriage', 'mcp_allow_triage'],
       ['allowDestructive', 'mcp_allow_destructive'],
       ['allowOtp', 'mcp_allow_otp'],
+      ['allowAppDrafts', 'mcp_allow_app_drafts'],
       ['allowKnowledge', 'mcp_allow_knowledge'],
     ]
     for (const [field, key] of mcpMap) {

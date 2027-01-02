@@ -111,7 +111,9 @@ async function deliver(id: string) {
     failures.set(id, { message, flagged })
     if (item.remindAt) savedReminders.set(id, item.remindAt)
     restoreDraft(item.placement)
-    toast(flagged ? message : 'Not sent. ' + message, { type: 'error' })
+    // What the apps said is in the message, which just opened again.
+    if (flagged) toast('Not sent yet. Your apps want you to check something.')
+    else toast('Not sent. ' + message, { type: 'error' })
   }
 }
 

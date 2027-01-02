@@ -220,7 +220,10 @@ export function LiveChatTurn({
       {turn.fix !== null ? (
         <>
           <p className="turnStatus" data-tone="warn">
-            <Wrench size={14} aria-hidden="true" /> It didn’t load: {turn.fix}
+            <Wrench size={14} aria-hidden="true" />{' '}
+            {/^The (app’s|“)/.test(turn.fix)
+              ? turn.fix
+              : `It didn’t load: ${turn.fix}`}
             {!ended && ' Fixing it…'}
           </p>
           {turn.fixMessage && (

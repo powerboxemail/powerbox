@@ -12,7 +12,7 @@ test('app setup controls are named, and an agent can configure an app but needs 
     'getComputedStyle',
     'requestAnimationFrame',
     'cancelAnimationFrame',
-    ...Object.getOwnPropertyNames(window).filter((n) => /^(HTML|SVG)\w*Element$|Event$|^(Element|Node|Text|MutationObserver|DOMRect|NodeFilter|Range|Selection|DocumentFragment|AbortController|AbortSignal|EventTarget)$/.test(n)),
+    ...Object.getOwnPropertyNames(window).filter((n) => /^(HTML|SVG)\w*Element$|Event$|^(Element|Node|Text|ShadowRoot|MutationObserver|DOMRect|NodeFilter|Range|Selection|DocumentFragment|AbortController|AbortSignal|EventTarget)$/.test(n)),
   ])
   for (const prop of names) {
     const value = prop === 'window' ? window : (window as unknown as Record<string, unknown>)[prop]
@@ -43,6 +43,10 @@ test('app setup controls are named, and an agent can configure an app but needs 
   ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = false
   const { createAgent } = await import('@ui-sdk/react/agent')
   const { ModePicker, PermissionPicker, AddressPicker, SettingsForm, defaultsOf } = await import('../src/ui/apps')
+  const { WaitingWork } = await import('../src/ui/app-home')
+  const { CodeEditor } = await import('../src/ui/code-editor')
+  const { HomeCustomizeDialog, HomeLayoutMenu } = await import('../src/ui/home-customize')
+  const { PowerappsSwitch, ProviderPicker } = await import('../src/ui/powerapps-controls')
   const { templates } = await import('@powerbox/powerapps/bundle')
   const autoreply = templates.find((t) => t.id === 'business-autoreply')!.manifest
 
@@ -57,20 +61,74 @@ test('app setup controls are named, and an agent can configure an app but needs 
     cloudflare: false,
     mainAccount: true,
   } as never
-  let latest: { mode: string; granted: string[]; addresses: string[]; settings: Record<string, unknown> } | null = null
+  let latest: { mode: string; granted: string[]; addresses: string[]; settings: Record<string, unknown>; code: string; homeActive: string[]; homeEditing: boolean } | null = null
+  const demoWidgets = [
+    { app: 'daily-brief', name: 'Daily Brief', id: 'brief', title: 'Needs you today', size: 'wide' as const },
+    { app: 'deals', name: 'Deals', id: 'open', title: 'Open deals', size: 'wide' as const },
+    { app: 'deals', name: 'Deals', id: 'quiet', title: 'Deals gone quiet', size: 'small' as const },
+    { app: 'receipts', name: 'Receipts', id: 'due', title: 'Money due', size: 'small' as const },
+    { app: 'to-do', name: 'To-do', id: 'list', title: 'To-do', size: 'small' as const },
+  ]
   function Setup() {
+    const [on, setOn] = useState(true)
+    const [provider, setProvider] = useState('workers-ai')
+    const [code, setCode] = useState('export const manifest = { id: "demo" }')
     const [mode, setMode] = useState('dry-run')
     const [granted, setGranted] = useState<string[]>(autoreply.permissions)
     const [addresses, setAddresses] = useState(['*'])
     const [settings, setSettings] = useState(defaultsOf(autoreply.settings ?? []))
-    latest = { mode, granted, addresses, settings }
+    const [homeOpen, setHomeOpen] = useState(false)
+    const [homeEditing, setHomeEditing] = useState(false)
+    const [homeActive, setHomeActive] = useState(['daily-brief/brief', 'to-do/list'])
+    latest = { mode, granted, addresses, settings, code, homeActive, homeEditing }
+    const demoWork = Array.from({ length: 5 }, (_, i) => ({
+      event: 'mail.received',
+      messageId: `m-${i}`,
+      threadId: null,
+      folder: null,
+      subject: `Msg ${i}`,
+      state: 'failed' as const,
+      attempts: 1,
+      at: Date.now(),
+      error: `Error ${i}`,
+    }))
     return h(
       'div',
       null,
+      h(PowerappsSwitch, { enabled: on, busy: false, onChange: setOn }),
+      h(ProviderPicker, { value: provider, busy: false, onChange: setProvider, providers: [
+        { id: 'workers-ai', name: 'Cloudflare Workers AI', available: true },
+        { id: 'openrouter', name: 'OpenRouter', host: 'openrouter.ai', model: 'test', available: true },
+      ] }),
+      h(CodeEditor, { value: code, onChange: setCode, label: 'app.js' }),
+      h(CodeEditor, { value: 'export const manifest = { id: "ro" }', readOnly: true, label: 'Business Auto-reply code' }),
+      h(WaitingWork, {
+        app: { id: 'business-autoreply', name: 'Business Auto-reply' } as never,
+        work: demoWork,
+        admin: false,
+        onRetried: () => {},
+      }),
       h(PermissionPicker, { requested: autoreply.permissions, granted: granted as never, onChange: setGranted as never }),
       h(AddressPicker, { session, value: addresses, onChange: setAddresses }),
       h(SettingsForm, { fields: autoreply.settings ?? [], values: settings, onChange: setSettings, session }),
       h(ModePicker, { value: mode as never, onChange: setMode, app: autoreply }),
+      h(HomeLayoutMenu, {
+        editing: homeEditing,
+        canCustomize: true,
+        canArrange: true,
+        onCustomize: () => setHomeOpen(true),
+        onArrange: setHomeEditing,
+      }),
+      h(HomeCustomizeDialog, {
+        open: homeOpen,
+        onOpenChange: setHomeOpen,
+        widgets: demoWidgets,
+        activeKeys: new Set(homeActive),
+        onToggle: (app, widget, enabled) => {
+          const key = `${app}/${widget}`
+          setHomeActive((prev) => (enabled ? [...prev, key] : prev.filter((k) => k !== key)))
+        },
+      }),
     )
   }
 
@@ -101,9 +159,46 @@ test('app setup controls are named, and an agent can configure an app but needs 
     const autopilot = { steps: [{ ref: 'Mode', action: 'setValue', args: ['Autopilot'] }] }
     assert.equal((await agent.act(autopilot)).ok, false, 'Autopilot needs a person')
     assert.equal(latest!.mode, 'draft')
+    const off = { steps: [{ ref: 'Powerapps', action: 'setChecked', args: [false] }] }
+    assert.equal((await agent.act(off)).ok, false)
     approve = true
+    const stopped = await agent.act(off)
+    assert.equal(stopped.ok, true, stopped.error?.message)
+    const provider = await agent.act({ steps: [
+      { ref: 'AI for apps and the builder', action: 'setValue', args: ['OpenRouter'] },
+    ] })
+    assert.equal(provider.ok, true, provider.error?.message)
+    assert.match(window.document.body.textContent, /openrouter.ai/)
     assert.equal((await agent.act(autopilot)).ok, true)
     assert.equal(latest!.mode, 'autopilot')
+    const edited = await agent.act({ steps: [{ ref: 'app.js', action: 'setValue', args: ['export default {}'] }] })
+    assert.equal(edited.ok, true, edited.error?.message)
+    assert.equal(latest!.code, 'export default {}')
+    assert.ok(window.document.querySelector('.tok-keyword'), 'syntax highlighting renders tokens')
+    assert.doesNotMatch(window.document.body.textContent, /Error 4/)
+    const expandQueue = await agent.act({ steps: [{ ref: 'Show 2 more', action: 'toggle' }] })
+    assert.equal(expandQueue.ok, true, expandQueue.error?.message)
+    assert.match(window.document.body.textContent, /Error 4/)
+    const panel = window.document.querySelector('[data-slot="collapsible-panel"]')
+    const trigger = window.document.querySelector('[data-slot="collapsible-trigger"]')
+    assert.ok(panel && trigger && (panel.compareDocumentPosition(trigger) & 4) !== 0, 'queue toggle sits below expanded items')
+    const openCustomize = await agent.act({
+      steps: [{ ref: 'Home layout', action: 'press', args: ['Customize widgets'] }],
+    })
+    assert.equal(openCustomize.ok, true, openCustomize.error?.message)
+    const dialogControls = agent.snapshot().filter((e) => !e.offPage && e.component !== 'more')
+    for (const entry of dialogControls) assert.ok(entry.label, `${entry.component} ${entry.ref} has no name`)
+    const filterAndToggle = await agent.act({
+      steps: [
+        { ref: 'Filter widgets', action: 'setValue', args: ['quiet'] },
+        { ref: 'Deals gone quiet', action: 'setChecked', args: [true] },
+        { ref: 'Customize Home', action: 'close' },
+        { ref: 'Home layout', action: 'press', args: ['Arrange layout'] },
+      ],
+    })
+    assert.equal(filterAndToggle.ok, true, filterAndToggle.error?.message)
+    assert.equal(latest!.homeActive.includes('deals/quiet'), true)
+    assert.equal(latest!.homeEditing, true)
   } catch (error) {
     if (error instanceof AggregateError) throw error.errors[0]
     throw error

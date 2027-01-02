@@ -63,15 +63,19 @@ test('app Workers are loaded per workspace and told which workspace loaded them'
       }
     },
   }
-  const spec = { id: 'scam-shield', hash: 'h1', code: '', network: ['api.example.com'], preview: false } as unknown as AppSpec
+  const spec = { id: 'scam-shield', hash: 'h1', revision: 42, code: '', network: ['api.example.com'], preview: false } as unknown as AppSpec
   const event = { type: 'command' } as never
   for (const workspace of ['acme', 'globex', undefined])
     await loaderRunner({ LOADER: loader, WORKSPACE_ID: workspace } as unknown as Settings, ctx(exports))(spec, event)
-  const [acme, globex, single] = loaded
+  await loaderRunner({ LOADER: loader, WORKSPACE_ID: 'acme' } as unknown as Settings, ctx(exports))(
+    { ...spec, revision: 43 }, event,
+  )
+  const [acme, globex, single, revised] = loaded
+  assert.notEqual(acme.id, revised.id)
   assert.match(acme.id, /^acme:scam-shield:h1:/)
   assert.match(globex.id, /^globex:scam-shield:h1:/)
   assert.match(single.id, /^scam-shield:h1:/)
-  assert.deepEqual(acme.props, { workspace: 'acme', app: 'scam-shield' })
-  assert.deepEqual(globex.egress, { workspace: 'globex', app: 'scam-shield', hosts: ['api.example.com'] })
-  assert.deepEqual(single.props, { workspace: undefined, app: 'scam-shield' })
+  assert.deepEqual(acme.props, { workspace: 'acme', app: 'scam-shield', revision: 42 })
+  assert.deepEqual(globex.egress, { workspace: 'globex', app: 'scam-shield', revision: 42 })
+  assert.deepEqual(single.props, { workspace: undefined, app: 'scam-shield', revision: 42 })
 })

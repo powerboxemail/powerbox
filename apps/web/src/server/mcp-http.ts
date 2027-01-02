@@ -27,7 +27,9 @@ import {
   type ApiKeyRecord,
 } from './api-keys'
 import { today } from './apps/config'
-import { appsEnabled } from './apps/enabled'
+import { appsAvailable } from './apps/enabled'
+import type { AppsRuntime } from './apps/runner'
+import { appDraftTools, submitAppDraft, authoringGuide } from './apps/mcp'
 import { searchKnowledge } from './apps/knowledge'
 import type { AuditEntry } from './audit'
 import { contacts } from './contacts'
@@ -70,6 +72,7 @@ type ToolDefinition = {
 }
 
 const TOOL_DEFS: readonly ToolDefinition[] = [
+  ...appDraftTools,
   {
     name: 'get_context',
     description:
@@ -774,6 +777,7 @@ type JsonRpcRequest = {
 }
 
 export type McpContext = {
+  appRuntime?: () => AppsRuntime
   env: Settings
   db: Store
   actor: Actor
@@ -793,14 +797,17 @@ export async function handleMcpRpc(
   ctx: McpContext,
 ): Promise<Record<string, unknown>> {
   const id = rpc.id ?? null
-  const [workspaceSettings, appsOn] = await Promise.all([
+  const [workspaceSettings, available] = await Promise.all([
     getWorkspaceSettings(ctx.db),
-    appsEnabled(ctx.env),
+    appsAvailable(ctx.env),
   ])
+  const appsOn = available && workspaceSettings.powerappsEnabled &&
+    ctx.accessScope?.unrestricted !== false && !ctx.apiKey?.addresses?.length
   const policy = effectiveMcpPolicy(workspaceSettings.mcp, {
     apiKey: ctx.apiKey,
     actorCanSend: ctx.actor.send,
     appsEnabled: appsOn,
+    canBuildApps: !!ctx.appRuntime,
   })
 
   if (rpc.method === 'initialize') {
@@ -991,6 +998,7 @@ export async function handleMcpRpc(
       category: 'api',
       action: `mcp:${name}`,
       target: String(
+        (name === 'powerapps_create_draft' ? result.data.buildId : undefined) ??
         args.threadId ??
           (Array.isArray(args.threadIds) ? args.threadIds.join(',').slice(0, 120) : '') ??
           args.draftId ??
@@ -1026,7 +1034,7 @@ export async function handleMcpRpc(
       action: `mcp:${name}`,
       target: String(args.threadId ?? args.draftId ?? args.messageId ?? args.to ?? ''),
       status,
-      detail: message,
+      detail: name === 'powerapps_create_draft' ? 'App submission rejected' : message,
     })
     return {
       jsonrpc: '2.0',
@@ -1157,6 +1165,13 @@ async function executeMcpTool(
   appsOn: boolean,
 ): Promise<ToolOutput> {
   const { env, db, actor, apiKey, accessScope } = ctx
+
+  if (name === 'powerapps_guide' || name === 'powerapps_create_draft') {
+    assertCapability(policy, 'appDrafts', 'propose Powerapps')
+    if (!ctx.appRuntime) throw new Problem(403, 'App authoring is unavailable.')
+    if (name === 'powerapps_guide') return { data: authoringGuide() }
+    return { data: await submitAppDraft(ctx.appRuntime(), args) }
+  }
 
   if (name === 'get_context') {
     assertApiKeyMode(apiKey, 'read')
@@ -1332,6 +1347,7 @@ async function executeMcpTool(
         page,
         scope: scopeArg,
         actorEmail: actor.email,
+        includeApps: false,
         accessScope: effectiveScope,
       }),
     )
@@ -1419,7 +1435,7 @@ async function executeMcpTool(
       ...new Set(rows.filter((r) => r.raw_key !== null).map((r) => r.sender.toLowerCase())),
     ]
     const [notes, blocked] = await Promise.all([
-      db.all<{
+      appsOn ? db.all<{
         message_id: string
         app_id: string
         tone: string
@@ -1429,7 +1445,7 @@ async function executeMcpTool(
         `SELECT message_id, app_id, tone, title, body FROM message_notes
          WHERE message_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`,
         ...ids,
-      ),
+      ) : [],
       blockedAmong(db, senders, rows[0]?.address),
     ])
     return {

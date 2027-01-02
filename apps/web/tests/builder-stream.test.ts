@@ -4,8 +4,10 @@ import { chat, chatStream } from '../src/server/apps/ai'
 import {
   ReplyParser,
   streamTurn,
+  tryApp,
   type BuildEvent,
 } from '../src/server/apps/builder'
+import { defaults } from '../src/server/apps/config'
 import { allTemplates } from '../src/server/apps/extensions'
 import { setup } from './apps-harness'
 import type { Settings } from '../src/server/access'
@@ -260,4 +262,147 @@ test('pb.ai gives a reasoning model that ran out while thinking room to answer',
     chat(stuck, 'm', { prompt: 'x', maxTokens: 10 }),
     /used up maxTokens/,
   )
+})
+
+/** A builder turn whose model gives these modules, one after the other. */
+async function buildWith(...modules: string[]) {
+  const prompts: string[] = []
+  const ai = {
+    async run(
+      _model: string,
+      inputs: { messages: { role: string; content: string }[] },
+    ) {
+      prompts.push(inputs.messages.at(-1)!.content)
+      const content = 'Done.\n```js\n' + modules.shift() + '\n```\n'
+      return new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`,
+      ).body
+    },
+  }
+  const turn = await streamTurn(
+    setup({ ai: ai as never }).rt,
+    {
+      messages: [{ role: 'user', content: 'A calendar' }],
+      code: null,
+      owner: { addresses: [], domains: [] },
+    },
+    () => {},
+    () => true,
+  )
+  assert.ok(turn)
+  return { turn, prompts }
+}
+const calendar = (home: string, widget = 'return []') =>
+  `export const manifest = { id: 'cal', name: 'Cal', version: '1.0.0', events: ['home', 'widget'], permissions: ['storage'], widgets: [{ id: 'month', title: 'Month' }] }
+export default { manifest, onHome(pb) { ${home} }, onWidget(w, pb) { ${widget} } }`
+
+test('the builder opens a new app’s page and widgets, and has a crash fixed', async () => {
+  const good = calendar("return pb.card({ title: 'December' })")
+  const crash = await buildWith(
+    calendar('const { year } = pb.local(); return year.slice(0, 4)'),
+    good,
+  )
+  assert.match(
+    crash.turn.fix?.problem ?? '',
+    /^The app’s page stopped with an error: .*slice/,
+  )
+  assert.match(crash.prompts[1], /loads, but I tried it/)
+  assert.equal(crash.turn.code, good)
+  assert.equal(crash.turn.problem, null)
+
+  const widget = await buildWith(
+    calendar('return []', 'return missing.thing'),
+    good,
+  )
+  assert.match(widget.turn.fix?.problem ?? '', /^The “Month” widget stopped/)
+
+  const blank = await buildWith(
+    calendar(
+      'return pb.card({ title: \'Days\', view: pb.html`<button data-command="add"></button>` })',
+    ),
+    good,
+  )
+  assert.match(blank.turn.fix?.problem ?? '', /a button with nothing on it/)
+
+  const denied = await buildWith(
+    calendar("return pb.notify('Hi', '')"),
+    calendar("return pb.can('notify') ? pb.notify('Hi', '') : []"),
+  )
+  assert.match(denied.turn.fix?.problem ?? '', /missing notify/)
+  assert.equal(denied.turn.fix?.message, 'Done.', 'checking first is fine')
+
+  for (const [view, problem] of [
+    [
+      'pb.html`<ul>${"<li>One</li>"}</ul>`',
+      /shows HTML tags as text, like <li>/,
+    ],
+    ['pb.html`<p>${String({})}</p>`', /\[object Object\]/],
+    [
+      'pb.html`<p>${[].map((x) => `<b>${x}</b>`)}</p>`',
+      /plain template string/,
+    ],
+  ] as const) {
+    const wrong = await buildWith(
+      calendar(`return pb.card({ title: 'Days', view: ${view} })`),
+      good,
+    )
+    assert.match(wrong.turn.fix?.problem ?? '', problem)
+  }
+
+  // Everything at once, since there's one fix.
+  const several = await buildWith(
+    calendar(
+      'return [pb.chip("Hi"), pb.card({ title: \'Days\', view: pb.html`<form><button data-command="add">Add</button></form>` })]',
+      'return missing.thing',
+    ),
+    good,
+  )
+  for (const part of [/run “add”/, /chips: true/, /“Month” widget stopped/])
+    assert.match(several.turn.fix?.problem ?? '', part)
+
+  const fine = await buildWith(good)
+  assert.equal(fine.turn.fix, null)
+  assert.equal(fine.prompts.length, 1)
+})
+
+test('a fix that doesn’t load leaves the app that did, and one that still crashes says so', async () => {
+  const crashing = calendar('return missing.thing')
+  const worse = await buildWith(crashing, 'export default {')
+  assert.equal(worse.turn.code, crashing)
+  assert.equal(worse.turn.manifest?.id, 'cal')
+  assert.equal(worse.turn.problem, null)
+
+  const still = await buildWith(crashing, calendar('return other.thing'))
+  assert.match(
+    still.turn.fix?.message ?? '',
+    /One thing is still wrong\. .*other/,
+  )
+})
+
+test('the builder’s look-over finds nothing wrong with the built-in apps', async () => {
+  const h = setup()
+  for (const { id, code, manifest } of allTemplates())
+    assert.equal(
+      await tryApp(h.rt, { code, manifest, owner: { addresses: [] } }),
+      null,
+      id,
+    )
+})
+
+test('the builder’s model thinks briefly on Workers AI', async () => {
+  const efforts: unknown[] = []
+  const AI = {
+    async run(_m: string, inputs: { reasoning_effort?: string }) {
+      efforts.push(inputs.reasoning_effort)
+      return new Response('data: [DONE]\n\n').body
+    },
+  }
+  const { 'model.code': model } = defaults()
+  for await (const _ of chatStream(
+    { AI } as unknown as Settings,
+    model,
+    { prompt: 'x' },
+    { tokens: 0 },
+  ));
+  assert.deepEqual(efforts, ['low'])
 })

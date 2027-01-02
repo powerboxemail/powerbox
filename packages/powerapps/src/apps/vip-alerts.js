@@ -9,9 +9,10 @@ export const manifest = {
   description:
     'Stars mail from the people who matter and alerts you right away, in powerbox and optionally on Telegram, Slack, Discord or any webhook.',
   icon: 'star',
-  version: '1.0.0',
-  events: ['mail.received'],
+  version: '2.0.0',
+  events: ['mail.received', 'command'],
   permissions: ['mail.organize', 'notify'],
+  commands: [{ id: 'test', label: 'Send a test alert', context: 'global' }],
   network: ['api.telegram.org', 'hooks.slack.com', 'discord.com'],
   settings: [
     {
@@ -29,7 +30,7 @@ export const manifest = {
       key: 'webhook',
       label: 'Slack, Discord or webhook URL',
       type: 'secret',
-      description: 'Other hosts must be allowed on the app’s Permissions tab.',
+      description: 'For any other host, also add it under “Websites it may contact”.',
     },
   ],
 }
@@ -48,32 +49,54 @@ export function matches(mail, settings) {
   return vip ? 'vip' : keyword ? 'keyword' : null
 }
 
-/** @param {Pb} pb @param {string} text */
+/**
+ * Sends to every channel that's set up. Says which ones failed, and why.
+ * @param {Pb} pb @param {string} text
+ */
 async function push(pb, text) {
   const s = pb.settings
-  const sends = []
+  /** @type {{ name: string, send: () => Promise<Response> }[]} */
+  const channels = []
+  const post = (/** @type {string} */ url, /** @type {object} */ body) =>
+    pb.fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    })
   if (s.telegramToken && s.telegramChat)
-    sends.push(
-      pb.fetch(`https://api.telegram.org/bot${s.telegramToken}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: s.telegramChat, text, disable_web_page_preview: true }),
-      }),
-    )
+    channels.push({
+      name: 'Telegram',
+      send: () => post(`https://api.telegram.org/bot${s.telegramToken}/sendMessage`, { chat_id: s.telegramChat, text, disable_web_page_preview: true }),
+    })
   if (typeof s.webhook === 'string' && /^https:\/\//.test(s.webhook)) {
-    const discord = /discord(app)?\.com\/api\/webhooks/.test(s.webhook)
-    sends.push(
-      pb.fetch(s.webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(discord ? { content: text } : { text }),
-      }),
-    )
+    const url = s.webhook
+    const discord = /discord(app)?\.com\/api\/webhooks/.test(url)
+    channels.push({
+      name: discord ? 'Discord' : /hooks\.slack\.com/.test(url) ? 'Slack' : 'the webhook',
+      // A subject can't ping everyone in the channel.
+      send: () => post(url, discord ? { content: text, allowed_mentions: { parse: [] } } : { text: text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }),
+    })
   }
-  for (const result of await Promise.allSettled(sends)) {
-    if (result.status === 'rejected') pb.log('Alert failed:', String(result.reason))
-    else if (!result.value.ok) pb.log('Alert failed with status', result.value.status)
+  const failed = []
+  for (const { name, send } of channels) {
+    let why = ''
+    // Twice: one dropped request shouldn't cost you an alert.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await send()
+        why = response.ok ? '' : response.status === 403 ? 'refused (403). Check the address and that its website is allowed' : `answered ${response.status}`
+        if (response.ok || response.status < 500) break
+      } catch {
+        why = 'couldn’t be reached'
+      }
+    }
+    if (why) {
+      failed.push(`${name} ${why}`)
+      pb.log(`Alert failed: ${name} ${why}`)
+    }
   }
+  return { sent: channels.length - failed.length, failed, channels: channels.length }
 }
 
 export default {
@@ -85,7 +108,23 @@ export default {
     const why = matches(mail, pb.settings)
     if (!why) return []
     const who = mail.from.name || mail.from.address
-    await push(pb, `📬 ${who}: ${mail.subject}`)
-    return [pb.star(true), pb.label('VIP'), pb.notify(`${who} wrote to you`, mail.subject)]
+    const { failed } = await push(pb, `📬 ${who}: ${mail.subject}`)
+    return [
+      pb.star(true),
+      pb.label('VIP'),
+      pb.notify(`${who} wrote to you`, mail.subject + (failed.length ? `\nThe alert elsewhere didn’t go out: ${failed.join('; ')}.` : '')),
+    ]
+  },
+
+  /** @param {{ id: string }} command @param {Pb} pb */
+  async onCommand(command, pb) {
+    if (command.id !== 'test') return []
+    const { sent, failed, channels } = await push(pb, '📬 Test alert from powerbox. VIP Alerts can reach you here.')
+    if (!channels) return pb.card({ title: 'Nowhere to send it yet', body: 'Add a Telegram bot or a Slack, Discord or webhook URL under Settings. Alerts in powerbox work without one.', tone: 'info' })
+    return pb.card({
+      title: failed.length ? 'Some alerts didn’t go out' : 'Test alert sent',
+      body: failed.length ? failed.join('\n') : `Sent to ${sent} ${sent === 1 ? 'place' : 'places'}.`,
+      tone: failed.length ? 'warning' : 'success',
+    })
   },
 }

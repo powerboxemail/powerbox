@@ -1,4 +1,6 @@
-import { Link, useRouteContext } from '@tanstack/react-router'
+import { Link, useRouteContext, useRouter } from '@tanstack/react-router'
+import { PowerappsSwitch } from './powerapps-controls'
+import { loadSession } from './data'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
@@ -51,7 +53,7 @@ import { sections, type SectionId } from './settings-sections'
 import { ShortcutSettings } from './shortcuts'
 import { Signatures } from './signatures'
 import { toast } from './toast'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 /** On phones, from a section back to the list. */
 export function SettingsBack() {
@@ -159,6 +161,7 @@ function VersionFooter() {
 }
 
 function WorkspaceAccessSettings({ session }: { session: Session }) {
+  const router = useRouter()
   const initial = session.workspaceSettings ?? {
     adminMailboxAccess: 'all' as const,
     directInternalDelivery: true,
@@ -169,22 +172,38 @@ function WorkspaceAccessSettings({ session }: { session: Session }) {
   const [directDelivery, setDirectDelivery] = useState(
     initial.directInternalDelivery,
   )
+  const [powerappsOn, setPowerappsOn] = useState(
+    session.workspaceSettings?.powerappsEnabled ?? session.apps,
+  )
   const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    setPowerappsOn(session.workspaceSettings?.powerappsEnabled ?? session.apps)
+  }, [session.workspaceSettings?.powerappsEnabled, session.apps])
 
   const save = async (patch: {
     adminMailboxAccess?: 'all' | 'assigned_only'
     directInternalDelivery?: boolean
+    powerappsEnabled?: boolean
   }) => {
+    const prevPowerapps = powerappsOn
+    if (patch.powerappsEnabled !== undefined) setPowerappsOn(patch.powerappsEnabled)
     setSaving(true)
     try {
       const updated = await api<{
         adminMailboxAccess: 'all' | 'assigned_only'
         directInternalDelivery: boolean
+        powerappsEnabled?: boolean
       }>('workspace/settings', patch)
       setAdminAccess(updated.adminMailboxAccess)
       setDirectDelivery(updated.directInternalDelivery)
+      if (updated.powerappsEnabled !== undefined) setPowerappsOn(updated.powerappsEnabled)
+      if (patch.powerappsEnabled !== undefined) {
+        await loadSession(true)
+        await router.invalidate()
+      }
       toast('Workspace settings saved')
     } catch (e) {
+      if (patch.powerappsEnabled !== undefined) setPowerappsOn(prevPowerapps)
       toast((e as Error).message, { type: 'error' })
     } finally {
       setSaving(false)
@@ -197,6 +216,13 @@ function WorkspaceAccessSettings({ session }: { session: Session }) {
       <p className="hint">
         Configure mailbox access and internal mail delivery for this workspace.
       </p>
+      {session.appsAvailable && (
+        <PowerappsSwitch
+          enabled={powerappsOn}
+          busy={saving}
+          onChange={(powerappsEnabled) => void save({ powerappsEnabled })}
+        />
+      )}
       {session.team && (
         <Field className="settingRow">
           <FieldLabel>Admin mailbox access</FieldLabel>

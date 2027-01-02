@@ -23,6 +23,7 @@ import {
   Blocks,
   Clock,
   Forward,
+  House,
   Inbox,
   Keyboard,
   Link2,
@@ -550,6 +551,13 @@ export function CommandBar({
         })),
         ...(session.apps
           ? [
+              {
+                value: 'home',
+                label: 'Home',
+                keywords: ['dashboard', 'widgets', 'today'],
+                Icon: House,
+                run: () => navigate({ to: '/home' }),
+              },
               {
                 value: 'apps',
                 label: 'Apps',

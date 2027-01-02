@@ -126,7 +126,7 @@ test('this edition adds no permissions, templates or runtime, and refuses contri
   assert.equal(fnv('a'), fnv('a'))
   assert.notEqual(fnv('a'), fnv('b'))
   assert.equal(allPermissions().length, 12)
-  assert.equal(allTemplates().length, 8)
+  assert.equal(allTemplates().length, 17)
   assert.throws(
     () =>
       parseManifest({
