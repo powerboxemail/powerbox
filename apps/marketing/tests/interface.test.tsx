@@ -37,6 +37,11 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
   window.Element.prototype.getAnimations = () => []
   window.Element.prototype.checkVisibility = () => true
   window.Element.prototype.scrollIntoView = () => {}
+  ;(globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
 
   const { render, cleanup, waitFor } = await import('@testing-library/react')
   const { createAgent } = await import('@ui-sdk/react/agent')
@@ -52,11 +57,26 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
     .snapshot()
     .filter(({ offPage, component }) => !offPage && component !== 'more')
   for (const entry of entries) assert.ok(entry.label, entry.component)
-  for (const label of ['Email address', 'Join waitlist', 'Frequently asked questions'])
+  for (const label of [
+    'Email address',
+    'Join waitlist',
+    'Powerapps categories',
+    'Frequently asked questions',
+  ])
     assert.ok(
       entries.some((entry) => entry.label === label),
       label,
     )
+
+  const powerappsTabs = entries.find((entry) => entry.label === 'Powerapps categories')!
+  assert.ok(powerappsTabs.items?.some((item) => item.label === 'Write & reply'))
+  const switchTab = await agent.act({
+    steps: [{ ref: powerappsTabs.ref, action: 'setValue', args: ['Write & reply'] }],
+  })
+  assert.ok(switchTab.ok, switchTab.error?.message)
+  const activePanel = document.querySelector('.powerapps-panel:not([hidden])')!
+  assert.match(activePanel.textContent!, /Business Auto-reply/)
+  assert.doesNotMatch(activePanel.textContent!, /Scam Shield/)
 
   // powerbox cloud is free during early access: no powerbox price may be shown but $0.
   const cloud = document.querySelector('.self-host[data-cloud]')!

@@ -10,10 +10,10 @@ const CLOUD = [
 const FREEDOMS = [
   'Unlimited domains & addresses',
   'Your mail stays in your own D1 & R2',
-  'Read, change and fork every line',
+  '17 sandboxed Powerapps & Studio (preview)',
+  'Built-in MCP server & signed webhooks',
   'Connect several Cloudflare accounts',
-  'Set up with one command',
-  'Export everything, leave anytime',
+  'Read, change and fork every line',
 ] as const
 
 const COMPARISON = [
