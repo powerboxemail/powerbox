@@ -54,6 +54,7 @@ import {
 import type { Actor } from './edition'
 import { storageUsed } from './limits'
 import { announce, connectLive, openMcpEventStream, tabOf } from './live'
+import { appsRuntime } from './apps/runtime'
 import { handleMcpRpc } from './mcp-http'
 import { mcpUnauthorizedResponse } from './mcp-oauth'
 import { listScheduled, scheduleDraft } from './schedule'
@@ -512,6 +513,8 @@ export async function v1Api(
         })
       }
       const reply = await handleMcpRpc(rpc, {
+        appRuntime: member.admin && accessScope.unrestricted && env.LOADER
+          ? () => appsRuntime(env, ctx) : undefined,
         env,
         db,
         actor,
@@ -544,6 +547,7 @@ export async function v1Api(
         destructive: z.boolean().optional(),
         send: z.boolean().optional(),
         knowledge: z.boolean().optional(),
+        appDrafts: z.boolean().optional(),
       })
       .optional()
     const input = z
@@ -584,6 +588,7 @@ export async function v1Api(
         destructive: z.boolean().optional(),
         send: z.boolean().optional(),
         knowledge: z.boolean().optional(),
+        appDrafts: z.boolean().optional(),
       })
       .parse(await readJsonBody(request))
     const key = await updateApiKeyPermissions(db, id, permissions)

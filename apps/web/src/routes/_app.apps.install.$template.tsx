@@ -1,12 +1,14 @@
 import { createFileRoute, Link, notFound, redirect } from '@tanstack/react-router'
 import { Button } from '@ui-sdk/react/button'
-import { ArrowLeft, Globe, KeyRound, Mail, Settings2, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, FlaskConical, Globe, KeyRound, LayoutPanelLeft, Mail, Settings2, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../mail-api'
-import { EVENT_TEXT, modesFor, startMode, type AppDetail, type AppsOverview, type Mode, type Permission } from '../apps-model'
-import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, SettingsForm } from '../ui/apps'
+import { EVENT_TEXT, modesFor, startMode, type AppDetail, type AppsOverview, type Mode, type Permission, type ReplayItem } from '../apps-model'
+import { AddressPicker, defaultsOf, ModePicker, PermissionPicker, ReplayResults, SettingsForm } from '../ui/apps'
 import { toast } from '../ui/toast'
 import { AppIcon } from '../ui/app-icon'
+import { setOnHome, setPlace } from '../ui/app-places'
+import { canPlace, placesOf, WherePicker, type Where } from '../ui/app-where'
 
 export const Route = createFileRoute('/_app/apps/install/$template')({
   // Only admins change the workspace's setup; the server refuses others too.
@@ -30,11 +32,39 @@ function InstallPage() {
   const [addresses, setAddresses] = useState<string[]>(['*'])
   const [settings, setSettings] = useState<Record<string, unknown>>(defaultsOf(template.settings))
   const [mode, setMode] = useState<Mode>(() => startMode(template))
+  // When it runs; where it shows has its own section.
+  const runs = template.events
+    .filter((e) => !['command', 'panel', 'home', 'widget', 'compose', 'mail.review'].includes(e))
+    .map((e) => EVENT_TEXT[e])
+    .join(' · ')
+  const can = placesOf(template)
+  // Home is yours to fill, so nothing starts there.
+  const [where, setWhere] = useState<Where>({ ...can, home: [] })
+  const [tried, setTried] = useState<ReplayItem[] | null>(null)
+  const [trying, setTrying] = useState(false)
   const [busy, setBusy] = useState(false)
+  const tryOut = async () => {
+    setTrying(true)
+    try {
+      const r = await api<{ items: ReplayItem[] }>('app/replay', { template: template.id, granted, addresses, settings, limit: 10 })
+      setTried(r.items)
+    } catch (e) {
+      toast((e as Error).message, { type: 'error' })
+    } finally {
+      setTrying(false)
+    }
+  }
   const install = async () => {
     setBusy(true)
     try {
       const app = await api<AppDetail>('app/install', { template: template.id, granted, addresses, settings, mode })
+      // Installed either way; where it shows can be changed on its page.
+      await Promise.all([
+        where.sidebar && setPlace(app.id, 'sidebar', true),
+        // The others show unless you say otherwise.
+        ...(['side', 'inbox', 'compose'] as const).filter((p) => can[p] && !where[p]).map((p) => setPlace(app.id, p, false)),
+        ...can.home.filter((w) => where.home.includes(w)).map((w) => setOnHome(app.id, w, true)),
+      ]).catch(() => {})
       toast(`${app.name} installed`, { type: 'success' })
       await navigate({ to: '/apps/$app', params: { app: app.id } })
     } catch (e) {
@@ -53,7 +83,7 @@ function InstallPage() {
           <AppIcon app={template} />
           <div className="domainTitle">
             <h1>{template.name}</h1>
-            <small>{template.events.map((e) => EVENT_TEXT[e]).join(' · ')}</small>
+            <small>{runs || 'Works when you open a message or run it'}</small>
           </div>
         </div>
       </header>
@@ -74,6 +104,35 @@ function InstallPage() {
           <p className="notice">
             <ShieldCheck size={15} /> Checks new mail before it reaches your inbox. If it’s slow or fails, mail is delivered anyway.
           </p>
+        )}
+        {template.events.includes('mail.received') && (
+          <section className="card">
+            <div>
+              <h2>
+                <FlaskConical size={18} /> See what it would do
+              </h2>
+              <p className="hint">Runs it on your latest 10 messages with the setup below. Nothing changes and nothing is sent.</p>
+            </div>
+            <div>
+              <Button disabled={trying} onClick={() => void tryOut()}>
+                {trying ? 'Trying…' : tried ? 'Try again' : 'Try it on my mail'}
+              </Button>
+            </div>
+            {tried && <ReplayResults items={tried} plain />}
+          </section>
+        )}
+        {canPlace(can) && (
+          <section className="card">
+            <h2>
+              <LayoutPanelLeft size={18} /> Where to show it
+            </h2>
+            <WherePicker
+              app={template}
+              value={where}
+              onPlace={(place, shown) => setWhere({ ...where, [place]: shown })}
+              onHome={(widget, shown) => setWhere({ ...where, home: shown ? [...where.home, widget] : where.home.filter((w) => w !== widget) })}
+            />
+          </section>
         )}
         <section className="card">
           <h2>

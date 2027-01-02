@@ -143,10 +143,10 @@ import {
   type DomainRow,
 } from './domains'
 import type { Mail } from '../model'
-import { appsApi, uploadSource } from './apps/routes'
+import { appChange, appsApi, uploadSource } from './apps/routes'
 import { appsRuntime } from './apps/runtime'
 import { beforeSend, wants } from './apps/dispatch'
-import { appsEnabled } from './apps/enabled'
+import { appsAvailable, appsEnabled, programEnabled } from './apps/enabled'
 
 const draftSchema = z.object({
   id: z.uuid(),
@@ -298,7 +298,10 @@ async function dispatch(
   if (path === '/api/app/source/upload' && !get) {
     if (request.headers.get('origin') !== env.BETTER_AUTH_URL)
       throw new Problem(403, 'Origin mismatch.')
-    checkRole(await edition.identity(request, env), request)
+    const actor = await edition.identity(request, env)
+    checkRole(actor, request)
+    if (!(await resolveAccessScope(d1Store(env.DB), actor)).unrestricted)
+      throw new Problem(403, 'App management needs workspace-wide mailbox access.')
     if (!(await appsEnabled(env))) throw new Problem(404, 'Unknown action.')
     return uploadSource(appsRuntime(env, ctx), request)
   }
@@ -341,11 +344,11 @@ async function dispatch(
       (actor, entry) => recordSignIn(d1Store(env.DB), actor, entry),
     )
   // Asked together: neither needs the other, and each may ask a database.
-  const [actor, appsOn] = await Promise.all([
-    edition.identity(request, env),
-    appsEnabled(env),
-  ])
   const db = d1Store(env.DB)
+  const [actor, available] = await Promise.all([
+    edition.identity(request, env),
+    appsAvailable(env),
+  ])
   const log = (entry: AuditEntry) =>
     recordAudit(db, { actor: actor.email, via: 'web' }, entry)
   try {
@@ -360,7 +363,14 @@ async function dispatch(
     })
     throw error
   }
-  const accessScope = await resolveAccessScope(db, actor)
+  const appRoute = /^\/api\/(?:apps?|builder|notifications|edition)(?:\/|$)/.test(path)
+  const needsApps = appRoute || ['/api/session', '/api/messages', '/api/thread', '/api/schedule', '/api/send'].includes(path)
+  const [accessScope, appsOn] = await Promise.all([
+    resolveAccessScope(db, actor),
+    available && needsApps && programEnabled(db),
+  ])
+  // App state and dashboards aggregate multiple mailboxes.
+  const canOpenApps = appsOn && accessScope.unrestricted
   if (path === '/api/live' && get) {
     // Browsers send Origin with WebSocket handshakes; another site's page
     // can't open one with this person's cookies.
@@ -374,7 +384,7 @@ async function dispatch(
       env,
       actor,
       apps,
-      appsEnabled: appsOn,
+      appsEnabled: canOpenApps,
       audit: log,
     })
     if (handled) return handled
@@ -422,10 +432,16 @@ async function dispatch(
     if (!warnings.length) return null
     return Response.json(
       {
-        error:
-          warnings.length === 1
-            ? `${warnings[0].name}: ${warnings[0].message}`
-            : 'Your apps flagged this message.',
+        // Each app once, with everything it has to say.
+        error: [...new Set(warnings.map((w) => w.name))]
+          .map(
+            (name) =>
+              `${name}: ${warnings
+                .filter((w) => w.name === name)
+                .map((w) => w.message)
+                .join('\n')}`,
+          )
+          .join('\n'),
         warnings,
       },
       { status: 409 },
@@ -544,6 +560,7 @@ async function dispatch(
       .object({
         adminMailboxAccess: z.enum(['all', 'assigned_only']).optional(),
         directInternalDelivery: z.boolean().optional(),
+        powerappsEnabled: z.boolean().optional(),
         mcp: z
           .object({
             enabled: z.boolean().optional(),
@@ -551,11 +568,14 @@ async function dispatch(
             allowTriage: z.boolean().optional(),
             allowDestructive: z.boolean().optional(),
             allowOtp: z.boolean().optional(),
+            allowAppDrafts: z.boolean().optional(),
             allowKnowledge: z.boolean().optional(),
           })
           .optional(),
       })
       .parse(await request.json())
+    if (input.powerappsEnabled && !available)
+      throw new Problem(409, 'Powerapps is unavailable on this deployment.')
     const updated = await updateWorkspaceSettings(db, input, actor.email)
     await log({
       category: 'team',
@@ -687,7 +707,8 @@ async function dispatch(
         ? !!accountRows.get(HOME)?.api_token || !!env.CF_API_TOKEN
         : false,
       mainAccount: main,
-      apps: appsOn,
+      apps: canOpenApps,
+      appsAvailable: available && actor.admin,
       team: !!edition.member,
       workspaceSettings,
       apiOrigin: edition.apiOrigin?.(env),
@@ -1301,6 +1322,7 @@ async function dispatch(
           .toLowerCase()
           .slice(0, 8000),
         offsetMinutes,
+        includeApps: canOpenApps,
         actorEmail: actor.email,
         accessScope,
       }),
@@ -1379,7 +1401,7 @@ async function dispatch(
       ),
     ]
     const [notes, blocked] = await Promise.all([
-      shown.length ? notesOf() : [],
+      canOpenApps && shown.length ? notesOf() : [],
       blockedAmong(db, senders, shown[0]?.address),
     ])
     const items = shown.map(
@@ -1985,7 +2007,7 @@ async function dispatch(
     })
   }
   if (
-    appsOn &&
+    appRoute && canOpenApps &&
     (path.startsWith('/api/app') ||
       path.startsWith('/api/builder') ||
       path.startsWith('/api/notifications'))
@@ -1996,7 +2018,7 @@ async function dispatch(
       ? ((await request
           .clone()
           .json()
-          .catch(() => null)) as { id?: unknown; template?: unknown } | null)
+          .catch(() => null)) as Record<string, unknown> | null)
       : null
     const handled = await appsApi(apps, request, {
       email: actor.email,
@@ -2016,6 +2038,7 @@ async function dispatch(
         // /api/app/source/upload becomes app.source.upload.
         action: path.slice('/api/'.length).replace(/^apps/, 'app').replaceAll('/', '.'),
         target: typeof target === 'string' ? target : null,
+        detail: named && appChange(named),
       })
     }
     if (handled) return handled
@@ -2076,6 +2099,8 @@ const LIVE_CHANGES = new Set([
   '/api/send',
   '/api/schedule',
   '/api/schedule/cancel',
+  '/api/workspace/settings',
+  '/api/apps/config',
   '/api/outbox',
   '/api/draft/new',
   '/api/draft/delete',

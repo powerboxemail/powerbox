@@ -502,7 +502,7 @@ const named: Record<string, string> = {
   rdquo: '”',
   ldquo: '“',
 }
-function decodeEntities(text: string) {
+export function decodeEntities(text: string) {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
     if (e[0] === '#') {
       const code =

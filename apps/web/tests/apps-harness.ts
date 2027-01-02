@@ -174,6 +174,7 @@ export async function call<T = Record<string, unknown>>(
   rt: AppsRuntime,
   path: string,
   data?: unknown,
+  email = 'owner@example.com',
 ): Promise<T> {
   const { appsApi } = await import('../src/server/apps/routes')
   const request = new Request('https://powerbox.test/api/' + path, {
@@ -181,7 +182,7 @@ export async function call<T = Record<string, unknown>>(
     headers: { 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
   })
-  const response = await appsApi(rt, request, { email: 'owner@example.com', addresses: ['hello@example.com'], domains: ['example.com'] })
+  const response = await appsApi(rt, request, { email, addresses: ['hello@example.com'], domains: ['example.com'] })
   if (!response) throw new Error('No route for ' + path)
   const body = (await response.json()) as T
   if (!response.ok) throw Object.assign(new Error((body as { error?: string }).error ?? 'Request failed'), { status: response.status })

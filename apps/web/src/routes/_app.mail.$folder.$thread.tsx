@@ -61,6 +61,8 @@ import clientEdition from '#edition/client'
 import { LIST_PAGE_SIZE, type Mail } from '../model'
 import type { AppCommand, Card, Outcome } from '../apps-model'
 import { CardView, LabelChips, NoteBanner, OutcomeList } from '../ui/app-cards'
+import { usePlaces } from '../ui/app-places'
+import { AppSide, useIsPhone, useWidth } from '../ui/app-side'
 import { inScope, MessageApps, MessageCommands } from '../ui/message-apps'
 import {
   attachmentsOf,
@@ -227,6 +229,13 @@ function Reader() {
       announcePresence(thread, 'idle')
     }
   }, [thread, isReplying])
+  // The message apps speak about: the one you last opened or clicked, or
+  // else the newest one that's open.
+  const [picked, setPicked] = useState<string | null>(null)
+  const split = useRef<HTMLDivElement>(null)
+  const width = useWidth(split)
+  const phone = useIsPhone()
+  const places = usePlaces()
   const [commands, setCommands] = useState<AppCommand[]>([])
   const [teachable, setTeachable] = useState<{ id: string; name: string }[]>([])
   const [result, setResult] = useState<{
@@ -472,9 +481,14 @@ function Reader() {
   const allOpen = messages.every((m) => expanded.has(m.id))
   const inlineAfter =
     inline && messages.some((m) => m.id === inline.after) ? inline.after : null
+  const focus =
+    messages.find((m) => m.id === picked && expanded.has(m.id)) ??
+    messages.findLast((m) => expanded.has(m.id)) ??
+    latest
   // The first message that arrived out of sight, to jump to.
   const waiting = messages.filter((m) => arrivals.unmet.has(m.id))
   return (
+    <div className="readerSplit" ref={split}>
     <article className="reader" ref={arrivals.reader}>
       <header className="readerBar">
         <Button
@@ -900,7 +914,10 @@ function Reader() {
                   data-open={open || undefined}
                   data-new={arrivals.fresh.has(m.id) || undefined}
                   // Clicking into a new message, or a button on it, is seeing it.
-                  onPointerDown={() => arrivals.settle(m.id)}
+                  onPointerDown={() => {
+                    arrivals.settle(m.id)
+                    setPicked(m.id)
+                  }}
                 >
                   {open ? (
                     <section className="message">
@@ -1094,7 +1111,7 @@ function Reader() {
                           })}
                         </div>
                       )}
-                      {session.apps && <MessageApps message={m.id} />}
+                      {session.apps && <MessageApps message={m.id} cards={phone} version={loaded} />}
                     </section>
                   ) : (
                     <MenuContextTrigger
@@ -1107,7 +1124,10 @@ function Reader() {
                         className="messageToggle"
                         aria-expanded="false"
                         aria-label={'Expand message from ' + name}
-                        onClick={() => toggle(m.id)}
+                        onClick={() => {
+                          setPicked(m.id)
+                          toggle(m.id)
+                        }}
                       >
                         {head}
                         {files.length > 0 && (
@@ -1214,6 +1234,25 @@ function Reader() {
         </footer>
       )}
     </article>
+      {session.apps && !phone && places.side.length > 0 && (
+        <AppSide
+          message={focus.id}
+          about={
+            messages.length > 1
+              ? (focus.outgoing || OUTGOING.includes(focus.folder)
+                  ? 'Your message'
+                  : 'From ' + (focus.sender_name || focus.sender)) +
+                ', ' +
+                shortDate(focus.created_at)
+              : null
+          }
+          notes={focus.notes}
+          version={loaded}
+          within={split}
+          width={width}
+        />
+      )}
+    </div>
   )
 }
 

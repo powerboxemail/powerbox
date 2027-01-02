@@ -1,4 +1,4 @@
-import type { Note } from './apps-model'
+import type { AppChip, Note } from './apps-model'
 import type { McpWorkspaceSettings } from './mcp-permissions'
 
 /** Conversations per page of a mail list. */
@@ -61,6 +61,8 @@ export type Conversation = Mail & {
   people: string[]
   files: number
   labels: string[]
+  /** What apps say about it, one short label each. */
+  chips?: AppChip[]
   muted: boolean
   assignee?: string | null
 }
@@ -90,6 +92,7 @@ export type Identity = {
 export type WorkspaceSettings = {
   adminMailboxAccess: 'all' | 'assigned_only'
   directInternalDelivery: boolean
+  powerappsEnabled?: boolean
   mcp?: McpWorkspaceSettings
 }
 export type Check = { ok: boolean | null; detail: string }
@@ -167,6 +170,7 @@ export type Session = {
   mainAccount: boolean
   /** Whether apps are on for this workspace. Off, nothing of theirs shows. */
   apps: boolean
+  appsAvailable?: boolean
   /** Whether others can share this workspace. If not, assigning is hidden. */
   team: boolean
   /** The signed-in member's default sending address, if configured. */

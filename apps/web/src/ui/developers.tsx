@@ -152,6 +152,7 @@ const KEY_CAP_OPTIONS: {
   { key: 'triage', label: 'Triage conversations', editLabel: 'Key triage' },
   { key: 'destructive', label: 'Trash & delete drafts', editLabel: 'Key trash & delete' },
   { key: 'send', label: 'Send & schedule mail', editLabel: 'Key sending' },
+  { key: 'appDrafts', label: 'Propose Powerapps', editLabel: 'Key app drafts', appsOnly: true },
   { key: 'knowledge', label: 'Search app knowledge', editLabel: 'Key knowledge', appsOnly: true },
 ]
 
@@ -182,6 +183,12 @@ const WORKSPACE_MCP_TOGGLES: {
     description: 'Extract verification codes and magic links, with optional short-polling.',
   },
   {
+    key: 'allowAppDrafts',
+    label: 'Powerapps drafts',
+    description: 'Allow admin agents to submit code for review. API keys also need Propose Powerapps. Installation stays manual.',
+    appsOnly: true,
+  },
+  {
     key: 'allowKnowledge',
     label: 'App knowledge search',
     description: 'Let MCP agents search indexed Powerapp knowledge bases for context.',
@@ -192,7 +199,7 @@ const WORKSPACE_MCP_TOGGLES: {
 function summarizeKeyCapabilities(item: ApiKeyItem, apps: boolean): string {
   const resolved = resolveKeyPermissions(item.mode, item.mcpPermissions)
   const enabled = MCP_CAPABILITIES.filter(
-    (c) => (apps || c !== 'knowledge') && resolved[c],
+    (c) => (apps || (c !== 'knowledge' && c !== 'appDrafts')) && resolved[c],
   )
   return enabled.length ? enabled.join(', ') : 'basic read only'
 }
@@ -349,7 +356,7 @@ export function DevelopersSettings({
       const parsedCap = Number(maxSends)
       const mcpPermissions: McpKeyPermissions = {}
       for (const cap of MCP_CAPABILITIES) {
-        if (modeAllowsCapability(mode, cap) && (apps || cap !== 'knowledge')) {
+        if (modeAllowsCapability(mode, cap) && (apps || (cap !== 'knowledge' && cap !== 'appDrafts'))) {
           mcpPermissions[cap] = keyCaps[cap]
         }
       }

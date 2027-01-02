@@ -2,10 +2,15 @@ import edition from '#edition'
 import type { Store } from '@powerbox/storage'
 
 const CORE = {
+  provider: '',
   /** Writes replies, classifies and summarizes. */
   'model.text': '@cf/openai/gpt-oss-120b',
-  /** Writes app code in the builder. */
-  'model.code': '@cf/openai/gpt-oss-120b',
+  /**
+   * Writes app code in the builder. It needs the Workers Paid plan, as apps
+   * do. Its limit of 20 requests a minute is plenty for building, but not for
+   * reading mail, so `model.text` is another one.
+   */
+  'model.code': '@cf/deepseek-ai/deepseek-v4.1-flash-1214',
   /** Turns knowledge and questions into vectors. */
   'model.embedding': '@cf/baai/bge-m3',
   timezone: 'UTC',
@@ -29,7 +34,7 @@ export const defaults = (): Record<ConfigKey, string> => ({
 export async function config(db: Store) {
   const rows = await db.all<{ key: string; value: string }>('SELECT key,value FROM app_config')
   const out = defaults()
-  for (const r of rows) if (r.key in out) out[r.key as ConfigKey] = r.value
+  for (const r of rows) if (Object.hasOwn(out, r.key)) out[r.key as ConfigKey] = r.value
   return out
 }
 

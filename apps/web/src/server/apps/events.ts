@@ -57,8 +57,15 @@ type Parsed = {
   attachments: { filename: string | null; mimeType: string; content: ArrayBuffer | Uint8Array | string }[]
 }
 
-const registrable = (domain: string) =>
-  domain.toLowerCase().split('.').slice(-2).join('.')
+/**
+ * The part of a domain someone registers: example.com, or example.co.uk.
+ * A short list of shared suffixes covers the common two-part ones.
+ */
+export function registrable(domain: string) {
+  const parts = domain.toLowerCase().split('.')
+  const shared = /^(co|com|org|net|gov|ac|edu|or|ne|go|gob|nom|ltd|plc)$/.test(parts.at(-2) ?? '') && parts.at(-1)?.length === 2
+  return parts.slice(shared ? -3 : -2).join('.')
+}
 const domainOf = (address: string) =>
   (address.split('@')[1] ?? '').toLowerCase()
 const NO_REPLY =

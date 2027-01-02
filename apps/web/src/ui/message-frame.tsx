@@ -4,8 +4,13 @@ import { EyeOff, ImageIcon, ShieldCheck } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Mail, RenderedMail } from '../model'
 import { api } from '../mail-api'
+import {
+  forwardKey,
+  themePalette,
+  useThemeVersion,
+  type Palette,
+} from './frame-theme'
 import { remoteImages } from './preferences'
-import { frameFonts } from './frame-fonts'
 import {
   forgetRendered,
   loadRendered,
@@ -18,8 +23,6 @@ import { FOLD_BAR, FOLDED, foldQuote, foldStyles } from './quote-fold'
 import { highlight, highlightStyles, searchPattern } from './search-highlight'
 import {
   adaptDarkDocument,
-  luminance,
-  parseColor,
   rewriteColorSchemeMedia,
 } from './dark-mail'
 
@@ -35,24 +38,6 @@ import {
 const CSP =
   "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'"
 
-type Palette = {
-  scheme: 'light' | 'dark'
-  bg: string
-  surface2: string
-  text: string
-  muted: string
-  link: string
-  border: string
-  rule: string
-  /** The CSS `font` of text that doesn't choose its own. */
-  font: string
-  /**
-   * The @font-face rules that font needs. It slants by itself, so the browser
-   * mustn't slant italics a second time.
-   */
-  faces: string
-}
-
 /** Mail shown in original light colours, or for printing. */
 const PAPER: Palette = {
   scheme: 'light',
@@ -65,73 +50,6 @@ const PAPER: Palette = {
   rule: '#d0d7de',
   font: '15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif',
   faces: '',
-}
-
-/** The app's current colours, resolved to concrete values for the frame. */
-function themePalette(host: HTMLElement): Palette {
-  const doc = host.ownerDocument
-  const view = doc.defaultView ?? window
-  const probe = doc.createElement('span')
-  probe.style.display = 'none'
-  host.appendChild(probe)
-  const read = (value: string, prop: 'color' | 'backgroundColor' = 'color') => {
-    probe.style[prop] = value
-    return view.getComputedStyle(probe)[prop]
-  }
-  probe.style.font = 'var(--mail-font)'
-  const { fontSize, lineHeight, fontFamily } = view.getComputedStyle(probe)
-  const palette: Palette = {
-    font: `${fontSize || '15px'}/${lineHeight || 1.6} ${fontFamily || 'sans-serif'}`,
-    faces: frameFonts(),
-    bg: read('var(--surface)', 'backgroundColor'),
-    surface2: read('var(--surface-2)', 'backgroundColor'),
-    text: read('var(--text)'),
-    muted: read('var(--text-2)'),
-    link: read('var(--a-text)'),
-    border: read('var(--border)'),
-    rule: read('var(--border-strong)'),
-    scheme: 'light',
-  }
-  probe.remove()
-  const parsedBg = parseColor(palette.bg)
-  if (parsedBg && parsedBg.a > 0) {
-    palette.scheme = luminance(parsedBg) < 0.2 ? 'dark' : 'light'
-  } else {
-    const mode = doc.documentElement.getAttribute('data-color-scheme')
-    palette.scheme =
-      mode === 'dark' ||
-      (mode !== 'light' &&
-        view.matchMedia('(prefers-color-scheme: dark)').matches)
-        ? 'dark'
-        : 'light'
-  }
-  return palette
-}
-
-/** Re-renders when the app theme or the system colour scheme changes. */
-function useThemeVersion() {
-  const [version, setVersion] = useState(0)
-  useEffect(() => {
-    const bump = () => setVersion((v) => v + 1)
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    media.addEventListener('change', bump)
-    const observer = new MutationObserver(bump)
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: [
-        'data-theme',
-        'data-color-scheme',
-        'data-mode',
-        'class',
-        'style',
-      ],
-    })
-    return () => {
-      media.removeEventListener('change', bump)
-      observer.disconnect()
-    }
-  }, [])
-  return version
 }
 
 const frameDocument = (
@@ -306,25 +224,7 @@ export function MessageFrame({
     if (!el || !data || !palette) return
     let observer: ResizeObserver | null = null
     let frameDoc: Document | null = null
-    // Keys pressed inside the frame never reach the app (the mail has no
-    // scripts to pass them on), so forward them: J/K, E, R… keep working
-    // after you click into a message.
-    const forward = (e: KeyboardEvent) => {
-      const copy = new KeyboardEvent(e.type, {
-        key: e.key,
-        code: e.code,
-        location: e.location,
-        repeat: e.repeat,
-        shiftKey: e.shiftKey,
-        altKey: e.altKey,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        bubbles: true,
-        cancelable: true,
-      })
-      el.dispatchEvent(copy)
-      if (copy.defaultPrevented) e.preventDefault()
-    }
+    const forward = (e: KeyboardEvent) => forwardKey(e, el)
     const detach = () => {
       frameDoc?.removeEventListener('keydown', forward)
       frameDoc?.removeEventListener('keyup', forward)

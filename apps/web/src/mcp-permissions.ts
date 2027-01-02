@@ -8,6 +8,7 @@ export const MCP_CAPABILITIES = [
   'destructive',
   'send',
   'knowledge',
+  'appDrafts',
 ] as const
 
 export type McpCapability = (typeof MCP_CAPABILITIES)[number]
@@ -21,6 +22,7 @@ export type McpWorkspaceSettings = {
   allowDestructive: boolean
   allowOtp: boolean
   allowKnowledge: boolean
+  allowAppDrafts?: boolean
 }
 
 export const DEFAULT_MCP_SETTINGS: McpWorkspaceSettings = {
@@ -30,6 +32,7 @@ export const DEFAULT_MCP_SETTINGS: McpWorkspaceSettings = {
   allowDestructive: false,
   allowOtp: true,
   allowKnowledge: true,
+  allowAppDrafts: false,
 }
 
 export function modeAllowsCapability(
@@ -52,6 +55,7 @@ export function defaultKeyPermissions(
     destructive: false,
     send: mode === 'send-guarded',
     knowledge: true,
+    appDrafts: false,
   }
 }
 
@@ -96,6 +100,7 @@ export function effectiveMcpPolicy(
     apiKey?: { mode: ApiKeyMode; mcpPermissions?: McpKeyPermissions | null }
     actorCanSend?: boolean
     appsEnabled?: boolean
+    canBuildApps?: boolean
   } = {},
 ): EffectiveMcpPolicy {
   if (!workspace.enabled) {
@@ -109,6 +114,7 @@ export function effectiveMcpPolicy(
         destructive: false,
         send: false,
         knowledge: false,
+        appDrafts: false,
       },
     }
   }
@@ -122,6 +128,7 @@ export function effectiveMcpPolicy(
         destructive: true,
         send: options.actorCanSend !== false,
         knowledge: true,
+        appDrafts: true,
       }
 
   return {
@@ -133,6 +140,8 @@ export function effectiveMcpPolicy(
       triage: workspace.allowTriage && keyPerms.triage,
       destructive: workspace.allowDestructive && keyPerms.destructive,
       send: (options.actorCanSend ?? true) && keyPerms.send,
+      appDrafts: !!workspace.allowAppDrafts && !!options.appsEnabled &&
+        !!options.canBuildApps && keyPerms.appDrafts,
       knowledge:
         workspace.allowKnowledge &&
         keyPerms.knowledge &&
