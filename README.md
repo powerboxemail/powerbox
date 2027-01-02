@@ -68,6 +68,25 @@ npm run dns -- acme.dev --verify
 
 powerbox ships with an optional, sandboxed plugin platform (**off by default** — set `APPS=on` on Cloudflare Workers Paid). Every app runs inside its own [Cloudflare Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/) and never touches your database or mailbox directly; handlers only return declarative **effects** (`label`, `move` to Quarantine, `draft`, `reply`, `annotate`, `notify`, `warn` before send) that powerbox validates against granted permissions and allowed network hosts, logs, and makes undoable.
 
+<p align="center">
+  <img src="docs/images/powerapps-home.png" width="720" alt="Powerbox Home dashboard with Mail Pulse, Daily Brief, To-do, Follow-up Reminders, and Open deals widgets">
+</p>
+
+<table>
+  <tr>
+    <td><img src="docs/images/powerapps-hub.png" alt="Powerbox Apps Hub with 17 installed Powerapps, 7-day telemetry, and MCP review queue"></td>
+    <td><img src="docs/images/powerapps-studio.png" alt="Powerapps Studio IDE with agent chat, syntax-highlighted code editor, and MCP permission review"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Apps Hub</b> — 17 built-in apps, 7-day runs &amp; MCP proposals</sub></td>
+    <td align="center"><sub><b>Powerapps Studio IDE</b> — chat, code editor &amp; permission review</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/powerapps-detail.png" width="720" alt="Powerbox App Details showing Dry run, Draft, and Autopilot guardrails, surface switches, and Knowledge, Memory, Activity, and Code tabs">
+</p>
+
 ### 17 built-in apps
 
 - **Protect & triage:** **Scam Shield** (checks SPF/DKIM/DMARC, look-alike domains, changed bank details & mismatched links before the inbox), **Smart Labels** (plain-language sorting that learns from corrections), **Alias Guard** (flags leaked catch-all addresses), **Newsletter Digest** (daily summary outside your inbox), **Sign-in Codes** (extracts OTP codes onto list chips & message headers).

@@ -1,5 +1,48 @@
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 
+type Screen = {
+  id: string
+  label: string
+  src: string
+  alt: string
+  caption: string
+}
+
+const SCREENS: readonly Screen[] = [
+  {
+    id: 'home',
+    label: 'Home dashboard',
+    src: '/powerapps-home.png',
+    alt: 'Powerbox Home dashboard with Mail Pulse cards, Daily Brief, To-do, Follow-up Reminders, and Open deals widgets',
+    caption:
+      'Customizable Home dashboard with Mail Pulse cards, Daily Brief, To-do, Follow-up Reminders, and Open deals.',
+  },
+  {
+    id: 'hub',
+    label: 'Apps Hub',
+    src: '/powerapps-hub.png',
+    alt: 'Powerbox Apps Hub showing 17 active Powerapps, 7-day run telemetry, Cloudflare Workers AI status, and an MCP proposal awaiting review',
+    caption:
+      'One workspace hub for all 17 built-in apps, 7-day run telemetry, AI provider status, and pending MCP proposals.',
+  },
+  {
+    id: 'studio',
+    label: 'Powerapps Studio',
+    src: '/powerapps-studio.png',
+    alt: 'Powerapps Studio IDE with agent chat on the left, syntax-highlighted JavaScript editor in the center, and MCP permission review on the right',
+    caption:
+      'Built-in IDE with agent chat, syntax-highlighted code editor, recent-mail dry-runs, and per-permission approval for MCP drafts.',
+  },
+  {
+    id: 'detail',
+    label: 'App controls',
+    src: '/powerapps-detail.png',
+    alt: 'Business Auto-reply detail view showing Dry run, Draft, and Autopilot mode guardrails, surface toggles, and Knowledge, Memory, Activity, and Code tabs',
+    caption:
+      'Granular guardrails for every app: Dry run, Draft, or Autopilot limits, surface toggles, Knowledge, Memory, Activity, and source history.',
+  },
+] as const
+
 type AppItem = {
   name: string
   where: string
@@ -176,6 +219,35 @@ const PILLARS = [
 export function Powerapps() {
   return (
     <div className="powerapps-shell">
+      <Tabs defaultValue="home" className="powerapps-showcase">
+        <div className="powerapps-tabs-bar">
+          <TabsList aria-label="Powerapps screens" className="powerapps-tablist">
+            <TabsIndicator className="powerapps-indicator" />
+            {SCREENS.map((screen) => (
+              <TabsTab key={screen.id} value={screen.id} className="powerapps-tab">
+                {screen.label}
+              </TabsTab>
+            ))}
+          </TabsList>
+        </div>
+
+        {SCREENS.map((screen, index) => (
+          <TabsPanel key={screen.id} value={screen.id} className="powerapps-shot-panel">
+            <figure className="powerapps-frame">
+              <img
+                src={screen.src}
+                width={2880}
+                height={1800}
+                alt={screen.alt}
+                loading={index === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+              />
+              <figcaption>{screen.caption}</figcaption>
+            </figure>
+          </TabsPanel>
+        ))}
+      </Tabs>
+
       <Tabs defaultValue="protect" className="powerapps-tabs">
         <div className="powerapps-tabs-bar">
           <TabsList aria-label="Powerapps categories" className="powerapps-tablist">

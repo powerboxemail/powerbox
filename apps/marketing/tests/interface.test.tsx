@@ -60,6 +60,7 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
   for (const label of [
     'Email address',
     'Join waitlist',
+    'Powerapps screens',
     'Powerapps categories',
     'Frequently asked questions',
   ])
@@ -67,6 +68,17 @@ test('visitors can watch the demo, explore the FAQ and use the waitlist', async 
       entries.some((entry) => entry.label === label),
       label,
     )
+
+  const powerappsScreens = entries.find((entry) => entry.label === 'Powerapps screens')!
+  assert.ok(powerappsScreens.items?.some((item) => item.label === 'Powerapps Studio'))
+  const switchScreen = await agent.act({
+    steps: [{ ref: powerappsScreens.ref, action: 'setValue', args: ['Powerapps Studio'] }],
+  })
+  assert.ok(switchScreen.ok, switchScreen.error?.message)
+  assert.equal(
+    document.querySelector('.powerapps-frame img')?.getAttribute('src'),
+    '/powerapps-studio.png',
+  )
 
   const powerappsTabs = entries.find((entry) => entry.label === 'Powerapps categories')!
   assert.ok(powerappsTabs.items?.some((item) => item.label === 'Write & reply'))

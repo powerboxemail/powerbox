@@ -802,7 +802,36 @@ footer {
 .powerapps-shell {
   margin-top: 38px;
   display: grid;
-  gap: 28px;
+  gap: 36px;
+}
+.powerapps-shot-panel {
+  margin-top: 18px;
+}
+.powerapps-frame {
+  margin: 0;
+  padding: 10px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #dce5f4;
+  box-shadow:
+    0 24px 52px -24px rgb(16 29 58 / 0.18),
+    0 4px 14px rgb(16 29 58 / 0.05);
+}
+.powerapps-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 15px;
+  box-shadow: 0 0 0 1px rgb(16 29 58 / 0.07);
+}
+.powerapps-frame figcaption {
+  margin-top: 12px;
+  padding: 0 8px 4px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  color: var(--muted);
 }
 .powerapps-tabs-bar {
   display: flex;
