@@ -1,5 +1,6 @@
 import React from 'react'
 import { Demo } from './Demo'
+import { Powerapps } from './Powerapps'
 import { Pricing } from './Pricing'
 import { WaitlistForm } from './Waitlist'
 import { Questions } from './Questions'
@@ -13,6 +14,7 @@ export function islands(): [string, React.ReactNode][] {
   return [
     ['waitlist-root', <WaitlistForm />],
     ['demo-root', <Demo />],
+    ['powerapps-root', <Powerapps />],
     ['pricing-root', <Pricing />],
     ['questions-root', <Questions />],
   ]

@@ -32,6 +32,11 @@ const questions = [
     answer:
       'Yes, on powerbox cloud. Invite your team to shared inboxes with admin and member roles, assign conversations, and see when someone else is already replying.',
   },
+  {
+    title: 'What are Powerapps and how do they stay safe?',
+    answer:
+      'Powerapps are optional, sandboxed apps that add 17 built-in workflows (Scam Shield, Business Auto-reply, Receipts & Invoices, Deals, Daily Brief, and more), a built-in Studio IDE, and human-reviewed MCP agent drafts. Every app runs in its own Cloudflare Dynamic Worker, returns only permission-checked effects, works with Workers AI, OpenRouter, or any OpenAI-compatible provider, and can be turned off workspace-wide in one click. Powerapps are off by default (set APPS=on on Cloudflare Workers Paid).',
+  },
 ]
 
 export function Questions() {

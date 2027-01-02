@@ -594,6 +594,8 @@ footer {
   nav {
     top: 70px;
     font-size: 14px;
+    gap: clamp(12px, 3vw, 24px);
+    max-width: 92vw;
   }
   .masthead {
     padding-block: 20px;
@@ -779,6 +781,274 @@ footer {
 }
 .track-secondary:hover {
   background: #fff;
+}
+
+.powerapps {
+  border-top: 1px solid var(--line);
+}
+.powerapps h2 {
+  text-align: center;
+  font-size: clamp(42px, 4.4vw, 64px);
+}
+.powerapps .powerapps-lede {
+  margin: 18px auto 0;
+  max-width: 660px;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.powerapps-shell {
+  margin-top: 38px;
+  display: grid;
+  gap: 36px;
+}
+.powerapps-shot-panel {
+  margin-top: 18px;
+}
+.powerapps-frame {
+  margin: 0;
+  padding: 10px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #dce5f4;
+  box-shadow:
+    0 24px 52px -24px rgb(16 29 58 / 0.18),
+    0 4px 14px rgb(16 29 58 / 0.05);
+}
+.powerapps-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 15px;
+  box-shadow: 0 0 0 1px rgb(16 29 58 / 0.07);
+}
+.powerapps-frame figcaption {
+  margin-top: 12px;
+  padding: 0 8px 4px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  color: var(--muted);
+}
+.powerapps-tabs-bar {
+  display: flex;
+  justify-content: center;
+}
+.powerapps-tablist {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid #d9e2ef;
+  background: #eff4fb;
+}
+.powerapps-indicator {
+  position: absolute;
+  top: var(--active-tab-top);
+  left: var(--active-tab-left);
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgb(16 29 58 / 0.08),
+    0 2px 8px rgb(16 29 58 / 0.06);
+  transition-property: top, left, width, height;
+  transition-duration: 200ms;
+}
+.powerapps-indicator[data-activation-direction='none'] {
+  transition: none;
+}
+.powerapps-tab {
+  position: relative;
+  z-index: 1;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.018em;
+  color: var(--muted);
+  transition: color 0.15s;
+}
+.powerapps-tab:hover,
+.powerapps-tab[data-selected] {
+  color: var(--ink);
+}
+.powerapps-panel {
+  margin-top: 22px;
+}
+.powerapps-panel[hidden] {
+  display: none;
+}
+.powerapps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.powerapps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid #e2e8f2;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgb(16 29 58 / 0.03);
+}
+.powerapps-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.powerapps-card h3 {
+  font-size: 18px;
+  font-weight: 630;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.powerapps-where {
+  flex: none;
+  font-size: 12px;
+  font-weight: 560;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: var(--blue);
+  white-space: nowrap;
+}
+.powerapps-card p {
+  margin-top: 0;
+  font-size: 14.5px;
+  line-height: 1.56;
+  color: var(--muted);
+}
+.powerapps-surfaces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px solid #dfe7f5;
+  background: #f5f8ff;
+}
+.powerapps-surfaces-label {
+  font-size: 12.5px;
+  font-weight: 640;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+.powerapps-surfaces ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.powerapps-surfaces li {
+  font-size: 13.5px;
+  font-weight: 540;
+  letter-spacing: -0.015em;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dce5f4;
+  color: var(--ink);
+}
+.powerapps-pillars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.powerapps-pillar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 26px 28px;
+  border-radius: 20px;
+  border: 1px solid #d5e0f4;
+  background: linear-gradient(155deg, #f3f7ff, #ffffff 62%);
+  box-shadow: 0 3px 14px rgb(16 29 58 / 0.035);
+}
+.powerapps-pillar h3 {
+  font-size: 20px;
+  font-weight: 620;
+  line-height: 1.24;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.powerapps-pillar p {
+  margin-top: 0;
+  font-size: 14.5px;
+  line-height: 1.58;
+  color: var(--muted);
+}
+.powerapps-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-top: 4px;
+}
+.powerapps-foot p {
+  margin-top: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.powerapps-foot code {
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #eef2f8;
+  color: var(--ink);
+}
+.powerapps-foot .guide {
+  margin-top: 0;
+}
+@media (max-width: 760px) {
+  .powerapps-tablist {
+    border-radius: 18px;
+  }
+  .powerapps-pillars {
+    grid-template-columns: 1fr;
+  }
+  .powerapps-pillar {
+    padding: 22px;
+  }
+  .powerapps-surfaces {
+    justify-content: flex-start;
+  }
+  .powerapps-surfaces ul {
+    justify-content: flex-start;
+  }
+  .powerapps-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (max-width: 520px) {
+  nav {
+    font-size: 13px;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .hero {
+    padding-top: 172px;
+  }
 }
 
 .pricing {
